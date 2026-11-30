@@ -939,7 +939,7 @@ onMounted(async () => {
     <FormDialogShell
       v-model="showTaskDialog"
       :title="t('inventory.addTask')"
-      size="medium"
+      size="large"
       :loading="auxLoading || scopePreviewLoading"
       :saving="taskCreating"
       :error="taskDialogError"
@@ -954,9 +954,9 @@ onMounted(async () => {
           <el-button link type="primary" @click="retryTaskAuxData">{{ t('common.retry') }}</el-button>
         </template>
       </el-alert>
-      <el-form ref="taskFormRef" class="horizontal-form inventory-task-form" :model="taskForm" :rules="taskRules" :validate-on-rule-change="false" label-position="right" @submit.prevent="submitTask">
-        <div class="horizontal-form__rows">
-          <el-form-item :label="t('inventory.taskName')" prop="name" :error="taskFormErrors.name"><el-input v-model="taskForm.name" :placeholder="t('inventory.taskNamePlaceholder')" /></el-form-item>
+      <el-form ref="taskFormRef" class="dialog-grid-form inventory-task-form" :model="taskForm" :rules="taskRules" :validate-on-rule-change="false" label-position="top" @submit.prevent="submitTask">
+        <div class="dialog-grid-form__grid">
+          <el-form-item class="dialog-grid-form__field--full" :label="t('inventory.taskName')" prop="name" :error="taskFormErrors.name"><el-input v-model="taskForm.name" :placeholder="t('inventory.taskNamePlaceholder')" /></el-form-item>
           <el-form-item :label="t('inventory.scope')" prop="data_center" :error="taskFormErrors.data_center"><SearchableSelect v-model="taskForm.data_center" :request="context.request" endpoint="/data-centers/" :map-option="mapDataCenter" :static-options="[{ value: 'all_assets', label: t('inventory.allAssets') }]" :selected-option="selectedTaskDataCenterOption" :base-query="{ is_active: true }" :placeholder="t('inventory.selectDataCenterHint')" :aria-label="t('inventory.scope')" @select="changeTaskDataCenter" /></el-form-item>
           <el-form-item :label="t('common.room')" :error="taskFormErrors.server_room">
             <SearchableSelect v-model="taskForm.server_room" :request="context.request" endpoint="/server-rooms/" :map-option="mapRoom" :selected-option="selectedTaskRoomOption" :base-query="{ data_center: taskForm.data_center === 'all_assets' ? undefined : taskForm.data_center, is_active: true }" clearable :disabled="taskForm.data_center === 'all_assets' || Boolean(taskAuxError)" :placeholder="t('inventory.wholeDataCenter')" :aria-label="t('common.room')" @select="changeTaskServerRoom" />
@@ -996,11 +996,11 @@ onMounted(async () => {
           </template>
           <div v-else class="inventory-scope-preview__state">{{ t('inventory.selectDataCenterHint') }}</div>
         </section>
-        <div class="horizontal-form__rows">
-          <el-form-item :label="t('inventory.inspector')" :error="taskFormErrors.inspector"><SearchableSelect v-model="taskForm.inspector" :request="context.request" endpoint="/inventory-inspectors/" :map-option="mapInspector" :selected-option="selectedInspectorOption" clearable :placeholder="t('inventory.defaultCurrentUser')" :aria-label="t('inventory.inspector')" /></el-form-item>
+        <div class="dialog-grid-form__grid">
+          <el-form-item class="dialog-grid-form__field--full" :label="t('inventory.inspector')" :error="taskFormErrors.inspector"><SearchableSelect v-model="taskForm.inspector" :request="context.request" endpoint="/inventory-inspectors/" :map-option="mapInspector" :selected-option="selectedInspectorOption" clearable :placeholder="t('inventory.defaultCurrentUser')" :aria-label="t('inventory.inspector')" /></el-form-item>
           <el-form-item :label="t('inventory.startTime')" prop="start_at" :error="taskFormErrors.start_at"><el-date-picker v-model="taskForm.start_at" type="datetime" :format="systemDatePickerFormat(true, true)" value-format="YYYY-MM-DDTHH:mm:ss" /></el-form-item>
           <el-form-item :label="t('inventory.endTime')" prop="end_at" :error="taskFormErrors.end_at"><el-date-picker v-model="taskForm.end_at" type="datetime" :format="systemDatePickerFormat(true, true)" value-format="YYYY-MM-DDTHH:mm:ss" /></el-form-item>
-          <el-form-item :label="t('common.notes')" :error="taskFormErrors.notes"><el-input v-model="taskForm.notes" type="textarea" :rows="3" /></el-form-item>
+          <el-form-item class="dialog-grid-form__field--full" :label="t('common.notes')" :error="taskFormErrors.notes"><el-input v-model="taskForm.notes" type="textarea" :rows="3" /></el-form-item>
         </div>
       </el-form>
       <template #footer><el-button :disabled="taskCreating" @click="closeTaskDialog">{{ t('common.cancel') }}</el-button><el-button type="primary" :loading="taskCreating" :disabled="taskCreating || scopePreviewLoading || Boolean(scopePreviewError) || !scopePreview || scopePreview.total <= 0 || scopePreview.total > scopePreview.max_assets" @click="submitTask">{{ t('common.create') }}</el-button></template>

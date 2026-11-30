@@ -494,7 +494,7 @@ watch(showSpareOperationModal, (open, wasOpen) => { if (!open && wasOpen) refres
     <FormDialogShell
       v-model="showSparePartModal"
       :title="editingSparePart ? t('spare.editSpare') : t('spare.addSpare')"
-      size="medium"
+      size="large"
       :saving="spareSaving"
       :error="sparePartFormError"
       :close-on-click-modal="!spareSaving"
@@ -503,10 +503,10 @@ watch(showSpareOperationModal, (open, wasOpen) => { if (!open && wasOpen) refres
       :close-disabled="spareSaving"
       @open="handleSparePartModalOpened"
     >
-      <el-form ref="sparePartFormRef" class="horizontal-form" :model="sparePartForm" :rules="sparePartRules" label-position="right" @submit.prevent="handleSaveSparePart">
+      <el-form ref="sparePartFormRef" class="dialog-grid-form" :model="sparePartForm" :rules="sparePartRules" label-position="top" @submit.prevent="handleSaveSparePart">
         <section class="form-dialog__section">
           <h3 class="form-dialog__section-title">{{ t('spare.basicInfo') }}</h3>
-          <div class="horizontal-form__rows">
+          <div class="dialog-grid-form__grid">
             <el-form-item :label="t('spare.spareCode')" prop="code" :error="sparePartFormErrors.code"><el-input v-model="sparePartForm.code" :disabled="Boolean(editingSparePart)" :placeholder="t('validation.required', { field: t('spare.spareCode') })" /></el-form-item>
             <el-form-item :label="t('spare.spareName')" prop="name" :error="sparePartFormErrors.name"><el-input v-model="sparePartForm.name" /></el-form-item>
             <el-form-item :label="t('spare.spareType')" prop="category" :error="sparePartFormErrors.category"><SearchableSelect v-model="sparePartForm.category" :request="context.request" endpoint="/spare-part-categories/" :map-option="mapCategory" :selected-option="selectedCategoryOption" :base-query="{ is_active: true }" :placeholder="t('validation.selectRequired', { field: t('spare.spareType') })" /></el-form-item>
@@ -523,19 +523,19 @@ watch(showSpareOperationModal, (open, wasOpen) => { if (!open && wasOpen) refres
         </section>
         <section class="form-dialog__section">
           <h3 class="form-dialog__section-title">{{ t('spare.stockInfo') }}</h3>
-          <div class="horizontal-form__rows">
+          <div class="dialog-grid-form__grid">
             <el-form-item v-if="!editingSparePart" :label="t('spare.initialStock')" prop="initial_quantity" :error="sparePartFormErrors.initial_quantity"><el-input-number v-model="sparePartForm.initial_quantity" :min="0" :step="1" :value-on-clear="null" :aria-label="t('spare.initialStock')"><template #suffix>{{ spareUnitLabel(sparePartForm.unit) }}</template></el-input-number><FieldHelp :text="t('spare.initialStockHint')" /></el-form-item>
             <el-form-item v-else :label="t('spare.currentStock')"><el-input :model-value="`${sparePartForm.current_quantity} ${spareUnitLabel(sparePartForm.unit)}`" disabled /></el-form-item>
+            <el-form-item :label="t('spare.safetyStock')" prop="safety_stock" :error="sparePartFormErrors.safety_stock"><el-input-number v-model="sparePartForm.safety_stock" :min="0" :step="1" :value-on-clear="null" :aria-label="t('spare.safetyStock')"><template #suffix>{{ spareUnitLabel(sparePartForm.unit) }}</template></el-input-number><FieldHelp :text="t('spare.safetyStockHint')" /></el-form-item>
             <el-form-item v-if="!editingSparePart && Number(sparePartForm.initial_quantity || 0) > 0" :label="t('spare.initialDataCenter')" prop="initial_data_center" required :error="sparePartFormErrors.initial_data_center"><SearchableSelect v-model="sparePartForm.initial_data_center" :request="context.request" endpoint="/data-centers/" :map-option="mapDataCenter" :selected-option="selectedInitialDataCenterOption" :base-query="{ is_active: true }" :placeholder="t('validation.selectRequired', { field: t('spare.initialDataCenter') })" @select="onInitialDataCenterChange" /></el-form-item>
             <el-form-item v-if="!editingSparePart && Number(sparePartForm.initial_quantity || 0) > 0" :label="t('spare.initialRoom')" prop="initial_server_room" :error="sparePartFormErrors.initial_server_room"><SearchableSelect v-model="sparePartForm.initial_server_room" :request="context.request" endpoint="/server-rooms/" :map-option="mapRoom" :selected-option="selectedInitialRoomOption" :base-query="{ data_center: sparePartForm.initial_data_center, is_active: true }" :placeholder="t('spare.centerStock')" clearable /></el-form-item>
-            <el-form-item :label="t('spare.safetyStock')" prop="safety_stock" :error="sparePartFormErrors.safety_stock"><el-input-number v-model="sparePartForm.safety_stock" :min="0" :step="1" :value-on-clear="null" :aria-label="t('spare.safetyStock')"><template #suffix>{{ spareUnitLabel(sparePartForm.unit) }}</template></el-input-number><FieldHelp :text="t('spare.safetyStockHint')" /></el-form-item>
-            <el-form-item :label="t('spare.storageLocation')" prop="storage_location" :error="sparePartFormErrors.storage_location"><el-input v-model="sparePartForm.storage_location" :placeholder="t('spare.storageLocationPlaceholder')" /></el-form-item>
+            <el-form-item class="dialog-grid-form__field--full" :label="t('spare.storageLocation')" prop="storage_location" :error="sparePartFormErrors.storage_location"><el-input v-model="sparePartForm.storage_location" :placeholder="t('spare.storageLocationPlaceholder')" /></el-form-item>
           </div>
         </section>
         <section class="form-dialog__section">
           <h3 class="form-dialog__section-title">{{ t('spare.otherInfo') }}</h3>
-          <div class="horizontal-form__rows">
-            <el-form-item :label="t('common.notes')" prop="notes" :error="sparePartFormErrors.notes"><el-input v-model="sparePartForm.notes" type="textarea" :rows="2" /></el-form-item>
+          <div class="dialog-grid-form__grid">
+            <el-form-item class="dialog-grid-form__field--full" :label="t('common.notes')" prop="notes" :error="sparePartFormErrors.notes"><el-input v-model="sparePartForm.notes" type="textarea" :rows="2" /></el-form-item>
           </div>
         </section>
       </el-form>

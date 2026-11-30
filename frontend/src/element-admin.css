@@ -1,20 +1,14 @@
 :root {
   --infrix-primary-blue: #2563eb;
-  --el-color-primary: #2563eb;
-  --el-color-primary-rgb: 37, 99, 235;
-  --el-color-primary-light-3: #6d9af5;
-  --el-color-primary-light-5: #9ab9f8;
-  --el-color-primary-light-7: #c6d8fb;
-  --el-color-primary-light-8: #dce8fd;
-  --el-color-primary-light-9: #eef4ff;
-  --el-color-primary-dark-2: #1d4ed8;
   --infrix-sidebar-bg: #ffffff;
-  --infrix-sidebar-border: #e4e7ed;
-  --infrix-sidebar-text: #303746;
-  --infrix-sidebar-icon: #6b7280;
-  --infrix-sidebar-muted: #7c8ba3;
-  --infrix-sidebar-hover: #f6f7f9;
+  --infrix-sidebar-border: #e5eaf2;
+  --infrix-sidebar-text: #24324a;
+  --infrix-sidebar-icon: #7183a0;
+  --infrix-sidebar-muted: #7183a0;
+  --infrix-sidebar-hover: #f7f9fc;
   --infrix-page-bg: #f5f7fa;
+  --infrix-button-gap: 8px;
+  --infrix-table-action-gap: 4px;
 
   /* Shared semantic tokens map the brand palette to the component system. */
   --color-brand-primary: var(--infrix-primary-blue);
@@ -49,6 +43,11 @@
   /* Element Plus theme variables. Components still render through Element
      Plus; these values only establish the shared visual language. */
   --el-color-primary: var(--color-brand-primary);
+  --el-color-primary-rgb: 37, 99, 235;
+  --el-color-primary-light-3: #6d9af5;
+  --el-color-primary-light-5: #9ab9f8;
+  --el-color-primary-light-7: #c6d8fb;
+  --el-color-primary-light-8: #dce8fd;
   --el-color-primary-light-9: var(--color-brand-primary-soft);
   --el-color-primary-dark-2: var(--color-brand-primary-hover);
   --el-text-color-primary: var(--color-text-primary);
@@ -1779,11 +1778,6 @@ body {
 
 /* Table operation controls share one compact alignment baseline. Element Plus
    owns the button geometry; this wrapper only arranges the action controls. */
-:root {
-  --infrix-button-gap: 8px;
-  --infrix-table-action-gap: 4px;
-}
-
 .ep-main .ep-table-actions {
   display: inline-flex;
   align-items: center;
@@ -1906,16 +1900,6 @@ body {
    Keep these rules last so the shell brand remains stable alongside the
    existing page styles while Element Plus owns the Menu states.
    ------------------------------------------------------------------------- */
-:root {
-  --infrix-primary-blue: #2563eb;
-  --infrix-sidebar-bg: #ffffff;
-  --infrix-sidebar-border: #e5eaf2;
-  --infrix-sidebar-text: #24324a;
-  --infrix-sidebar-icon: #7183a0;
-  --infrix-sidebar-muted: #7183a0;
-  --infrix-sidebar-hover: #f7f9fc;
-}
-
 .sidebar-brand {
   position: sticky;
   top: 0;
@@ -2673,7 +2657,8 @@ body,
   line-height: 18px;
 }
 
-.asset-form__grid {
+.asset-form__grid,
+.dialog-grid-form__grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 16px 20px;
@@ -2681,20 +2666,24 @@ body,
   min-width: 0;
 }
 
-.asset-form__grid--3 {
+.asset-form__grid--3,
+.dialog-grid-form__grid--3 {
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 16px;
 }
 
-.asset-form__grid--stacked {
+.asset-form__grid--stacked,
+.dialog-grid-form__grid--stacked {
   margin-top: 16px;
 }
 
-.asset-form__field--full {
+.asset-form__field--full,
+.dialog-grid-form__field--full {
   grid-column: 1 / -1;
 }
 
-.asset-form.el-form--label-top .el-form-item .el-form-item__label {
+.asset-form.el-form--label-top .el-form-item .el-form-item__label,
+.dialog-grid-form.el-form--label-top .el-form-item .el-form-item__label {
   margin-bottom: 6px;
   color: var(--color-text-secondary);
   font-size: 13px;
@@ -2702,18 +2691,27 @@ body,
   line-height: 20px;
 }
 
-.asset-form .el-form-item__error {
+.asset-form .el-form-item__error,
+.dialog-grid-form .el-form-item__error {
   position: static;
   margin-top: 4px;
 }
 
-.asset-form .el-textarea__inner {
+.asset-form .el-textarea__inner,
+.dialog-grid-form .el-textarea__inner {
   min-height: 64px;
+}
+
+.dialog-grid-form__field-link {
+  margin-top: 6px;
+  padding-inline: 0;
 }
 
 @media (max-width: 640px) {
   .asset-form__grid,
-  .asset-form__grid--3 {
+  .asset-form__grid--3,
+  .dialog-grid-form__grid,
+  .dialog-grid-form__grid--3 {
     grid-template-columns: minmax(0, 1fr);
   }
 }

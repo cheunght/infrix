@@ -557,20 +557,20 @@ onMounted(() => void loadAll());
     </template>
   </el-drawer>
 
-  <FormDialogShell v-model="showModal" :title="editing ? t('assetModel.editTitle') : t('assetModel.createTitle')" :description="t('assetModel.description')" size="medium" :saving="saving" :show-close="!saving" :close-disabled="saving" :close-on-click-modal="!saving" :close-on-press-escape="!saving">
-    <el-form ref="formRef" class="horizontal-form" :model="form" :rules="formRules" label-position="right" :validate-on-rule-change="false" @submit.prevent="saveModel">
+  <FormDialogShell v-model="showModal" :title="editing ? t('assetModel.editTitle') : t('assetModel.createTitle')" :description="t('assetModel.description')" size="large" :saving="saving" :show-close="!saving" :close-disabled="saving" :close-on-click-modal="!saving" :close-on-press-escape="!saving">
+    <el-form ref="formRef" class="dialog-grid-form" :model="form" :rules="formRules" label-position="top" :validate-on-rule-change="false" @submit.prevent="saveModel">
       <section class="form-dialog__section">
         <h3 class="form-dialog__section-title">{{ t('assetModel.title') }}</h3>
-        <div class="horizontal-form__rows">
+        <div class="dialog-grid-form__grid">
           <el-form-item :label="t('assetModel.name')" prop="name" required :error="fieldError('name')"><el-input v-model="form.name" maxlength="160" /></el-form-item>
           <el-form-item :label="t('assetModel.modelNumber')" :error="fieldError('model_number')"><el-input v-model="form.model_number" maxlength="160" /></el-form-item>
-          <el-form-item :label="t('assetModel.manufacturer')" prop="manufacturer" required :error="fieldError('manufacturer')"><SearchableSelect v-model="form.manufacturer" :request="c.request" endpoint="/manufacturers/" :map-option="mapDictionary" :base-query="{ is_active: true }" :selected-option="selectedManufacturerOption" :placeholder="t('assetModel.unset')" /><el-button link type="primary" size="small" @click="openManufacturerManagement">{{ t('assetModel.manageManufacturers') }}</el-button></el-form-item>
-          <el-form-item :label="t('assetModel.category')" prop="device_type" required :error="fieldError('device_type')"><SearchableSelect v-model="form.device_type" :request="c.request" endpoint="/device-types/" :map-option="mapDictionary" :base-query="{ is_active: true }" :selected-option="selectedDeviceTypeOption" :placeholder="t('assetModel.unset')" @select="keepDeviceTypeOption" /><el-button link type="primary" size="small" @click="openDeviceTypeManagement">{{ t('assetModel.manageDeviceTypes') }}</el-button></el-form-item>
-          <el-form-item :label="t('assetModel.fieldset')" :error="fieldError('fieldset')"><SearchableSelect v-model="form.fieldset" :request="c.request" endpoint="/custom-fieldsets/" :map-option="mapFieldset" :base-query="{ is_active: true }" :selected-option="selectedFieldsetOption" clearable :placeholder="t('assetModel.inheritFieldset')" /><div v-if="!form.fieldset && form.device_type" class="asset-model-inherited-hint">{{ t('assetModel.inheritedFieldsetHint', { name: inheritedFieldsetName }) }}</div><el-button link type="primary" size="small" @click="openFieldsetManagement">{{ t('assetModel.manageFieldsets') }}</el-button></el-form-item>
+          <el-form-item :label="t('assetModel.manufacturer')" prop="manufacturer" required :error="fieldError('manufacturer')"><SearchableSelect v-model="form.manufacturer" :request="c.request" endpoint="/manufacturers/" :map-option="mapDictionary" :base-query="{ is_active: true }" :selected-option="selectedManufacturerOption" :placeholder="t('assetModel.unset')" /><el-button class="dialog-grid-form__field-link" link type="primary" size="small" @click="openManufacturerManagement">{{ t('assetModel.manageManufacturers') }}</el-button></el-form-item>
+          <el-form-item :label="t('assetModel.category')" prop="device_type" required :error="fieldError('device_type')"><SearchableSelect v-model="form.device_type" :request="c.request" endpoint="/device-types/" :map-option="mapDictionary" :base-query="{ is_active: true }" :selected-option="selectedDeviceTypeOption" :placeholder="t('assetModel.unset')" @select="keepDeviceTypeOption" /><el-button class="dialog-grid-form__field-link" link type="primary" size="small" @click="openDeviceTypeManagement">{{ t('assetModel.manageDeviceTypes') }}</el-button></el-form-item>
+          <el-form-item :label="t('assetModel.fieldset')" :error="fieldError('fieldset')"><SearchableSelect v-model="form.fieldset" :request="c.request" endpoint="/custom-fieldsets/" :map-option="mapFieldset" :base-query="{ is_active: true }" :selected-option="selectedFieldsetOption" clearable :placeholder="t('assetModel.inheritFieldset')" /><div v-if="!form.fieldset && form.device_type" class="asset-model-inherited-hint">{{ t('assetModel.inheritedFieldsetHint', { name: inheritedFieldsetName }) }}</div><el-button class="dialog-grid-form__field-link" link type="primary" size="small" @click="openFieldsetManagement">{{ t('assetModel.manageFieldsets') }}</el-button></el-form-item>
+          <el-form-item :label="t('assetModel.status')"><el-select v-model="form.is_active"><el-option :label="t('status.active')" :value="true" /><el-option :label="t('status.inactive')" :value="false" /></el-select></el-form-item>
           <el-form-item :label="t('assetModel.defaultWarranty')" prop="default_warranty_months" :error="fieldError('default_warranty_months')"><el-input-number v-model="form.default_warranty_months" :min="0" :precision="0" :step="1" :value-on-clear="null" /></el-form-item>
           <el-form-item :label="t('assetModel.expectedLife')" prop="expected_life_months" :error="fieldError('expected_life_months')"><el-input-number v-model="form.expected_life_months" :min="0" :precision="0" :step="1" :value-on-clear="null" /></el-form-item>
-          <el-form-item :label="t('common.notes')" :error="fieldError('notes')"><el-input v-model="form.notes" type="textarea" :rows="3" /></el-form-item>
-          <el-form-item :label="t('assetModel.status')"><el-select v-model="form.is_active"><el-option :label="t('status.active')" :value="true" /><el-option :label="t('status.inactive')" :value="false" /></el-select></el-form-item>
+          <el-form-item class="dialog-grid-form__field--full" :label="t('common.notes')" :error="fieldError('notes')"><el-input v-model="form.notes" type="textarea" :rows="3" /></el-form-item>
         </div>
       </section>
     </el-form>
@@ -595,7 +595,7 @@ onMounted(() => void loadAll());
 </template>
 
 <style scoped>
-.asset-model-inherited-hint { margin-top: 6px; color: var(--el-text-color-secondary); font-size: 12px; line-height: 1.5; }
+.asset-model-inherited-hint { flex: 0 0 100%; margin-top: 6px; color: var(--el-text-color-secondary); font-size: 12px; line-height: 1.5; }
 .asset-model-cell { display: grid; gap: 3px; min-width: 0; line-height: 1.35; }
 .asset-model-cell strong, .asset-model-cell span { min-width: 0; overflow-wrap: anywhere; }
 .asset-model-cell strong { font-weight: 600; color: var(--el-text-color-primary); }

@@ -802,7 +802,7 @@ function mapUnlinkedPerson(item: Record<string, unknown>): SearchableSelectOptio
   <FormDialogShell
     v-model="showLicenseModal"
     :title="editingLicense ? t('overlay.editLicense') : t('overlay.addLicense')"
-    size="medium"
+    size="large"
     :saving="licenseSaving"
     :error="licenseFormError"
     :show-close="!licenseSaving"
@@ -815,16 +815,19 @@ function mapUnlinkedPerson(item: Record<string, unknown>): SearchableSelectOptio
       ref="licenseFormRef"
       :model="licenseForm"
       :rules="licenseFormRules"
-      label-position="right"
-      class="horizontal-form"
+      label-position="top"
+      class="dialog-grid-form"
       :validate-on-rule-change="false"
       @submit.prevent="submitLicense"
     >
       <section class="form-dialog__section">
         <h3 class="form-dialog__section-title">{{ t('overlay.basicInformation') }}</h3>
-        <div class="horizontal-form__rows">
+        <div class="dialog-grid-form__grid">
           <el-form-item :label="t('license.softwareName')" prop="name" required :error="licenseFormErrors.name">
             <el-input v-model="licenseForm.name" maxlength="160" :validate-event="false" />
+          </el-form-item>
+          <el-form-item :label="t('license.licenseType')" prop="license_type" :error="licenseFormErrors.license_type">
+            <el-input v-model="licenseForm.license_type" maxlength="80" :placeholder="t('overlay.licenseTypePlaceholder')" :validate-event="false" />
           </el-form-item>
           <el-form-item :label="t('license.authorizedCount')" prop="authorized_count" required :error="licenseFormErrors.authorized_count">
             <el-input-number v-model="authorizedCountValue" :min="0" :step="1" :precision="0" :value-on-clear="null" :aria-label="t('license.authorizedCount')">
@@ -850,14 +853,11 @@ function mapUnlinkedPerson(item: Record<string, unknown>): SearchableSelectOptio
               :aria-label="t('license.vendor')"
             />
           </el-form-item>
-          <el-form-item :label="t('license.licenseType')" prop="license_type" :error="licenseFormErrors.license_type">
-            <el-input v-model="licenseForm.license_type" maxlength="80" :placeholder="t('overlay.licenseTypePlaceholder')" :validate-event="false" />
-          </el-form-item>
           <el-form-item :label="t('license.expiryDate')" prop="expiry_date" :error="licenseFormErrors.expiry_date">
             <el-date-picker v-model="licenseForm.expiry_date" type="date" :format="systemDatePickerFormat()" value-format="YYYY-MM-DD" :validate-event="false" />
             <FieldHelp :text="expiryDateHelp" />
           </el-form-item>
-          <el-form-item :label="t('common.notes')" prop="notes" :error="licenseFormErrors.notes">
+          <el-form-item class="dialog-grid-form__field--full" :label="t('common.notes')" prop="notes" :error="licenseFormErrors.notes">
             <el-input v-model="licenseForm.notes" type="textarea" :rows="3" :validate-event="false" />
           </el-form-item>
         </div>
