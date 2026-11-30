@@ -27,6 +27,7 @@ import SearchableSelect, { type SearchableSelectOption, type SearchableSelectVal
 import type { DataCenter, Rack, RackStatus, ServerRoom } from "../types";
 import type { RackSharedContext } from "../page-context";
 import { rackStatusLabel, rackStatusTone, rackStatusValue } from "../business-enums";
+import { rackContiguousFreeSpans } from "../rack-free-slots";
 
 const props = defineProps<{ context: RackSharedContext }>();
 const { t } = useI18n();
@@ -125,9 +126,17 @@ function setCanvasScale(mode: "fit" | "comfort") {
 }
 
 const canvasHighlightFilter = ref("");
+const freeSlotTargetU = ref<number | null>(null);
+const freeSlotOptions = [1, 2, 4, 6, 8];
 watch(() => currentRack.value?.id, () => {
   canvasHighlightFilter.value = "";
 });
+
+const currentRackFreeSpanCount = computed(() =>
+  currentRack.value && freeSlotTargetU.value
+    ? rackContiguousFreeSpans(currentRack.value, freeSlotTargetU.value).length
+    : 0,
+);
 
 const canvasLegendItems = computed(() => {
   const allocations = currentRack.value?.allocations || [];
@@ -290,6 +299,20 @@ function deleteCurrentRack() {
             <div class="page-toolbar__filter-group">
               <SearchableSelect :model-value="selectedDataCenter" class="toolbar-filter--lg" :request="context.request" endpoint="/data-centers/" :map-option="mapDataCenter" :selected-option="selectedViewDataCenterOption" :base-query="{ is_active: true }" :placeholder="t('location.dataCenter')" :aria-label="t('location.dataCenter')" clearable @update:model-value="changeViewDataCenter" />
               <SearchableSelect :model-value="selectedRoom" class="toolbar-filter--md" :request="context.request" endpoint="/server-rooms/" :map-option="mapRoom" :selected-option="selectedViewRoomOption" :base-query="{ data_center: selectedDataCenter, is_active: true }" :placeholder="t('location.room')" :aria-label="t('location.room')" clearable @update:model-value="changeViewRoom" />
+              <el-select
+                v-model="freeSlotTargetU"
+                class="toolbar-filter--sm"
+                clearable
+                :placeholder="t('rack.findFreeSpace')"
+                :aria-label="t('rack.findFreeSpace')"
+              >
+                <el-option
+                  v-for="u in freeSlotOptions"
+                  :key="u"
+                  :label="t('rack.freeSpaceOption', { u })"
+                  :value="u"
+                />
+              </el-select>
             </div>
           </template>
           <template v-if="rackSection === 'view' && (can('racks.view') || comparison.selecting.value || can('assets.view') || can('racks.export'))" #actions>
@@ -328,7 +351,7 @@ function deleteCurrentRack() {
           :class="{ 'resource-workspace--compare': comparison.active.value }"
           :aria-label="t('rack.locationWorkspace')"
         >
-          <RackListPanel :context="context" :comparison-ids="comparison.selecting.value ? comparison.ids.value : undefined" :comparison-limit="RACK_COMPARE_LIMIT" @compare="comparison.toggle">
+          <RackListPanel :context="context" :required-free-u="freeSlotTargetU" :comparison-ids="comparison.selecting.value ? comparison.ids.value : undefined" :comparison-limit="RACK_COMPARE_LIMIT" @compare="comparison.toggle">
             <template v-if="can('racks.manage')" #actions>
               <el-button size="small" type="primary" @click="context.openRackModal()">{{ t('rack.addRack') }}</el-button>
             </template>
@@ -429,6 +452,26 @@ function deleteCurrentRack() {
                               <span class="rack-legend__count">{{ canvasRepairCount }}</span>
                             </button>
                           </div>
+                          <div
+                            v-if="freeSlotTargetU"
+                            class="rack-free-status"
+                            :class="currentRackFreeSpanCount > 0 ? 'rack-free-status--ok' : 'rack-free-status--empty'"
+                            role="status"
+                          >
+                            <span>
+                              {{
+                                currentRackFreeSpanCount > 0
+                                  ? t('rack.freeSpaceMatchedSpans', { count: currentRackFreeSpanCount, u: freeSlotTargetU })
+                                  : t('rack.freeSpaceNoneInRack', { u: freeSlotTargetU })
+                              }}
+                            </span>
+                            <button
+                              type="button"
+                              class="rack-free-status__clear"
+                              :aria-label="t('common.clearFilters')"
+                              @click="freeSlotTargetU = null"
+                            >×</button>
+                          </div>
                           <div class="rack-scale-toggle" role="group" :aria-label="t('rack.canvasScale')">
                             <button
                               type="button"
@@ -451,6 +494,7 @@ function deleteCurrentRack() {
                           appearance="cabinet"
                           :fit-to-height="canvasScale === 'fit'"
                           :highlight-filter="canvasHighlightFilter"
+                          :required-free-u="freeSlotTargetU"
                         />
                       </template>
                     </div>

@@ -23,7 +23,24 @@ const devices = computed(() => [...props.rack.allocations].sort((a, b) => b.end_
 const freeU = computed(() => props.rack.free_u ?? Math.max(props.rack.total_u - props.usedU, 0));
 const unavailable = () => t("common.notAvailable");
 const expanded = ref(false);
-watch(() => props.rack.id, () => { expanded.value = false; });
+const deviceFilter = ref("");
+watch(() => props.rack.id, () => {
+  expanded.value = false;
+  deviceFilter.value = "";
+});
+const filteredDevices = computed(() => {
+  const keyword = deviceFilter.value.trim().toLowerCase();
+  if (!keyword) return devices.value;
+  return devices.value.filter((device) => {
+    const uText = `u${device.start_u}-u${device.end_u}`;
+    return (
+      (device.asset_name || "").toLowerCase().includes(keyword) ||
+      (device.asset_no || "").toLowerCase().includes(keyword) ||
+      (device.device_type_name || "").toLowerCase().includes(keyword) ||
+      uText.includes(keyword)
+    );
+  });
+});
 </script>
 
 <template>
@@ -73,9 +90,18 @@ watch(() => props.rack.id, () => { expanded.value = false; });
       <template #header>
         <div class="rack-overview-heading">
           <strong>{{ t(rack.occupancy_restricted ? 'rack.visibleDevices' : 'rack.installedDevices') }} ({{ devices.length }})</strong>
+          <el-input
+            v-if="devices.length >= 6"
+            v-model="deviceFilter"
+            class="rack-installed-filter"
+            size="small"
+            clearable
+            :placeholder="t('rack.filterInstalledPlaceholder')"
+            :aria-label="t('rack.filterInstalledPlaceholder')"
+          />
         </div>
       </template>
-      <div v-if="devices.length" class="rack-installed-scroll" tabindex="0" :aria-label="t('rack.installedDevices')">
+      <div v-if="filteredDevices.length" class="rack-installed-scroll" tabindex="0" :aria-label="t('rack.installedDevices')">
         <table class="rack-installed-table">
           <thead>
             <tr>
@@ -85,7 +111,7 @@ watch(() => props.rack.id, () => { expanded.value = false; });
             </tr>
           </thead>
           <tbody>
-            <tr v-for="device in devices" :key="device.asset" :class="{ 'is-selected': selectedAssetId === device.asset }">
+            <tr v-for="device in filteredDevices" :key="device.asset" :class="{ 'is-selected': selectedAssetId === device.asset }">
               <td class="rack-installed-table__u">U{{ device.start_u }}–U{{ device.end_u }}</td>
               <td>
                 <div class="rack-installed-table__name">
@@ -120,7 +146,11 @@ watch(() => props.rack.id, () => { expanded.value = false; });
           </tbody>
         </table>
       </div>
-      <el-empty v-else :image-size="40" :description="t(rack.occupancy_restricted ? 'rack.noVisibleDevices' : 'rack.noInstalledDevices')" />
+      <el-empty
+        v-else
+        :image-size="40"
+        :description="deviceFilter.trim() ? t('common.noMatching', { resource: t(rack.occupancy_restricted ? 'rack.visibleDevices' : 'rack.installedDevices') }) : t(rack.occupancy_restricted ? 'rack.noVisibleDevices' : 'rack.noInstalledDevices')"
+      />
     </el-card>
   </section>
 </template>

@@ -6,6 +6,7 @@ import { useI18n } from "vue-i18n";
 import type { RackCanvasContext } from "../page-context";
 import type { Rack } from "../types";
 import { statusLabel } from "../status";
+import { rackContiguousFreeSpans, type RackFreeSpan } from "../rack-free-slots";
 import RackHint from "./RackHint.vue";
 const { t } = useI18n();
 const COMFORT_U_HEIGHT = 26;
@@ -17,8 +18,9 @@ const props = withDefaults(
     appearance?: "flat" | "cabinet";
     fitToHeight?: boolean;
     highlightFilter?: string;
+    requiredFreeU?: number | null;
   }>(),
-  { fitToHeight: true, highlightFilter: "" },
+  { fitToHeight: true, highlightFilter: "", requiredFreeU: null },
 );
 const context = props.context;
 const operations = inject(RackOperationsKey, null);
@@ -194,6 +196,25 @@ function slotMountDisabled(rack: Rack, rowIndex: number) {
     rack.allocations.some((item) => unit >= item.start_u && unit <= item.end_u),
   );
 }
+
+function matchingFreeSpans(rack: Rack): RackFreeSpan[] {
+  if (!props.requiredFreeU || props.requiredFreeU < 1) return [];
+  return rackContiguousFreeSpans(rack, props.requiredFreeU);
+}
+
+function canMountFreeSpan() {
+  return Boolean(
+    !props.previewOnly &&
+    operations &&
+    props.context.can?.("assets.manage") &&
+    props.context.can?.("assets.view"),
+  );
+}
+
+function mountInFreeSpan(rack: Rack, span: RackFreeSpan) {
+  if (!canMountFreeSpan()) return;
+  void operations?.open("mount", null, rack, span.start_u, null, props.requiredFreeU || 1);
+}
 </script>
 
 <template>
@@ -297,6 +318,23 @@ function slotMountDisabled(rack: Rack, rowIndex: number) {
                 />
               </div>
               <div class="rack-device-layer">
+                <button
+                  v-for="span in matchingFreeSpans(rack)"
+                  :key="`free-${span.start_u}-${span.end_u}`"
+                  type="button"
+                  class="rack-u-free-span"
+                  :style="{
+                    gridRow: `${rack.total_u - span.end_u + 1} / span ${span.units}`,
+                  }"
+                  :title="t('rack.mountInFreeSpan', { start: span.start_u, end: span.end_u, units: span.units })"
+                  :aria-label="t('rack.mountInFreeSpan', { start: span.start_u, end: span.end_u, units: span.units })"
+                  :disabled="!canMountFreeSpan() || operations?.busy.value"
+                  @click="mountInFreeSpan(rack, span)"
+                >
+                  <span v-if="blockHeight(rack, span.units) >= 16">
+                    + U{{ span.start_u }}–U{{ span.end_u }} · {{ span.units }}U
+                  </span>
+                </button>
                 <RackHint
                   v-for="row in rack.reservations || []"
                   :key="`reservation-${row.id}`"

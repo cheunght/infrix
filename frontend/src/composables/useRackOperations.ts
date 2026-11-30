@@ -347,6 +347,7 @@ export function useRackOperations(
     rack: Rack | null = c.focusedRack.value,
     u = 1,
     reservation: RackUnitReservation | null = null,
+    initialHeight?: number,
   ) {
     if (!c.can("assets.manage") || busy.value) return;
     const operationVersion = ++prepareVersion;
@@ -361,7 +362,9 @@ export function useRackOperations(
     options.value = null;
     startU.value =
       operation === "adjust" ? source?.rack_allocation?.start_u || 1 : u;
-    height.value = source?.rack_allocation?.units || 1;
+    height.value =
+      source?.rack_allocation?.units ||
+      (initialHeight && initialHeight >= 1 ? initialHeight : 1);
     centerId.value =
       source?.rack_allocation?.data_center_id || c.selectedDataCenter.value;
     roomId.value = rack?.room || null;

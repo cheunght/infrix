@@ -6,6 +6,7 @@ import type { RackListContext } from "../page-context";
 import StatusTag from "./StatusTag.vue";
 import ResourceState from "./ResourceState.vue";
 import RackHint from "./RackHint.vue";
+import { rackMaxContiguousFreeU } from "../rack-free-slots";
 import {
   rackStatusLabel,
   rackStatusTone,
@@ -15,6 +16,7 @@ import {
 const props = defineProps<{
   comparisonIds?: number[];
   comparisonLimit?: number;
+  requiredFreeU?: number | null;
   context: RackListContext & {
     selectedRack?: { value: string };
     selectedRoom?: { value: number | null };
@@ -52,6 +54,9 @@ function rackStatus(rack: Rack) {
 function rackBarColor(rack: Rack) {
   const pct = rackUtilization(rack);
   return pct >= 90 ? "#dc2626" : pct >= 80 ? "#d97706" : "#2563eb";
+}
+function rackFitsFreeSpace(rack: Rack) {
+  return Boolean(props.requiredFreeU && rackMaxContiguousFreeU(rack) >= props.requiredFreeU);
 }
 function rackSummary(rack: Rack) {
   const status = rackStatusLabel(rackStatus(rack), rack.is_active);
@@ -132,7 +137,10 @@ function rackSummary(rack: Rack) {
                 <button
                   type="button"
                   class="rack-list-row"
-                  :class="{ 'is-current': focusedRack?.id === rack.id }"
+                  :class="{
+                    'is-current': focusedRack?.id === rack.id,
+                    'rack-list-row--no-fit': Boolean(requiredFreeU) && !rackFitsFreeSpace(rack),
+                  }"
                   :aria-label="rackSummary(rack)"
                   :aria-pressed="focusedRack?.id === rack.id"
                   @click="selectRack(rack)"
@@ -141,12 +149,18 @@ function rackSummary(rack: Rack) {
                     class="rack-list-row__main"
                     :class="{
                       'rack-list-row__main--status':
-                        rackStatus(rack) !== 'in_use',
+                        rackStatus(rack) !== 'in_use' || rackFitsFreeSpace(rack),
                     }"
                   >
                     <strong class="rack-list-row__code">{{ rack.code }}</strong>
                     <span
-                      v-if="rackStatus(rack) !== 'in_use'"
+                      v-if="rackFitsFreeSpace(rack)"
+                      class="rack-list-row__fit-badge"
+                    >
+                      {{ t("rack.freeSpaceFitBadge", { u: requiredFreeU }) }}
+                    </span>
+                    <span
+                      v-else-if="rackStatus(rack) !== 'in_use'"
                       class="rack-list-row__status"
                     >
                       <StatusTag
