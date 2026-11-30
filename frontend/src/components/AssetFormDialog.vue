@@ -556,20 +556,20 @@ watch(() => assetForm.value.purchase_date, () => {
       :rules="assetRules"
       :validate-on-rule-change="false"
       :scroll-to-error="true"
-      label-position="right"
-      class="horizontal-form"
+      label-position="top"
+      class="asset-form"
       @submit.prevent="submitAsset"
     >
       <section class="form-dialog__section">
         <h3 class="form-dialog__section-title">{{ t('assetForm.basicInfo') }}</h3>
-        <div class="horizontal-form__rows">
+        <div class="asset-form__grid">
         <el-form-item :label="t('asset.code')" prop="asset_no" required :error="fieldError('asset_no')">
           <el-input v-model="assetForm.asset_no" :disabled="!!editingAsset" autocomplete="off" />
         </el-form-item>
         <el-form-item :label="t('asset.name')" prop="name" required :error="fieldError('name')">
           <el-input v-model="assetForm.name" />
         </el-form-item>
-        <el-form-item :label="t('assetForm.assetModel')" :error="fieldError('asset_model_id')">
+        <el-form-item class="asset-form__field--full" :label="t('assetForm.assetModel')" :error="fieldError('asset_model_id')">
           <SearchableSelect
             v-model="assetForm.asset_model_id"
             :request="request"
@@ -609,7 +609,7 @@ watch(() => assetForm.value.purchase_date, () => {
           </div>
           <FieldHelp v-if="selectedAssetModel" :text="t('assetForm.assetModelSelectionHint')" />
         </el-form-item>
-        <el-form-item v-if="!assetForm.asset_model_id" :label="t('assetForm.customModel')" :error="fieldError('model_text')">
+        <el-form-item v-if="!assetForm.asset_model_id" class="asset-form__field--full" :label="t('assetForm.customModel')" :error="fieldError('model_text')">
           <el-input v-model="assetForm.model_text" :placeholder="t('assetForm.modelPlaceholder')" />
           <FieldHelp :text="t('assetForm.customModelHint')" />
         </el-form-item>
@@ -660,7 +660,7 @@ watch(() => assetForm.value.purchase_date, () => {
             :base-query="{ is_active: true }"
           />
         </el-form-item>
-        <el-form-item :label="t('asset.assignmentReason')" :error="fieldError('assignment_reason')">
+        <el-form-item class="asset-form__field--full" :label="t('asset.assignmentReason')" :error="fieldError('assignment_reason')">
           <el-input
             v-model="assetForm.assignment_reason"
             type="textarea"
@@ -673,8 +673,8 @@ watch(() => assetForm.value.purchase_date, () => {
 
       <section class="form-dialog__section">
         <h3 class="form-dialog__section-title">{{ t('assetForm.rackAndNetwork') }}</h3>
-        <div class="horizontal-form__rows">
-          <el-form-item :label="t('assetForm.rackMounted')">
+        <div class="asset-form__grid">
+          <el-form-item :class="{ 'asset-form__field--full': assetForm.rack_mounted }" :label="t('assetForm.rackMounted')">
             <el-select v-model="rackMountedSelectValue" :placeholder="t('assetForm.selectRackStatus')">
               <el-option :label="t('assetForm.unmounted')" value="unmounted" />
               <el-option :label="t('assetForm.mounted')" value="mounted" />
@@ -693,7 +693,7 @@ watch(() => assetForm.value.purchase_date, () => {
             />
           </el-form-item>
         </div>
-        <div v-if="assetForm.rack_mounted" class="horizontal-form__rows">
+        <div v-if="assetForm.rack_mounted" class="asset-form__grid asset-form__grid--stacked">
         <el-form-item :label="t('common.dataCenter')" :error="fieldError('data_center')">
           <SearchableSelect
             v-model="assetForm.data_center"
@@ -741,7 +741,7 @@ watch(() => assetForm.value.purchase_date, () => {
         </el-form-item>
         </div>
         <div class="form-dialog__subsection-title">{{ t('assetForm.networkAddress') }}</div>
-        <div class="horizontal-form__rows">
+        <div class="asset-form__grid asset-form__grid--3">
           <el-form-item :label="t('asset.businessIp')" prop="business_ip" :error="fieldError('business_ip')"><el-input v-model="assetForm.business_ip" placeholder="10.0.0.10" /></el-form-item>
           <el-form-item :label="t('asset.managementIp')" prop="management_ip" :error="fieldError('management_ip')"><el-input v-model="assetForm.management_ip" placeholder="10.0.1.10" /></el-form-item>
           <el-form-item :label="t('asset.oobIp')" prop="oob_ip" :error="fieldError('oob_ip')"><el-input v-model="assetForm.oob_ip" placeholder="10.0.2.10" /></el-form-item>
@@ -750,42 +750,40 @@ watch(() => assetForm.value.purchase_date, () => {
 
       <section class="form-dialog__section">
         <h3 class="form-dialog__section-title">{{ t('assetForm.procurementMaintenanceDepreciation') }}</h3>
-        <div class="horizontal-form__rows">
+        <div class="asset-form__grid">
         <el-form-item :label="t('asset.purchaseDate')" prop="purchase_date" :error="fieldError('purchase_date')"><el-date-picker v-model="assetForm.purchase_date" type="date" :format="systemDatePickerFormat()" value-format="YYYY-MM-DD" /></el-form-item>
-        <el-form-item :label="t('asset.supplier')" :error="fieldError('supplier')"><el-input v-model="assetForm.supplier" /></el-form-item>
-        <el-form-item :label="t('asset.purchaseOrder')" :error="fieldError('purchase_order_no')"><el-input v-model="assetForm.purchase_order_no" /></el-form-item>
         <el-form-item :label="t('asset.purchaseAmount')" prop="purchase_amount" :error="fieldError('purchase_amount')">
           <MoneyInput v-model="purchaseAmountValue" :placeholder="t('assetForm.purchaseAmountPlaceholder')" />
         </el-form-item>
-        <el-form-item :label="t('asset.procurementNotes')" :error="fieldError('procurement_notes')"><el-input v-model="assetForm.procurement_notes" type="textarea" :rows="2" /></el-form-item>
+        <el-form-item :label="t('asset.supplier')" :error="fieldError('supplier')"><el-input v-model="assetForm.supplier" /></el-form-item>
+        <el-form-item :label="t('asset.purchaseOrder')" :error="fieldError('purchase_order_no')"><el-input v-model="assetForm.purchase_order_no" /></el-form-item>
+        <el-form-item class="asset-form__field--full" :label="t('asset.procurementNotes')" :error="fieldError('procurement_notes')"><el-input v-model="assetForm.procurement_notes" type="textarea" :rows="2" /></el-form-item>
         <el-form-item :label="t('asset.maintenanceProvider')" :error="fieldError('maintenance_provider')"><el-input v-model="assetForm.maintenance_provider" /></el-form-item>
         <el-form-item :label="t('asset.maintenanceContract')" :error="fieldError('maintenance_contract_no')"><el-input v-model="assetForm.maintenance_contract_no" /></el-form-item>
         <el-form-item :label="t('asset.maintenanceStart')" prop="maintenance_start_date" :error="fieldError('maintenance_start_date')"><el-date-picker v-model="assetForm.maintenance_start_date" type="date" :format="systemDatePickerFormat()" value-format="YYYY-MM-DD" /></el-form-item>
         <el-form-item :label="t('asset.maintenanceExpiry')" prop="maintenance_expiry_date" :error="fieldError('maintenance_expiry_date')"><el-date-picker v-model="assetForm.maintenance_expiry_date" type="date" :format="systemDatePickerFormat()" value-format="YYYY-MM-DD" /></el-form-item>
-        <el-form-item :label="t('asset.maintenanceNotes')" :error="fieldError('maintenance_notes')"><el-input v-model="assetForm.maintenance_notes" type="textarea" :rows="2" /></el-form-item>
-        <el-form-item :label="t('common.notes')" :error="fieldError('notes')"><el-input v-model="assetForm.notes" type="textarea" :rows="2" /></el-form-item>
+        <el-form-item class="asset-form__field--full" :label="t('asset.maintenanceNotes')" :error="fieldError('maintenance_notes')"><el-input v-model="assetForm.maintenance_notes" type="textarea" :rows="2" /></el-form-item>
+        <el-form-item class="asset-form__field--full" :label="t('common.notes')" :error="fieldError('notes')"><el-input v-model="assetForm.notes" type="textarea" :rows="2" /></el-form-item>
         </div>
         <div class="form-dialog__subsection">
           <div class="form-dialog__subsection-title">{{ t('assetForm.depreciationConfig') }}</div>
-          <div class="horizontal-form__rows">
-            <el-form-item :label="t('assetForm.depreciationEnabled')" :error="fieldError('configuration')">
+          <div class="asset-form__grid">
+            <el-form-item :class="{ 'asset-form__field--full': !assetForm.depreciation_enabled }" :label="t('assetForm.depreciationEnabled')" :error="fieldError('configuration')">
               <el-select v-model="depreciationSelectValue" :placeholder="t('assetForm.selectDepreciation')">
                 <el-option :label="t('assetForm.depreciationDisabled')" value="disabled" />
                 <el-option :label="t('assetForm.depreciationEnabledOption')" value="enabled" />
               </el-select>
               <FieldHelp :text="depreciationHelp" />
             </el-form-item>
-          </div>
-          <div v-if="assetForm.depreciation_enabled" class="horizontal-form__rows">
-            <el-form-item :label="t('assetForm.depreciationStart')" prop="depreciation_start_date" :error="fieldError('depreciation_start_date')">
+            <el-form-item v-if="assetForm.depreciation_enabled" :label="t('assetForm.depreciationStart')" prop="depreciation_start_date" :error="fieldError('depreciation_start_date')">
               <el-date-picker v-model="assetForm.depreciation_start_date" type="date" :format="systemDatePickerFormat()" value-format="YYYY-MM-DD" @change="markDepreciationStartTouched" />
             </el-form-item>
-            <el-form-item :label="t('asset.depreciationYears')" prop="depreciation_years" :error="fieldError('depreciation_years')">
+            <el-form-item v-if="assetForm.depreciation_enabled" :label="t('asset.depreciationYears')" prop="depreciation_years" :error="fieldError('depreciation_years')">
               <el-input-number v-model="assetForm.depreciation_years" :min="1" :step="1" :precision="0" :value-on-clear="null" :placeholder="t('assetForm.yearsPlaceholder')" :aria-label="t('asset.depreciationYears')">
                 <template #suffix>{{ t('common.years') }}</template>
               </el-input-number>
             </el-form-item>
-            <el-form-item :label="t('asset.residualRate')" prop="residual_rate" :error="fieldError('residual_rate')">
+            <el-form-item v-if="assetForm.depreciation_enabled" :label="t('asset.residualRate')" prop="residual_rate" :error="fieldError('residual_rate')">
               <el-input-number v-model="residualRateValue" :min="0" :max="100" :step="0.01" :precision="2" :value-on-clear="null" :placeholder="t('assetForm.residualRateExample')" :aria-label="t('asset.residualRate')">
                 <template #suffix>%</template>
               </el-input-number>
@@ -797,8 +795,8 @@ watch(() => assetForm.value.purchase_date, () => {
 
       <section class="form-dialog__section">
         <h3 class="form-dialog__section-title">{{ t('assetForm.extendedInfo') }}</h3>
-        <div class="horizontal-form__rows">
-          <el-form-item :label="t('assetForm.tags')" :error="fieldError('tags')">
+        <div class="asset-form__grid">
+          <el-form-item class="asset-form__field--full" :label="t('assetForm.tags')" :error="fieldError('tags')">
             <SearchableSelect
               v-model="assetForm.tags"
               :request="request"
@@ -835,10 +833,11 @@ watch(() => assetForm.value.purchase_date, () => {
           <div v-else-if="dynamicFieldGroups.length" class="asset-custom-field-groups">
             <section v-for="group in dynamicFieldGroups" :key="group.key" class="asset-custom-field-group" :class="{ 'asset-custom-field-group--default': !group.name }">
               <div v-if="group.name" class="asset-custom-field-group__title">{{ group.name }}</div>
-              <div class="horizontal-form__rows">
+              <div class="asset-form__grid">
                 <el-form-item
                   v-for="field in group.fields"
                   :key="field.id"
+                  :class="{ 'asset-form__field--full': ['textarea', 'multiselect'].includes(field.field_type) }"
                   :label="field.name"
                   :prop="`custom_values.${field.key}`"
                   :required="field.required"

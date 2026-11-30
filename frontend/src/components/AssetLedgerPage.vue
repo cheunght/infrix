@@ -3,7 +3,7 @@
 import { computed, nextTick, reactive, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { CopyDocument, Delete, Edit, Filter, Operation, Plus, Printer } from "@element-plus/icons-vue";
-import type { Asset, AssetBatchAssignmentAction, AssetCustomFilter, AssetStatus, CustomFieldFilterOperator, PersonOption } from "../types";
+import type { Asset, AssetBatchAssignmentAction, AssetCustomFilter, CustomFieldFilterOperator, PersonOption } from "../types";
 import PagedTable from "./PagedTable.vue";
 import SearchField from "./SearchField.vue";
 import PageContainer from "./page/PageContainer.vue";
@@ -374,7 +374,6 @@ function assetColumnLabel(column: { key: string; label: string }): string {
 
 const showAdvancedFilters = ref(false);
 const advancedFilters = reactive({
-  status: "" as AssetStatus | "",
   deviceType: "",
   tag: [] as string[],
   manufacturer: "",
@@ -384,7 +383,6 @@ const advancedFilters = reactive({
 });
 
 const activeFilterCount = computed(() =>
-  Number(Boolean(assetFilters.status)) +
   Number(Boolean(assetFilters.deviceType)) +
   Number(assetFilters.tag.length > 0) +
   Number(Boolean(assetFilters.manufacturer)) +
@@ -439,7 +437,6 @@ async function removeFilterChip(key: string) {
 }
 
 function openAdvancedFilters() {
-  advancedFilters.status = assetFilters.status;
   advancedFilters.deviceType = assetFilters.deviceType;
   advancedFilters.tag = [...assetFilters.tag];
   advancedFilters.manufacturer = assetFilters.manufacturer;
@@ -467,7 +464,6 @@ function updateCustomFilterField(filter: AssetCustomFilter) {
 }
 
 async function applyAdvancedFilters() {
-  assetFilters.status = advancedFilters.status;
   assetFilters.deviceType = advancedFilters.deviceType;
   assetFilters.tag = [...advancedFilters.tag];
   assetFilters.manufacturer = advancedFilters.manufacturer;
@@ -479,7 +475,6 @@ async function applyAdvancedFilters() {
 }
 
 function clearAdvancedFilters() {
-  advancedFilters.status = "";
   advancedFilters.deviceType = "";
   advancedFilters.tag = [];
   advancedFilters.manufacturer = "";
@@ -524,6 +519,16 @@ async function openAllQrDialog() {
               <el-select v-model="assetFilters.archived" class="toolbar-filter--sm" :aria-label="t('asset.recordScope')" @change="searchLedger">
                 <el-option :value="false" :label="t('asset.currentAssets')" />
                 <el-option :value="true" :label="t('asset.archivedAssets')" />
+              </el-select>
+              <el-select
+                v-model="assetFilters.status"
+                class="toolbar-filter--sm"
+                clearable
+                :placeholder="t('asset.status')"
+                :aria-label="t('asset.status')"
+                @change="searchLedger"
+              >
+                <el-option v-for="option in ASSET_STATUS_OPTIONS" :key="option.value" :label="businessOptionLabel(ASSET_STATUS_OPTIONS, option.value)" :value="option.value" />
               </el-select>
               <ToolbarIconButton
                 :icon="Filter"
@@ -642,7 +647,7 @@ async function openAllQrDialog() {
               :width="assetColumnWidths[column.key]"
               :min-width="assetColumnMinWidth(column)"
               :class-name="column.key === 'status' ? 'asset-ledger-status-cell' : undefined"
-              :fixed="column.key === 'name' || column.key === 'status' ? 'left' : undefined"
+              :fixed="column.key === 'name' ? 'left' : undefined"
               :show-overflow-tooltip="['status', 'manufacturer', 'data_center', 'server_room', 'rack_code', 'u_range'].includes(column.key)"
               :sortable="assetSortFieldForColumn(column.key) ? 'custom' : false"
             >
@@ -681,11 +686,6 @@ async function openAllQrDialog() {
   <el-drawer v-model="showAdvancedFilters" :title="t('asset.moreFilters')" size="420px" append-to-body>
     <div class="asset-filter-drawer">
       <el-form label-position="top">
-        <el-form-item :label="t('asset.status')">
-          <el-select v-model="advancedFilters.status" clearable :placeholder="t('asset.status')" class="asset-filter-drawer__control">
-            <el-option v-for="option in ASSET_STATUS_OPTIONS" :key="option.value" :label="businessOptionLabel(ASSET_STATUS_OPTIONS, option.value)" :value="option.value" />
-          </el-select>
-        </el-form-item>
         <el-form-item :label="t('asset.deviceType')">
           <SearchableSelect
             v-model="advancedFilters.deviceType"
