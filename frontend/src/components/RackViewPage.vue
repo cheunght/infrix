@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, provide, watch } from "vue";
+import { computed, provide, ref, watch } from "vue";
 import { provideRackHints } from "../composables/useRackHints";
 import { useRoute, useRouter } from "vue-router";
 import { useRackOperations, RackOperationsKey } from "../composables/useRackOperations";
@@ -106,6 +106,64 @@ const viewRoom = computed(() =>
     || null,
 );
 const currentRack = context.focusedRack;
+const canvasScaleKey = "infrix.rack.canvasScale";
+function readCanvasScale(): "fit" | "comfort" {
+  try {
+    return localStorage.getItem(canvasScaleKey) === "comfort" ? "comfort" : "fit";
+  } catch {
+    return "fit";
+  }
+}
+const canvasScale = ref<"fit" | "comfort">(readCanvasScale());
+function setCanvasScale(mode: "fit" | "comfort") {
+  canvasScale.value = mode;
+  try {
+    localStorage.setItem(canvasScaleKey, mode);
+  } catch {
+    // Keep session preference even if storage is unavailable.
+  }
+}
+
+const canvasHighlightFilter = ref("");
+watch(() => currentRack.value?.id, () => {
+  canvasHighlightFilter.value = "";
+});
+
+const canvasLegendItems = computed(() => {
+  const allocations = currentRack.value?.allocations || [];
+  const counts = new Map<string, { key: string; label: string; color: string; count: number }>();
+  for (const allocation of allocations) {
+    const label = allocation.device_type_name || t("rack.unclassified");
+    const key = `type:${label}`;
+    const existing = counts.get(key);
+    if (existing) {
+      existing.count += 1;
+    } else {
+      counts.set(key, {
+        key,
+        label,
+        color: allocation.device_type_color || "#64748b",
+        count: 1,
+      });
+    }
+  }
+  return Array.from(counts.values());
+});
+
+const canvasRepairCount = computed(() =>
+  (currentRack.value?.allocations || []).filter((item) => item.status === "repair").length,
+);
+
+function toggleCanvasHighlight(key: string) {
+  canvasHighlightFilter.value = canvasHighlightFilter.value === key ? "" : key;
+}
+
+const canMountCurrentRack = computed(() => Boolean(
+  can("assets.view") &&
+  can("assets.manage") &&
+  currentRack.value &&
+  rackStatusCode(currentRack.value) === "in_use",
+));
 const currentRackHasAssets = computed(() => Boolean(
   currentRack.value?.assets_count || currentRack.value?.allocations?.length || currentRack.value?.reservations?.length,
 ));
@@ -236,8 +294,8 @@ function deleteCurrentRack() {
           </template>
           <template v-if="rackSection === 'view' && (can('racks.view') || comparison.selecting.value || can('assets.view') || can('racks.export'))" #actions>
             <el-button v-if="comparison.selecting.value" :disabled="comparison.leaving.value || comparison.coolingDown.value" @click="comparison.exit">{{ t('rackCompare.exit') }}</el-button>
+            <el-button v-else-if="can('racks.view')" @click="comparison.enter">{{ t('rackCompare.title') }}</el-button>
             <el-button v-if="can('assets.view')" @click="operations.openSearch">{{ t('rackOps.findAsset') }}</el-button>
-            <el-button v-if="can('assets.view') && can('assets.manage')" :disabled="operations.busy.value" @click="operations.open('mount')">{{ t('rackOps.mount') }}</el-button>
             <el-dropdown trigger="click">
               <el-button :loading="exportingRackLayout">{{ t('rack.tools') }}<el-icon class="el-icon--right"><ArrowDown /></el-icon></el-button>
               <template #dropdown><el-dropdown-menu>
@@ -296,7 +354,13 @@ function deleteCurrentRack() {
                   <span v-if="!currentRack">{{ t('rack.selectRackHint') }}</span>
                 </div>
                 <div v-if="currentRack && can('racks.view')" class="resource-detail-actions">
-                  <el-button v-if="!comparison.selecting.value" size="small" @click="comparison.enter">{{ t('rackCompare.title') }}</el-button>
+                  <el-button
+                    v-if="canMountCurrentRack"
+                    size="small"
+                    type="primary"
+                    :disabled="operations.busy.value"
+                    @click="operations.open('mount', null, currentRack)"
+                  >{{ t('rackOps.mount') }}</el-button>
                   <el-button size="small" :disabled="currentRack.occupancy_restricted || reservations.busy.value || operations.busy.value" @click="reservations.open(currentRack)">{{ t('rackReserve.title') }}</el-button>
                   <template v-if="can('racks.manage')">
                     <el-button
@@ -336,7 +400,59 @@ function deleteCurrentRack() {
                   <div class="rack-detail-grid__canvas">
                     <div class="rack-canvas-shell">
                       <el-alert v-if="currentRack.occupancy_restricted" :title="t('dataScope.occupancyHint')" type="info" :closable="false" />
-                      <RackLayoutCanvas v-else :context="context" appearance="cabinet" />
+                      <template v-else>
+                        <div class="rack-canvas-controls">
+                          <div v-if="canvasLegendItems.length || canvasRepairCount" class="rack-legend" role="group" :aria-label="t('rack.filterByType')">
+                            <button
+                              v-for="item in canvasLegendItems"
+                              :key="item.key"
+                              type="button"
+                              class="rack-legend__pill"
+                              :class="{ 'is-active': canvasHighlightFilter === item.key }"
+                              :aria-pressed="canvasHighlightFilter === item.key"
+                              @click="toggleCanvasHighlight(item.key)"
+                            >
+                              <span class="rack-legend__dot" :style="{ backgroundColor: item.color }" aria-hidden="true" />
+                              <span>{{ item.label }}</span>
+                              <span class="rack-legend__count">{{ item.count }}</span>
+                            </button>
+                            <button
+                              v-if="canvasRepairCount > 0"
+                              type="button"
+                              class="rack-legend__pill rack-legend__pill--repair"
+                              :class="{ 'is-active': canvasHighlightFilter === 'repair' }"
+                              :aria-pressed="canvasHighlightFilter === 'repair'"
+                              @click="toggleCanvasHighlight('repair')"
+                            >
+                              <span class="rack-legend__dot rack-legend__dot--repair" aria-hidden="true" />
+                              <span>{{ t('rack.repairingCount') }}</span>
+                              <span class="rack-legend__count">{{ canvasRepairCount }}</span>
+                            </button>
+                          </div>
+                          <div class="rack-scale-toggle" role="group" :aria-label="t('rack.canvasScale')">
+                            <button
+                              type="button"
+                              class="rack-scale-toggle__btn"
+                              :class="{ 'is-active': canvasScale === 'fit' }"
+                              :aria-pressed="canvasScale === 'fit'"
+                              @click="setCanvasScale('fit')"
+                            >{{ t('rack.scaleFit') }}</button>
+                            <button
+                              type="button"
+                              class="rack-scale-toggle__btn"
+                              :class="{ 'is-active': canvasScale === 'comfort' }"
+                              :aria-pressed="canvasScale === 'comfort'"
+                              @click="setCanvasScale('comfort')"
+                            >{{ t('rack.scaleComfort') }}</button>
+                          </div>
+                        </div>
+                        <RackLayoutCanvas
+                          :context="context"
+                          appearance="cabinet"
+                          :fit-to-height="canvasScale === 'fit'"
+                          :highlight-filter="canvasHighlightFilter"
+                        />
+                      </template>
                     </div>
                   </div>
                   <div class="rack-detail-grid__side">

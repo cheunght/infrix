@@ -5,8 +5,10 @@ import { RackOperationsKey } from "../composables/useRackOperations";
 import { useI18n } from "vue-i18n";
 import type { RackCanvasContext } from "../page-context";
 import type { Rack } from "../types";
+import { statusLabel } from "../status";
 import RackHint from "./RackHint.vue";
 const { t } = useI18n();
+const COMFORT_U_HEIGHT = 26;
 const props = withDefaults(
   defineProps<{
     context: RackCanvasContext;
@@ -14,8 +16,9 @@ const props = withDefaults(
     previewOnly?: boolean;
     appearance?: "flat" | "cabinet";
     fitToHeight?: boolean;
+    highlightFilter?: string;
   }>(),
-  { fitToHeight: true },
+  { fitToHeight: true, highlightFilter: "" },
 );
 const context = props.context;
 const operations = inject(RackOperationsKey, null);
@@ -65,20 +68,46 @@ function unitHeight(rack: Rack) {
   return Math.max(8, plotHeight.value / Math.max(1, rack.total_u));
 }
 function bodyStyle(rack: Rack) {
-  return fitCabinet.value
-    ? {
-        height: `${unitHeight(rack) * rack.total_u}px`,
-        "--rack-total-u": String(rack.total_u),
-        "--rack-u-height": `${unitHeight(rack)}px`,
-      }
-    : rackBodyStyle(rack);
+  if (fitCabinet.value) {
+    return {
+      height: `${unitHeight(rack) * rack.total_u}px`,
+      "--rack-total-u": String(rack.total_u),
+      "--rack-u-height": `${unitHeight(rack)}px`,
+    };
+  }
+  if (cabinet.value) {
+    return {
+      height: `${COMFORT_U_HEIGHT * rack.total_u}px`,
+      "--rack-total-u": String(rack.total_u),
+      "--rack-u-height": `${COMFORT_U_HEIGHT}px`,
+    };
+  }
+  return rackBodyStyle(rack);
 }
 function blockHeight(rack: Rack, units: number) {
   if (!cabinet.value) return Infinity;
-  const rowHeight = fitCabinet.value
-    ? unitHeight(rack)
-    : Number.parseFloat(String(rackBodyStyle(rack)["--rack-u-height"]));
+  const rowHeight = fitCabinet.value ? unitHeight(rack) : COMFORT_U_HEIGHT;
   return rowHeight * units;
+}
+function allocationMatchesFilter(allocation: Rack["allocations"][number]) {
+  const filter = props.highlightFilter;
+  if (!filter) return true;
+  if (filter === "repair") return allocation.status === "repair";
+  if (filter.startsWith("type:")) {
+    return (allocation.device_type_name || t("rack.unclassified")) === filter.slice(5);
+  }
+  return true;
+}
+function allocationHintFields(allocation: Rack["allocations"][number]) {
+  const fields: Array<{ label: string; value: string }> = [
+    { label: t("common.type"), value: allocation.device_type_name || t("rack.unclassified") },
+    { label: t("rack.uPosition"), value: `U${allocation.start_u}–U${allocation.end_u} · ${allocation.units}U` },
+    { label: t("common.status"), value: statusLabel(allocation.status) },
+  ];
+  if (allocation.model_name?.trim()) {
+    fields.push({ label: t("asset.model"), value: allocation.model_name.trim() });
+  }
+  return fields;
 }
 function revealSelectedDevice() {
   const device =
@@ -171,7 +200,10 @@ function slotMountDisabled(rack: Rack, rowIndex: number) {
   <section
     ref="canvasRoot"
     class="rack-layout-panel"
-    :class="{ 'rack-layout-panel--cabinet': cabinet }"
+    :class="{
+      'rack-layout-panel--cabinet': cabinet,
+      'rack-layout-panel--comfort': cabinet && !fitCabinet,
+    }"
   >
     <div
       v-if="!props.racks && rackCanvasLoading"
@@ -318,18 +350,7 @@ function slotMountDisabled(rack: Rack, rowIndex: number) {
                       :disabled="
                         context.can ? !context.can('assets.view') : false
                       "
-                      :fields="[
-                        {
-                          label: t('common.type'),
-                          value:
-                            allocation.device_type_name ||
-                            t('rack.unclassified'),
-                        },
-                        {
-                          label: t('rack.uPosition'),
-                          value: `U${allocation.start_u}–U${allocation.end_u} · ${allocation.units}U`,
-                        },
-                      ]"
+                      :fields="allocationHintFields(allocation)"
                     >
                       <el-button
                         text
@@ -339,6 +360,10 @@ function slotMountDisabled(rack: Rack, rowIndex: number) {
                           'device-selected':
                             detailAsset?.id === allocation.asset,
                           'rack-device--one-u': allocation.units === 1,
+                          'rack-device--repair': allocation.status === 'repair',
+                          'rack-device--retired': allocation.status === 'retired',
+                          'rack-device--dimmed':
+                            Boolean(props.highlightFilter) && !allocationMatchesFilter(allocation),
                         }"
                         :aria-label="allocationTooltip(allocation)"
                         :disabled="
@@ -370,6 +395,13 @@ function slotMountDisabled(rack: Rack, rowIndex: number) {
                             >{{ allocationMeta(allocation) }}</span
                           >
                         </span>
+                        <span
+                          v-if="allocation.status === 'repair' || allocation.status === 'retired'"
+                          class="rack-device__status-dot"
+                          :class="`rack-device__status-dot--${allocation.status}`"
+                          :title="statusLabel(allocation.status)"
+                          aria-hidden="true"
+                        />
                       </el-button>
                     </RackHint>
                   </span>

@@ -49,6 +49,10 @@ const emptyDescription = computed(() => {
 function rackStatus(rack: Rack) {
   return rackStatusValue(rack.status, rack.is_active);
 }
+function rackBarColor(rack: Rack) {
+  const pct = rackUtilization(rack);
+  return pct >= 90 ? "#dc2626" : pct >= 80 ? "#d97706" : "#2563eb";
+}
 function rackSummary(rack: Rack) {
   const status = rackStatusLabel(rackStatus(rack), rack.is_active);
   return rack.occupancy_restricted
@@ -158,6 +162,19 @@ function rackSummary(rack: Rack) {
                         ? t("dataScope.notAuthorized")
                         : `${rackUsedU(rack)} / ${rack.total_u} U`
                     }}</span>
+                  </span>
+                  <span
+                    v-if="!rack.occupancy_restricted"
+                    class="rack-list-row__bar"
+                    aria-hidden="true"
+                  >
+                    <span
+                      class="rack-list-row__bar-fill"
+                      :style="{
+                        width: `${Math.min(100, Math.max(0, rackUtilization(rack)))}%`,
+                        backgroundColor: rackBarColor(rack),
+                      }"
+                    />
                   </span>
                 </button>
               </RackHint>
