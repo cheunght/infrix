@@ -207,7 +207,8 @@ body {
   height: var(--header-height);
   padding: 0;
   margin: 0;
-  background: transparent;
+  background: var(--color-surface);
+  border-bottom: 1px solid var(--infrix-sidebar-border);
 }
 .app-header h1 {
   margin: 0;
@@ -484,12 +485,6 @@ body {
 
 .infrix-search-field .el-input__inner {
   min-width: 0;
-}
-
-@media (max-width: 760px) {
-  .ep-main {
-    padding: 0 14px 16px;
-  }
 }
 
 .ep-column-list {
@@ -1859,10 +1854,15 @@ body {
 }
 
 .sidebar-brand {
+  position: sticky;
+  top: 0;
+  z-index: 1;
   box-sizing: border-box;
-  height: 72px;
+  height: var(--header-height);
   padding: 0 18px;
   gap: 8px;
+  border-bottom: 1px solid var(--infrix-sidebar-border);
+  background: var(--infrix-sidebar-bg);
   color: var(--infrix-sidebar-text) !important;
   font-size: 17px;
   font-weight: 700;
@@ -1873,16 +1873,17 @@ body {
 }
 
 .shell:not(.sidebar-collapsed) > .ep-sidebar .sidebar-brand {
-  padding: 0 8px 0 10px !important;
+  padding: 0 10px 0 16px !important;
 }
 
 .sidebar-wordmark {
   display: block;
-  flex: 0 0 150px;
-  width: 150px !important;
+  flex: 0 0 144px;
+  width: 144px !important;
   min-width: 0;
-  height: 56px !important;
+  height: 44px !important;
   object-fit: contain;
+  object-position: left center;
   background: transparent;
   border-radius: 0;
 }
@@ -1892,7 +1893,7 @@ body {
   display: flex;
   flex: 1;
   min-width: 0;
-  height: 56px;
+  height: 44px;
   align-items: center;
   overflow: hidden;
 }
@@ -1917,7 +1918,7 @@ body {
 }
 
 .shell.sidebar-collapsed > .ep-sidebar .sidebar-brand {
-  height: 72px;
+  height: var(--header-height);
   padding: 0 calc((var(--sidebar-width-collapsed) - 1px - 32px) / 2) !important;
   gap: 0;
   justify-content: center;

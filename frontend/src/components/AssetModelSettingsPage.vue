@@ -478,7 +478,7 @@ onMounted(() => void loadAll());
           <template #empty>
             <span v-if="loading">{{ t('common.loadingData') }}</span>
           <el-empty v-else :image-size="56" :description="search.trim() || active || filterManufacturer || filterDeviceType || filterFieldset ? t('assetModel.noMatch') : t('assetModel.empty')">
-              <el-button v-if="search.trim() || active || filterManufacturer || filterDeviceType || filterFieldset" link type="primary" @click="search = ''; active = ''; filterManufacturer = ''; filterDeviceType = ''; filterFieldset = ''; searchModels">{{ t('common.clearFilters') }}</el-button>
+              <el-button v-if="search.trim() || active || filterManufacturer || filterDeviceType || filterFieldset" link type="primary" @click="search = ''; active = ''; filterManufacturer = ''; filterDeviceType = ''; filterFieldset = ''; searchModels()">{{ t('common.clearFilters') }}</el-button>
             </el-empty>
           </template>
           <el-table-column :label="t('assetModel.name')" min-width="170"><template #default="{ row }"><div class="asset-model-cell"><strong>{{ row.name }}</strong><span>{{ row.model_number || t('assetModel.unset') }}</span></div></template></el-table-column>

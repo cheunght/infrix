@@ -77,6 +77,10 @@ const licenseRiskTotal = computed(() => {
   const summary = licenseSummary.value;
   return summary ? summary.expiring + summary.expired : 0;
 });
+const maintenanceRiskTotal = computed(() => {
+  const expiring = dashboard.value?.expiring;
+  return expiring ? (expiring.within_30_days || 0) + (expiring.expired || 0) : 0;
+});
 const rackTotalU = computed(() => {
   const racks = dashboard.value?.racks;
   return racks ? (racks.used_u ?? 0) + (racks.free_u ?? 0) : 0;
@@ -169,7 +173,6 @@ function recentChangeLabel(action: string): string {
   <PageContainer class="infrix-page dashboard-shell">
     <template #header>
       <PageHeader
-        :title="t('dashboard.overviewTitle')"
         :description="t('dataScope.reportHint')"
       >
         <template #actions>
@@ -322,6 +325,7 @@ function recentChangeLabel(action: string): string {
               <span class="dashboard-risk-item__copy">
                 <small>{{ t('dashboard.openFaults') }}</small>
                 <strong>{{ dashboardData?.alerts.open_faults }}</strong>
+                <span>{{ dashboardData?.alerts.open_faults ? t('dashboard.needsFollowUp') : t('dashboard.noOpenFaults') }}</span>
               </span>
               <el-icon aria-hidden="true"><ArrowRight /></el-icon>
             </button>
@@ -341,14 +345,26 @@ function recentChangeLabel(action: string): string {
             </button>
             <div v-if="can('assets.view') && dashboardData" class="dashboard-risk-item dashboard-risk-item--maintenance">
               <span class="dashboard-risk-item__icon" aria-hidden="true"><Timer /></span>
-              <div class="dashboard-maintenance-links">
-                <button type="button" @click="goToAssets({ warranty: 'within_30_days' })">
-                  <span>{{ t('dashboard.warrantyExpiring') }}</span>
-                  <strong>{{ dashboardData.expiring.within_30_days }}</strong>
-                </button>
-                <button type="button" @click="goToAssets({ warranty: 'expired' })">
-                  {{ t('dashboard.warrantyExpiredItems', { count: dashboardData.expiring.expired || 0 }) }}
-                </button>
+              <div class="dashboard-risk-item__copy">
+                <small>{{ t('dashboard.warrantyRisk') }}</small>
+                <strong>{{ maintenanceRiskTotal }}</strong>
+                <div class="dashboard-maintenance-links">
+                  <button
+                    type="button"
+                    :title="t('dashboard.warrantyExpiredItems', { count: dashboardData.expiring.expired || 0 })"
+                    @click="goToAssets({ warranty: 'expired' })"
+                  >
+                    {{ t('dashboard.expiredItems', { count: dashboardData.expiring.expired || 0 }) }}
+                  </button>
+                  <span class="dashboard-maintenance-links__sep" aria-hidden="true">·</span>
+                  <button
+                    type="button"
+                    :title="t('dashboard.warrantyExpiring')"
+                    @click="goToAssets({ warranty: 'within_30_days' })"
+                  >
+                    {{ t('dashboard.warrantyWithin30Days', { count: dashboardData.expiring.within_30_days || 0 }) }}
+                  </button>
+                </div>
               </div>
             </div>
             <button

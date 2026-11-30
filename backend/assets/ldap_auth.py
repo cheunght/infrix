@@ -21,6 +21,7 @@ from .ldap_configuration import (
     EffectiveLDAPConfiguration,
     configuration_errors,
     get_effective_ldap_configuration,
+    ldap_ca_bundle,
     ldap_transport_policy_violation,
 )
 from .models import DirectoryIdentity, UserSecurityProfile
@@ -341,9 +342,13 @@ class LDAPDirectoryClient:
         tls = None
         if config.security_mode != "none":
             tls_server_name = config.tls_server_name or hostname
+            try:
+                ca_bundle = ldap_ca_bundle(config.ca_cert_file)
+            except ValueError as exc:
+                raise LDAPInfrastructureFailure("ldap_configuration_error", retryable=False) from exc
             tls = Tls(
                 validate=ssl.CERT_REQUIRED,
-                ca_certs_file=config.ca_cert_file or None,
+                ca_certs_data=ca_bundle,
                 valid_names=[tls_server_name],
                 sni=tls_server_name,
             )
@@ -919,3 +924,14 @@ def authenticate_with_source_routing(request, username: str, password: str) -> A
         raise AuthenticationFailure()
 
     return LDAPAuthenticationService().authenticate(username, password)
+
+
+def reauthenticate_account(request, user: User, password: str) -> AuthenticationResult:
+    identity = DirectoryIdentity.objects.filter(user_id=user.pk).first()
+    if identity is None:
+        return authenticate_with_source_routing(request, user.username, password)
+    if not ldap_is_enabled():
+        raise LDAPInfrastructureFailure(actor=user)
+    return LDAPAuthenticationService().authenticate(
+        identity.current_login_identifier, password, expected_identity=identity,
+    )

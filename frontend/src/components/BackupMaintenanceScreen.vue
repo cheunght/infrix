@@ -8,6 +8,7 @@ const { t } = useI18n();
 const operation = computed(() => props.monitor.operation.value);
 const success = computed(() => operation.value?.status === "succeeded");
 const stage = computed(() => {
+  if (props.monitor.notFound.value) return t("settings.backupOperationStatusUnavailable");
   if (!props.monitor.busy.value) return success.value ? t("settings.backupOperationCompleted") : t("settings.backupOperationFailed");
   const value = operation.value?.stage;
   if (value === "queued") return t("settings.backupOperationQueued");
@@ -23,13 +24,13 @@ const stage = computed(() => {
 <template>
   <div class="backup-maintenance-screen" :class="inline ? 'backup-maintenance-screen--inline' : 'loading-screen'">
     <section class="backup-maintenance-card" aria-live="polite">
-      <el-result :icon="monitor.busy.value ? 'info' : success ? 'success' : 'error'" :title="t(operation?.kind === 'restore' ? 'settings.restoreBackup' : 'settings.createBackup')" :sub-title="stage">
+      <el-result :icon="monitor.notFound.value ? 'warning' : monitor.busy.value ? 'info' : success ? 'success' : 'error'" :title="t((operation?.kind || monitor.receipt.value?.kind) === 'restore' ? 'settings.restoreBackup' : 'settings.createBackup')" :sub-title="stage">
         <template #extra>
           <p v-if="operation?.filename">{{ operation.filename }}</p>
           <p v-if="operation?.result?.filename">{{ operation.result.filename }}</p>
           <p v-if="operation?.result?.safety_backup || operation?.safety_backup">{{ t('settings.backupOperationSafety') }} {{ operation?.result?.safety_backup || operation?.safety_backup }}</p>
           <el-alert v-if="monitor.busy.value" :title="t('settings.backupOperationWait')" type="info" :closable="false" />
-          <el-alert v-if="monitor.readFailed.value" :title="t('settings.backupOperationReadFailed')" type="warning" :closable="false" />
+          <el-alert v-if="monitor.readFailed.value" :title="t(monitor.notFound.value ? 'settings.backupOperationReceiptMissing' : 'settings.backupOperationReadFailed')" type="warning" :closable="false" />
           <el-alert v-if="operation?.detail" :title="operation.detail" type="error" :closable="false" />
           <el-alert v-if="operation?.recovery_required" :title="t('settings.backupOperationRecovery')" type="error" :closable="false" />
           <el-alert v-else-if="operation?.maintenance_closed && !monitor.busy.value" :title="t('settings.backupOperationWait')" type="info" :closable="false" />

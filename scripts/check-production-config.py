@@ -4,13 +4,16 @@
 from __future__ import annotations
 
 import argparse
+import base64
 import sys
+from ipaddress import ip_address
 from pathlib import Path
 from urllib.parse import urlsplit
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "backend"))
 from infrix_env import ConfigurationError, read_env_file
+
 _TRUE_VALUES = {"1", "true", "yes", "on"}
 _FALSE_VALUES = {"0", "false", "no", "off"}
 _PLACEHOLDER_PASSWORDS = {
@@ -42,8 +45,8 @@ def _boolean(values: dict[str, str], name: str, *, default: str | None = None) -
     raise ConfigurationError(f"{name} must be one of: 1, 0, true, false, yes, no, on, off.")
 
 
-def _list_value(values: dict[str, str], name: str) -> list[str]:
-    return [item.strip() for item in values.get(name, "").split(",") if item.strip()]
+def _list_value(values: dict[str, str], name: str, *, default: str = "") -> list[str]:
+    return [item.strip() for item in values.get(name, default).split(",") if item.strip()]
 
 
 def _validate_development(values: dict[str, str]) -> None:
@@ -54,6 +57,18 @@ def _validate_development(values: dict[str, str]) -> None:
 
 def validate_values(values: dict[str, str], *, require_proxy: bool = False) -> None:
     environment = _required(values, "DJANGO_ENV").lower()
+    proxies = _list_value(values, "DJANGO_TRUSTED_PROXY_IPS", default="127.0.0.1,::1")
+    try:
+        for address in proxies:
+            ip_address(address)
+    except ValueError as exc:
+        raise ConfigurationError("DJANGO_TRUSTED_PROXY_IPS must contain valid IP addresses.") from exc
+    try:
+        connection_age = int(values.get("DB_CONN_MAX_AGE", "60"))
+    except ValueError as exc:
+        raise ConfigurationError("DB_CONN_MAX_AGE must be a non-negative integer.") from exc
+    if connection_age < 0:
+        raise ConfigurationError("DB_CONN_MAX_AGE must be a non-negative integer.")
     if environment == "development":
         _validate_development(values)
         return
@@ -62,6 +77,14 @@ def validate_values(values: dict[str, str], *, require_proxy: bool = False) -> N
 
     if _boolean(values, "DJANGO_DEBUG"):
         raise ConfigurationError("DJANGO_DEBUG must be false when DJANGO_ENV=production.")
+
+    key = _required(values, "INFRIX_CONFIG_ENCRYPTION_KEY")
+    try:
+        decoded_key = base64.b64decode(key, altchars=b"-_", validate=True)
+    except ValueError:
+        decoded_key = b""
+    if len(decoded_key) != 32:
+        raise ConfigurationError("INFRIX_CONFIG_ENCRYPTION_KEY must encode a 32-byte Fernet key.")
 
     secret_key = _required(values, "DJANGO_SECRET_KEY")
     if (
@@ -93,6 +116,8 @@ def validate_values(values: dict[str, str], *, require_proxy: bool = False) -> N
     https_mode = _required(values, "DJANGO_HTTPS_MODE").lower()
     if https_mode not in {"proxy", "direct"}:
         raise ConfigurationError("DJANGO_HTTPS_MODE must be 'proxy' or 'direct' in production.")
+    if https_mode == "proxy" and not proxies:
+        raise ConfigurationError("Proxy mode requires DJANGO_TRUSTED_PROXY_IPS to identify the proxy.")
     if require_proxy and https_mode != "proxy":
         raise ConfigurationError("The current Nginx deployment requires DJANGO_HTTPS_MODE=proxy.")
     if not _boolean(values, "DJANGO_SECURE_SSL_REDIRECT"):

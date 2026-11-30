@@ -117,7 +117,7 @@ const smtpTestRecipientError = computed(() => {
         <div class="settings-system__help">
           {{
             systemSettings?.smtp_password_configured
-              ? t("settings.smtpPasswordConfigured")
+              ? t(form.smtp_username.trim() ? "settings.smtpPasswordConfigured" : "settings.smtpPasswordClearOnSave")
               : t("settings.smtpPasswordNotConfigured")
           }}
         </div>

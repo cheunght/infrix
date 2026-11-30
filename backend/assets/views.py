@@ -114,6 +114,7 @@ from .ldap_auth import (
     is_directory_managed,
     ldap_status_snapshot,
     ldap_is_enabled,
+    reauthenticate_account,
 )
 from .ldap_configuration import (
     ConfigurationIdentityError,
@@ -2168,14 +2169,20 @@ class SparePartViewSet(SharedReferenceWriteMixin, AuditedModelViewSetMixin, Scop
         # A part can be stored at more than one location. Filter through its
         # stock balances and de-duplicate the result when it matches several
         # locations.
-        data_center = self.request.query_params.get("data_center", "").strip()
-        server_room = self.request.query_params.get("server_room", "").strip()
-        if data_center or server_room:
-            matching_stock = SpareStock.objects.filter(part_id=OuterRef("pk"))
-            if data_center:
-                matching_stock = matching_stock.filter(data_center_id=data_center)
-            if server_room:
-                matching_stock = matching_stock.filter(server_room_id=server_room)
+        location = {}
+        for field in ("data_center", "server_room"):
+            value = self.request.query_params.get(field, "").strip()
+            if not value:
+                continue
+            try:
+                pk = int(value) if value.isascii() and value.isdecimal() else 0
+            except ValueError:
+                pk = 0
+            if not 1 <= pk <= 2**63 - 1:
+                raise DRFValidationError({field: "位置 ID 必须是正整数"})
+            location[f"{field}_id"] = pk
+        if location:
+            matching_stock = SpareStock.objects.filter(part_id=OuterRef("pk"), **location)
             queryset = queryset.filter(Exists(scoped(matching_stock, user=self.request.user)))
         return queryset
 
@@ -2529,7 +2536,8 @@ class InventoryTaskViewSet(AuditedModelViewSetMixin, ScopedModelViewSet):
                 summary_resolution_resolved=Count("items", filter=exceptions & Q(items__resolution_status="resolved")),
                 has_inventory_resolution=Exists(InventoryItem.objects.filter(task_id=OuterRef("pk")).filter(
                     Q(resolution_status="resolved") | Q(resolved_by__isnull=False) | Q(resolved_at__isnull=False)
-                    | ~Q(resolution_action="") | ~Q(resolution_note__regex=r"^\s*$")
+                    | (Q(resolution_action__isnull=False) & ~Q(resolution_action=""))
+                    | ~Q(resolution_note__regex=r"^\s*$")
                 )),
             )
         return queryset
@@ -3454,7 +3462,7 @@ def auth_2fa_disable(request):
             headers={"Retry-After": str(retry_after)},
         )
     try:
-        authentication = authenticate_with_source_routing(request, request.user.username, serializer.validated_data["password"])
+        authentication = reauthenticate_account(request, request.user, serializer.validated_data["password"])
         password_verified = authentication.user.pk == request.user.pk
     except AuthenticationFailure as exc:
         if exc.infrastructure:
@@ -3772,6 +3780,8 @@ def auth_ldap_config(request):
         errors = configuration_errors(candidate, require_password=candidate.enabled)
         if candidate.enabled and errors:
             return Response(errors, status=400)
+        if "ca_cert_file" in serializer.validated_data and "ca_cert_file" in errors:
+            return Response({"ca_cert_file": errors["ca_cert_file"]}, status=400)
 
         try:
             save_configuration(

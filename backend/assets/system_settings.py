@@ -492,6 +492,7 @@ def _validate_candidate_values(
     smtp_password: str,
     current: SystemSetting,
     submitted: Mapping[str, Any] | None = None,
+    clear_smtp_password: bool = False,
 ) -> None:
     if submitted and "default_asset_status" in submitted:
         allowed_default_statuses = {value for value, _label in DEFAULT_ASSET_STATUS_CHOICES}
@@ -527,14 +528,14 @@ def _validate_candidate_values(
                 errors["application_url"] = "请输入不含账号、查询参数或片段的 HTTPS 应用地址"
         if errors:
             raise SystemSettingsValidationError({"notifications": {"email_digest": {key: [value] for key, value in errors.items()}}})
-    if current.smtp_password_encrypted and not smtp_password and any(
+    if current.smtp_password_encrypted and not smtp_password and not clear_smtp_password and any(
         values[field] != getattr(current, field)
         for field in ("smtp_host", "smtp_port", "smtp_username", "smtp_security_mode")
     ):
         raise SystemSettingsValidationError({
             "smtp": {"password": ["修改 SMTP 服务端、用户名或传输安全设置时，请重新输入密码"]},
         })
-    password_configured = bool(smtp_password) or bool(current.smtp_password_encrypted)
+    password_configured = bool(smtp_password) or (bool(current.smtp_password_encrypted) and not clear_smtp_password)
     if values.get("smtp_enabled"):
         errors = {}
         if not str(values.get("smtp_host") or "").strip():
@@ -568,6 +569,7 @@ def apply_system_settings_patch(
             check_resource_revision(setting, request)
         before = system_settings_snapshot(setting)
         values, smtp_password = _flatten_system_settings_patch(patch)
+        clear_smtp_password = values.get("smtp_username") == "" and not smtp_password
         candidate = {key: getattr(setting, key) for key in PUBLIC_SETTING_KEYS}
         candidate.update(values)
         _validate_candidate_values(
@@ -575,6 +577,7 @@ def apply_system_settings_patch(
             smtp_password=smtp_password,
             current=setting,
             submitted=values,
+            clear_smtp_password=clear_smtp_password,
         )
         changed_fields = [
             key for key in values
@@ -584,8 +587,8 @@ def apply_system_settings_patch(
         if values:
             for key, value in values.items():
                 setattr(setting, key, value)
-        if smtp_password:
-            encrypted = encrypt_secret(smtp_password, field_name="SMTP 密码")
+        if smtp_password or clear_smtp_password:
+            encrypted = encrypt_secret(smtp_password, field_name="SMTP 密码") if smtp_password else ""
             if encrypted != setting.smtp_password_encrypted:
                 setting.smtp_password_encrypted = encrypted
                 changed_fields.append("smtp_password")

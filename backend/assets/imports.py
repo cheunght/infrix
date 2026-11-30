@@ -883,14 +883,23 @@ def _import_row(line, row, headers, duplicate_counts, trial_assets, *, preview=N
             serializer = AssetWriteSerializer(data=payload, context={"request": request} if request is not None else {})
             serializer.is_valid(raise_exception=True)
             with transaction.atomic():
-                asset = serializer.save()
+                try:
+                    asset = serializer.save()
+                except (DjangoValidationError, DRFValidationError) as exc:
+                    # The asset writer wraps database constraint failures for interactive edits.
+                    cause = exc.__cause__
+                    while cause is not None and not isinstance(cause, IntegrityError):
+                        cause = cause.__cause__
+                    if cause is not None:
+                        raise cause
+                    raise
                 write_audit_log(
                     request, action="create", resource_type="asset", resource_id=asset.pk,
                     after=asset_audit_snapshot(asset.pk),
                     extra={"source": "asset_import", "filename": commit_filename, "line": line},
                 )
             trial_assets.add(asset.pk)
-    except OperationalError:
+    except (OperationalError, IntegrityError):
         raise
     except Exception as exc:
         detail = getattr(exc, "detail", None) or getattr(exc, "message_dict", None) or str(exc)
@@ -967,7 +976,7 @@ class AssetImportService:
                 return {"created": review["valid"], "total": review["total"], "errors": []}
         except ImportValidationError:
             raise
-        except (DjangoValidationError, DRFValidationError, IntegrityError, OperationalError) as exc:
+        except (IntegrityError, OperationalError) as exc:
             if isinstance(exc, OperationalError) and not _transient_database_error(exc):
                 raise
             latest = _preview_parsed(parsed, request=request)

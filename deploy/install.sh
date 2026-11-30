@@ -88,6 +88,9 @@ if [[ -n "${ENV_FILE:-}" ]]; then
 fi
 ENV_FILE="${ENV_FILE:-/etc/infrix/infrix.env}"
 APP_DIR="${APP_DIR:-/opt/infrix}"
+while [[ "$APP_DIR" == */ && "$APP_DIR" != / ]]; do
+  APP_DIR="${APP_DIR%/}"
+done
 APP_USER="${APP_USER:-infrix}"
 APP_GROUP="${APP_GROUP:-infrix}"
 server_name_was_explicit=0
@@ -121,6 +124,7 @@ esac
   fail "未找到 scripts/check-production-config.py，无法执行生产配置门禁。"
 
 [[ "$APP_DIR" = /* ]] || fail "APP_DIR 必须是绝对路径。"
+[[ "$APP_DIR" != / ]] || fail "APP_DIR 不能是根目录。"
 [[ "$BACKUP_DIR" = /* ]] || fail "BACKUP_DIR 必须是绝对路径。"
 [[ "$INFRIX_BACKUP_DIR" = /* ]] || fail "INFRIX_BACKUP_DIR 必须是绝对路径。"
 [[ "$ENV_FILE" = /* ]] || fail "ENV_FILE 必须是绝对路径。"
@@ -509,7 +513,7 @@ if [[ "$PREFLIGHT_ONLY" -eq 1 ]]; then
   [[ -f "$ENV_FILE" ]] || fail "Production environment file not found: $ENV_FILE"
   PYTHON_BIN="${PYTHON_BIN:-python3}"
   command -v "$PYTHON_BIN" >/dev/null 2>&1 || fail "未找到 Python 解释器：$PYTHON_BIN"
-  "$PYTHON_BIN" -I "$SOURCE_DIR/scripts/check-production-config.py" \
+  "$PYTHON_BIN" -IB "$SOURCE_DIR/scripts/check-production-config.py" \
     --env-file "$ENV_FILE" --require-proxy
   log "生产配置 preflight 通过；未修改系统或数据库。"
   exit 0
@@ -912,7 +916,7 @@ if [[ "$DB_ENGINE" == "mysql" ]]; then
     fail "${ENV_FILE} 中 DB_PASSWORD 包含不支持的字符。"
 fi
 
-"$PYTHON_BIN" -I "$SOURCE_DIR/scripts/check-production-config.py" \
+"$PYTHON_BIN" -IB "$SOURCE_DIR/scripts/check-production-config.py" \
   --env-file "$ENV_FILE" --require-proxy
 
 save_install_phase() {
@@ -1023,6 +1027,7 @@ fi
 for code_dir in "$APP_DIR/backend" "$APP_DIR/frontend"; do
   [[ -d "$code_dir" && ! -L "$code_dir" ]] || fail "应用代码目录无效：$code_dir"
 done
+chmod 755 "$APP_DIR" "$APP_DIR/backend" "$APP_DIR/frontend"
 
 if [[ "$INSTALL_MODE" == "upgrade" ]]; then
   log "开始应用当前 Infrix 版本：同步源代码、执行迁移并重建静态资源。"
@@ -1087,8 +1092,7 @@ frontend_dist="$APP_DIR/frontend/dist"
 # Only the separate runtime subtree stays writable by the service.
 find "$APP_DIR" -path "$runtime_dir" -prune -o -exec chown -h root:"$APP_GROUP" {} +
 find "$APP_DIR" -path "$runtime_dir" -prune -o \
-  \( -type f -o -type d \) -exec chmod go-w,u-s,g-s {} +
-chmod 755 "$APP_DIR" "$APP_DIR/backend" "$APP_DIR/frontend"
+  \( -type f -o -type d \) -exec chmod g+rX,go-w,u-s,g-s {} +
 install -d -m 700 -o "$APP_USER" -g "$APP_GROUP" "$INFRIX_BACKUP_DIR"
 install -d -m 700 -o "$APP_USER" -g "$APP_GROUP" "$INFRIX_MAINTENANCE_DIR"
 # collectstatic writes only here during installation. Freeze it again before starting Nginx.
@@ -1571,9 +1575,21 @@ fi
 
 nginx_probe_url="http://127.0.0.1"
 nginx_probe_args=(-H "Host: $health_host" -H "X-Forwarded-Proto: https")
+doctor_ca="${TLS_CA_FILE:-}"
 if [[ "$local_tls_enabled" -eq 1 ]]; then
   nginx_probe_url="https://$redirect_host"
-  nginx_probe_args=(--resolve "$redirect_host:443:127.0.0.1" --cacert "${TLS_CA_FILE:-$TLS_CERT_FILE}")
+  nginx_probe_args=(--resolve "$redirect_host:443:127.0.0.1")
+  if [[ -z "$doctor_ca" ]]; then
+    cert_subject="$(openssl x509 -in "$TLS_CERT_FILE" -noout -subject -nameopt RFC2253)"
+    cert_issuer="$(openssl x509 -in "$TLS_CERT_FILE" -noout -issuer -nameopt RFC2253)"
+    if [[ "${cert_subject#subject=}" == "${cert_issuer#issuer=}" ]] &&
+      openssl verify -check_ss_sig -CAfile "$TLS_CERT_FILE" "$TLS_CERT_FILE" >/dev/null 2>&1; then
+      doctor_ca="$TLS_CERT_FILE"
+    fi
+  fi
+  if [[ -n "$doctor_ca" ]]; then
+    nginx_probe_args+=(--cacert "$doctor_ca")
+  fi
 fi
 for probe_path in /api/v1/auth/csrf/ / /assets; do
   probe_status="$(curl --retry 5 --retry-delay 1 -fsS --connect-timeout 5 --max-time 10 \
@@ -1591,10 +1607,6 @@ log "验证实际 HTTPS 入口（含证书、首页和会话接口）"
 site_url="https://${SERVER_NAME}"
 if [[ "$SERVER_NAME" == "_" ]]; then
   site_url="https://${health_host}"
-fi
-doctor_ca="${TLS_CA_FILE:-}"
-if [[ -z "$doctor_ca" && "$local_tls_enabled" == 1 ]]; then
-  doctor_ca="$TLS_CERT_FILE"
 fi
 if [[ "$DJANGO_ENV" == "production" ]]; then
   bash "$APP_DIR/deploy/doctor.sh" "$site_url" "$doctor_ca" || \

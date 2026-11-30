@@ -521,7 +521,7 @@ async function openAllQrDialog() {
           </template>
           <template #filters>
             <div class="page-toolbar__filter-group">
-              <el-select v-model="assetFilters.archived" :aria-label="t('asset.recordScope')" style="width: 140px" @change="searchLedger">
+              <el-select v-model="assetFilters.archived" class="toolbar-filter--sm" :aria-label="t('asset.recordScope')" @change="searchLedger">
                 <el-option :value="false" :label="t('asset.currentAssets')" />
                 <el-option :value="true" :label="t('asset.archivedAssets')" />
               </el-select>

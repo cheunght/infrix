@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onBeforeUnmount, ref, watch } from "vue";
+import type { UploadInstance, UploadRawFile } from "element-plus";
 import { useI18n } from "vue-i18n";
 import { isAbortError, pageItems, type PageResult } from "../api";
 import { normalizeApiError } from "../error-handling";
@@ -33,7 +34,7 @@ const uploading = ref(false);
 const downloadingId = ref<number | null>(null);
 const deletingId = ref<number | null>(null);
 const selectedFile = ref<File | null>(null);
-const uploadRef = ref<{ clearFiles: () => void }>();
+const uploadRef = ref<UploadInstance>();
 const category = ref("other");
 const note = ref("");
 let controller: AbortController | null = null;
@@ -84,8 +85,14 @@ function handleFileChange(file: { raw?: File }) {
   uploadError.value = "";
 }
 
-function handleFileExceed() {
-  uploadError.value = t("attachment.onlyOneFile");
+function handleFileExceed(files: File[]) {
+  if (uploading.value) return;
+  if (files.length !== 1) {
+    uploadError.value = t("attachment.onlyOneFile");
+    return;
+  }
+  resetFile();
+  uploadRef.value?.handleStart(files[0] as UploadRawFile);
 }
 
 async function load() {

@@ -813,8 +813,12 @@ export function useAssets(deps: AssetsDeps) {
   const activeDepartments = computed(() => deps.departmentOptions.value);
 
   function saveVisibleColumns() {
-    localStorage.setItem(ASSET_COLUMNS_STORAGE_KEY, JSON.stringify(visibleAssetColumns.value));
-    localStorage.setItem(ASSET_COLUMNS_MIGRATION_KEY, ASSET_COLUMNS_MIGRATION_VERSION);
+    try {
+      localStorage.setItem(ASSET_COLUMNS_STORAGE_KEY, JSON.stringify(visibleAssetColumns.value));
+      localStorage.setItem(ASSET_COLUMNS_MIGRATION_KEY, ASSET_COLUMNS_MIGRATION_VERSION);
+    } catch {
+      // The current session can still change the visible columns.
+    }
   }
 
   function selectedAssetCustomColumnKeys(): string[] {

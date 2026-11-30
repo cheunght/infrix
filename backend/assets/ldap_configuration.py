@@ -10,7 +10,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import os
+from pathlib import Path
 import re
+import ssl
+import stat
 from typing import Any
 
 from django.conf import settings
@@ -36,6 +39,12 @@ SECURITY_MODE_CHOICES = (
     SECURITY_MODE_NONE,
 )
 LDAP_INSECURE_TRANSPORT_MESSAGE = "生产环境不允许使用明文 LDAP 传输"
+LDAP_CA_DIRECTORIES = (
+    Path("/etc/pki/ca-trust/source/anchors"),
+    Path("/etc/pki/tls/certs"),
+)
+LDAP_CA_ERROR = "请使用系统 CA，或选择 /etc/pki/ca-trust/source/anchors 或 /etc/pki/tls/certs 下的 PEM 证书文件"
+_LDAP_CA_MAX_BYTES = 1024 * 1024
 ATTRIBUTE_PATTERN = re.compile(r"^[A-Za-z][A-Za-z0-9-]*$")
 
 DEFAULT_DIRECTORY_VALUES = {
@@ -269,6 +278,31 @@ def ldap_transport_policy_violation(
     return config.security_mode == SECURITY_MODE_NONE and (runtime or config.enabled)
 
 
+def ldap_ca_bundle(path: str) -> str | None:
+    if not path:
+        return None
+    certificate = Path(path)
+    if certificate.parent not in LDAP_CA_DIRECTORIES or certificate.suffix.lower() not in {".pem", ".crt", ".cer"}:
+        raise ValueError(LDAP_CA_ERROR)
+    try:
+        directory = os.open(certificate.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            fd = os.open(certificate.name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
+            with os.fdopen(fd, "rb") as stream:
+                if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+                    raise ValueError(LDAP_CA_ERROR)
+                content = stream.read(_LDAP_CA_MAX_BYTES + 1)
+        finally:
+            os.close(directory)
+        if len(content) > _LDAP_CA_MAX_BYTES:
+            raise ValueError(LDAP_CA_ERROR)
+        pem = content.decode("ascii")
+        ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT).load_verify_locations(cadata=pem)
+    except (OSError, ValueError) as exc:
+        raise ValueError(LDAP_CA_ERROR) from exc
+    return pem
+
+
 def configuration_errors(
     config: EffectiveLDAPConfiguration,
     *,
@@ -327,10 +361,11 @@ def configuration_errors(
         errors["connect_timeout"] = "连接超时必须为正整数"
     if config.operation_timeout is None or int(config.operation_timeout) <= 0:
         errors["operation_timeout"] = "操作超时必须为正整数"
-    if config.ca_cert_file and (
-        not os.path.isfile(config.ca_cert_file) or not os.access(config.ca_cert_file, os.R_OK)
-    ):
-        errors["ca_cert_file"] = "CA 证书文件不可读"
+    if config.ca_cert_file:
+        try:
+            ldap_ca_bundle(config.ca_cert_file)
+        except ValueError:
+            errors["ca_cert_file"] = LDAP_CA_ERROR
     if config.secret_error and (require_password or config.enabled):
         errors["bind_password"] = "无法读取已保存的绑定密码，请重新输入并保存"
     elif require_password and not config.bind_password:

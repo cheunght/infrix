@@ -26,7 +26,8 @@ export function createBackupOperations() {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let controller: AbortController | undefined;
   let active = false;
-  const busy = computed(() => Boolean(receipt.value && (!operation.value || ["queued", "running"].includes(operation.value.status))));
+  let missingReads = 0;
+  const busy = computed(() => Boolean(receipt.value && !notFound.value && (!operation.value || ["queued", "running"].includes(operation.value.status))));
   function persist() {
     try {
       if (receipt.value) sessionStorage.setItem(STORAGE_KEY, JSON.stringify(receipt.value));
@@ -47,12 +48,20 @@ export function createBackupOperations() {
         headers: { "X-Maintenance-Token": current.token }, credentials: "omit", cache: "no-store", signal: abort.signal,
       });
       if (receipt.value !== current || abort.signal.aborted) return;
-      notFound.value = response.status === 404;
+      if (response.status === 404) {
+        // A status request can reach the server before the submission records its receipt.
+        if (submitting.value) return;
+        missingReads += 1;
+        notFound.value = missingReads >= 2;
+        readFailed.value = true;
+        return;
+      }
+      missingReads = 0;
       if (!response.ok) throw new Error("status unavailable");
       const payload = await response.json() as { operation: BackupOperation };
       if (receipt.value !== current || abort.signal.aborted) return;
       if (payload.operation.id !== current.id || payload.operation.kind !== current.kind) throw new Error("invalid status");
-      operation.value = payload.operation; readFailed.value = false;
+      operation.value = payload.operation; readFailed.value = false; notFound.value = false;
     } catch {
       if (receipt.value === current && (!abort.signal.aborted || abort.signal.reason === "timeout")) readFailed.value = true;
     } finally {
@@ -60,14 +69,14 @@ export function createBackupOperations() {
       if (controller === abort) controller = undefined;
       if (receipt.value === current) {
         clearTimeout(timer);
-        if (active && (busy.value || readFailed.value || operation.value?.maintenance_closed)) timer = setTimeout(() => void poll(), 2000);
+        if (active && !notFound.value && (busy.value || readFailed.value || operation.value?.maintenance_closed)) timer = setTimeout(() => void poll(), 2000);
       }
     }
   }
-  function visibility() { if (!document.hidden && receipt.value) void poll(); }
+  function visibility() { if (!document.hidden && receipt.value && !notFound.value) void poll(); }
   function start() {
     if (active) return;
-    active = true; document.addEventListener("visibilitychange", visibility); void poll();
+    active = true; document.addEventListener("visibilitychange", visibility); visibility();
   }
   function stop() {
     active = false; clearTimeout(timer); controller?.abort(); controller = undefined;
@@ -75,7 +84,7 @@ export function createBackupOperations() {
   }
   function clear() {
     controller?.abort(); controller = undefined; clearTimeout(timer);
-    receipt.value = null; operation.value = null; readFailed.value = false; notFound.value = false; persist();
+    receipt.value = null; operation.value = null; readFailed.value = false; notFound.value = false; missingReads = 0; persist();
     submitting.value = false;
   }
   function begin(kind: Receipt["kind"], filename = "") {

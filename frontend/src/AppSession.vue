@@ -173,10 +173,18 @@ function canManageReferences() {
   const { data_scope: scope, is_system_admin: isSystemAdmin } = authorization.value;
   return can("settings.manage") && (!scope || isSystemAdmin || scope.global_write);
 }
+const sidebarPreferenceKey = "infrix.sidebar.collapsed";
+function readSidebarPreference() {
+  try {
+    return localStorage.getItem(sidebarPreferenceKey);
+  } catch {
+    return null;
+  }
+}
+const savedSidebarPreference = readSidebarPreference();
 const sidebarCollapsed = ref(
-  localStorage.getItem("infrix.sidebar.collapsed") === "1" ||
-    (window.matchMedia?.("(max-width: 900px)").matches &&
-      !localStorage.getItem("infrix.sidebar.collapsed")),
+  savedSidebarPreference === "1" ||
+    (savedSidebarPreference === null && Boolean(window.matchMedia?.("(max-width: 900px)").matches)),
 );
 const sidebarMenu = ref<MenuInstance>();
 const userName = ref("");
@@ -1474,10 +1482,11 @@ function resetMainScroll() {
 
 function toggleSidebar() {
   sidebarCollapsed.value = !sidebarCollapsed.value;
-  localStorage.setItem(
-    "infrix.sidebar.collapsed",
-    sidebarCollapsed.value ? "1" : "0",
-  );
+  try {
+    localStorage.setItem(sidebarPreferenceKey, sidebarCollapsed.value ? "1" : "0");
+  } catch {
+    // The current session can still change the sidebar.
+  }
   if (!sidebarCollapsed.value) openActiveSidebarSubmenu();
 }
 function openActiveSidebarSubmenu() {
