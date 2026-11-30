@@ -11,21 +11,6 @@ import {
 } from "vue";
 import { ElMessage } from "element-plus/es/components/message/index.mjs";
 import { ElMessageBox } from "element-plus/es/components/message-box/index.mjs";
-import type { MenuInstance } from "element-plus";
-import {
-  ArrowDown,
-  Checked,
-  Expand,
-  Fold,
-  House,
-  Key,
-  Lock,
-  Monitor,
-  OfficeBuilding,
-  Setting,
-  User,
-  Warning,
-} from "@element-plus/icons-vue";
 import { useApiClient } from "./composables/useApiClient";
 import { useDashboard } from "./composables/useDashboard";
 import { useAssets } from "./composables/useAssets";
@@ -38,16 +23,20 @@ import { useSpareParts } from "./composables/useSpareParts";
 import { useSettings } from "./composables/useSettings";
 import { useOrganizationSettings } from "./composables/useOrganizationSettings";
 import { useSystemSettings } from "./composables/useSystemSettings";
-import { useSidebarKeyboard } from "./composables/useSidebarKeyboard";
-import { isAbortError } from "./api";
+import {
+  positiveRouteQueryId,
+  rackViewQueryKey,
+  useAppRouting,
+} from "./composables/useAppRouting";
+import { useSessionBootstrap } from "./composables/useSessionBootstrap";
 import { normalizeApiError, type ActionMessageType } from "./error-handling";
-import { useRoute, useRouter, type RouteLocationRaw } from "vue-router";
+import { useRoute, useRouter } from "vue-router";
 import ApiErrorAlert from "./components/ApiErrorAlert.vue";
-import SearchField from "./components/SearchField.vue";
-import NotificationCenter from "./components/NotificationCenter.vue";
 import BackupMaintenanceScreen from "./components/BackupMaintenanceScreen.vue";
+import AppHeader from "./components/shell/AppHeader.vue";
+import AppSidebar from "./components/shell/AppSidebar.vue";
+import LoginScreen from "./components/shell/LoginScreen.vue";
 import { useBackupOperations } from "./composables/useBackupOperations";
-import LanguageSwitcher from "./components/LanguageSwitcher.vue";
 import { branding, brandingLogo, brandingImageFailed, loadBranding } from "./branding";
 import { statusLabel } from "./status";
 import { currentLocale, elementPlusLocale, setLocale, type Locale } from "./i18n";
@@ -68,7 +57,6 @@ import type {
   Page,
   AssetDetail,
   AuthorizationSnapshot,
-  OperationalAlert,
 } from "./types";
 import type { PageContext } from "./page-context";
 
@@ -126,7 +114,6 @@ const pageTitle = computed(() => {
 const loading = ref(false);
 const authChecked = ref(props.startSignedOut);
 const authenticated = ref(false);
-const sessionRouteReady = ref(false);
 watch(authenticated, (current, previous) => {
   if (previous && !current) emit("session-ended");
 }, { flush: "sync" });
@@ -135,10 +122,7 @@ function finishBackupOperation() {
   backupOperations.clear();
   window.location.reload();
 }
-const bootstrapLoading = ref(false);
 const bootstrapError = ref(false);
-let bootstrapAttemptId = 0;
-let bootstrapController: AbortController | null = null;
 const passwordChangeRequired = ref(false);
 const authSource = ref<"local" | "ldap">("local");
 const authorization = ref<AuthorizationSnapshot>({
@@ -178,12 +162,8 @@ const sidebarCollapsed = ref(
   savedSidebarPreference === "1" ||
     (savedSidebarPreference === null && Boolean(window.matchMedia?.("(max-width: 900px)").matches)),
 );
-const sidebarMenu = ref<MenuInstance>();
-const globalSearchRef = ref<{ focus: () => void; blur: () => void } | null>(null);
-const globalSearchShortcut =
-  typeof navigator !== "undefined" && /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent)
-    ? "⌘K"
-    : "Ctrl K";
+const sidebarRef = ref<{ openSubmenu: (index: string) => void } | null>(null);
+const headerRef = ref<{ focusGlobalSearch: () => void } | null>(null);
 const userName = ref("");
 const username = ref("");
 const userInitials = computed(() => {
@@ -280,8 +260,8 @@ const facilities = useFacilities({
   actionMessageType,
   closeAssetDetail,
   openRackAssetDetail,
-  clearRouteQuery,
-  updateRouteQuery,
+  clearRouteQuery: (keys) => routing.clearRouteQuery(keys),
+  updateRouteQuery: (updates) => routing.updateRouteQuery(updates),
   reload: () => load(),
   confirmAction,
 });
@@ -495,113 +475,24 @@ const {
   searchAuditLogs,
 } = settings;
 const {
-  ldapStatus,
-  ldapConfiguration,
-  ldapConfigurationForm,
-  ldapConfigurationLoading,
-  ldapConfigurationSaving,
-  ldapConfigurationError,
-  ldapConfigurationFormErrors,
-  ldapConfigurationDirty,
-  ldapStatusLoading,
-  ldapStatusError,
-  ldapDiagnosticLoading,
-  ldapDiagnosticResult,
-  ldapDiagnosticError,
   loadLdapStatus,
-  retryLdapStatus,
   loadLdapConfiguration,
-  retryLdapConfiguration,
-  saveLdapConfiguration,
-  resetLdapConfigurationForm,
-  runLdapDiagnostics,
   departments,
-  organizationLoading,
-  organizationError,
   departmentOptions,
-  departmentCount,
-  departmentPage,
-  departmentPageSize,
-  departmentSearch,
   departmentLoading,
   departmentError,
-  departmentSaving,
-  departmentActionId,
-  departmentFormErrors,
-  departmentForm,
-  editingDepartment,
-  showDepartmentModal,
   loadDepartments,
-  searchDepartments,
-  changeDepartmentPage,
-  changeDepartmentPageSize,
   retryDepartments,
-  openDepartmentModal,
-  saveDepartment,
-  deleteDepartment,
-  responsibilityDirectorySubjects,
-  responsibilityDirectoryTotal,
-  responsibilityDirectoryPage,
-  responsibilityDirectoryPageSize,
-  responsibilityDirectorySearch,
-  responsibilityDirectoryType,
-  responsibilityDirectoryActive,
-  responsibilityDirectoryLoading,
-  responsibilityDirectoryError,
-  responsibilityDirectorySaving,
-  responsibilityDirectoryActionId,
-  responsibilityDirectoryFormErrors,
-  responsibilityDirectoryForm,
-  editingResponsibilitySubject,
-  showResponsibilitySubjectModal,
   loadResponsibilityDirectory,
-  searchResponsibilityDirectory,
-  retryResponsibilityDirectory,
-  changeResponsibilityDirectoryPage,
-  changeResponsibilityDirectoryPageSize,
-  openResponsibilitySubjectModal,
-  saveResponsibilitySubject,
-  toggleResponsibilitySubject,
-  deleteResponsibilitySubject,
-  userListError,
-  roleListError,
   loadOrganization,
-  retryOrganization,
-  users,
-  userSearch,
-  userPage,
-  userPageSize,
-  userCount,
-  selectedUserIds,
-  userBatchSaving,
-  userBatchResult,
-  showUserBatchResult,
-  userFormErrors,
-  userSaving,
-  userPendingId,
-  openUserModal,
-  toggleUser,
-  deleteUser,
-  roles,
-  retryUserList,
-  handleUserSelection,
-  clearUserSelection,
-  batchUpdateUserStatus,
-  closeUserBatchResult,
-  searchUsers,
-  changeUserPage,
-  changeUserPageSize,
-  userProtectionReason,
-  userDeleteProtectionReason,
-  canChangeUserRole,
 } = organizationSettings;
 const auth = useAuth({
   request,
   loadCsrf,
   routerReplace: (location) => router.replace(location),
-  bootstrapApplication: bootstrapAuthenticatedSession,
+  bootstrapApplication: () => sessionBootstrap.bootstrapAuthenticatedSession(),
   bootstrapError,
-  resetBootstrap: resetBootstrapState,
+  resetBootstrap: () => sessionBootstrap.resetBootstrapState(),
   authenticated,
   passwordChangeRequired,
   authSource,
@@ -678,12 +569,12 @@ const assetsApi = useAssets({
   deviceTypes,
   tags,
   loadRackManagement: async () => { await loadRackManagement(); },
-  goToLedger: (query: Record<string, string> = {}) => navigateToRoute(
+  goToLedger: (query: Record<string, string> = {}) => routing.navigateToRoute(
     Object.keys(query).length ? { name: "assets", query } : routeForPage("ledger"),
     true,
   ),
-  clearRouteQuery,
-  updateRouteQuery,
+  clearRouteQuery: (keys) => routing.clearRouteQuery(keys),
+  updateRouteQuery: (updates) => routing.updateRouteQuery(updates),
   showAssetDetail,
   detailAsset,
   detailLoading,
@@ -856,7 +747,7 @@ const licensesApi = useLicenses({
   actionMessage,
   actionMessageType,
   manufacturers,
-  clearRouteQuery,
+  clearRouteQuery: (keys) => routing.clearRouteQuery(keys),
 });
 const {
   licenses,
@@ -902,7 +793,7 @@ const repairs = useRepairs({
   actionMessage,
   actionMessageType,
   refreshOpenAssetDetail: assetsApi.refreshOpenAssetDetail,
-  clearRouteQuery,
+  clearRouteQuery: (keys) => routing.clearRouteQuery(keys),
 });
 const {
   repairListLoading,
@@ -1038,29 +929,6 @@ const {
   changeTransactionPage,
   changeTransactionPageSize,
 } = spares;
-const navItems = [
-  { labelKey: "nav.dashboard", icon: "⌂", iconIndex: 0, page: "dashboard" as Page },
-  { labelKey: "nav.assets", icon: "▤", iconIndex: 1, page: "ledger" as Page },
-  { labelKey: "nav.racks", icon: "▦", iconIndex: 2, page: "racks" as Page },
-  { labelKey: "nav.licenses", icon: "▣", iconIndex: 6, page: "licenses" as Page },
-  { labelKey: "nav.inventory", icon: "✓", iconIndex: 5, page: "inventory" as Page },
-  { labelKey: "nav.repairs", icon: "⚒", iconIndex: 4, page: "repairs" as Page },
-  {
-    labelKey: "nav.settings",
-    icon: "⚙",
-    iconIndex: 9,
-    page: "settings" as Page,
-    children: [
-      { labelKey: "nav.system", section: "system" as const },
-      { labelKey: "nav.organization", section: "organization" as const },
-      { labelKey: "nav.dictionaries", section: "dictionaries" as const },
-      { labelKey: "nav.audit", section: "audit" as const },
-      { labelKey: "nav.maintenance", section: "maintenance" as const },
-    ],
-  },
-  { labelKey: "nav.spareParts", icon: "", iconIndex: 0, page: "spares" as Page },
-];
-
 function closeTransientUi() {
   closeAssetDetail();
   showAssetModal.value = false;
@@ -1075,396 +943,68 @@ function closeTransientUi() {
   showSpareOperationModal.value = false;
 }
 
-function routeQueryValue(key: string): string {
-  const value = route.query[key];
-  return (Array.isArray(value) ? String(value[0] ?? "") : String(value ?? "")).trim();
-}
+const routing = useAppRouting({
+  route,
+  router,
+  t,
+  authenticated,
+  accessDenied,
+  pageError,
+  page,
+  placeholderTitle,
+  settingsSection,
+  organizationTab,
+  systemSettingsTab,
+  inventoryTaskId,
+  assetConfigSection,
+  rackSection,
+  assetPage,
+  repairPage,
+  licensePage,
+  sparePage,
+  spareSearch,
+  rackPage,
+  selectedDataCenter,
+  selectedRoom,
+  selectedRack,
+  selectedRackDeviceTypeId,
+  focusedRackId,
+  locationDataCenter,
+  locationSearch,
+  locationType,
+  locationStatus,
+  can,
+  canUseSystemSettings,
+  syncAssetFiltersFromQuery,
+  syncRepairFiltersFromQuery,
+  syncLicenseFiltersFromQuery,
+  closeTransientUi,
+  openAssetDetail: (assetId) => openAssetDetail(assetId),
+  openSidebarSubmenu: (index) => sidebarRef.value?.openSubmenu(index),
+  reloadCurrentPage: () => load(),
+});
 
-const rackViewFilterQueryKeys = ["data_center", "room", "rack", "rack_code", "device_type"] as const;
-let rackViewFiltersInitialized = false;
-let rackViewAppliedQueryKey = "";
-let pendingRackViewQueryKey: string | null = null;
-
-function rackViewQueryKey(query: unknown): string {
-  const source = query && typeof query === "object"
-    ? query as Record<string, unknown>
-    : {};
-  return JSON.stringify(rackViewFilterQueryKeys.map((key) => {
-    const value = source[key];
-    return Array.isArray(value) ? String(value[0] ?? "") : String(value ?? "");
-  }));
-}
-
-function markRackViewQueryPending(query: unknown) {
-  const key = rackViewQueryKey(query);
-  rackViewFiltersInitialized = true;
-  rackViewAppliedQueryKey = key;
-  pendingRackViewQueryKey = key;
-}
-
-function settleRackViewQueryPending(targetKey: string) {
-  if (pendingRackViewQueryKey !== targetKey) return;
-  const currentKey = rackViewQueryKey(route.query);
-  pendingRackViewQueryKey = null;
-  if (route.name === "racks-view" && currentKey !== targetKey) {
-    rackViewFiltersInitialized = false;
-    rackViewAppliedQueryKey = "";
-    syncRouteState();
-  }
-}
-
-function positiveRouteQueryId(value: string): number | null {
-  if (!/^\d+$/.test(value)) return null;
-  const parsed = Number(value);
-  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : null;
-}
-
-function resolveAssetConfigSection(requested: string): AssetConfigSection {
-  if (requested === "models" && can("settings.view")) return "models";
-  if (requested === "device-types" && can("settings.view")) return "device-types";
-  if (requested === "fieldsets" && can("custom_fields.view")) return "fieldsets";
-  if (requested === "custom-fields" && can("custom_fields.view")) return "custom-fields";
-  if (requested === "tags" && can("tags.view")) return "tags";
-  if (can("settings.view")) return "models";
-  if (can("custom_fields.view")) return "fieldsets";
-  return "tags";
-}
-
-function syncRouteState(): boolean | Promise<unknown> {
-  // Permission-dependent normalization must wait for the session probe or login.
-  if (!authenticated.value) return false;
-  const routePage = route.meta.page || "dashboard";
-  if (routePage === "settings" && route.meta.settingsSection === "dictionaries" && routeQueryValue("tab") === "device-types") {
-    return router.replace(routeForPage("asset-config", { assetConfigSection: "device-types" }));
-  }
-  const rackFilterQueryKeys = ["room", "rack", "rack_code", "device_type"];
-  const locationQueryKeys = ["data_center", "search", "type", "status"];
-  const rackSectionQueryKeys = [...locationQueryKeys, ...rackFilterQueryKeys];
-  const queryKeysToClear: string[] = [];
-  let rackViewRouteSyncDeferred = false;
-  const hasQueryKey = (key: string) =>
-    Object.prototype.hasOwnProperty.call(route.query, key);
-  page.value = routePage;
-  if (routePage === "settings") {
-    settingsSection.value = route.meta.settingsSection || "system";
-    if (settingsSection.value === "system") {
-      const requestedTab = routeQueryValue("tab");
-      systemSettingsTab.value = requestedTab === "security" || requestedTab === "smtp" || requestedTab === "notifications" || requestedTab === "branding"
-        ? requestedTab
-        : "general";
-      if (hasQueryKey("tab") && requestedTab !== "general" && requestedTab !== "security" && requestedTab !== "smtp" && requestedTab !== "notifications" && requestedTab !== "branding") {
-        queryKeysToClear.push("tab");
-      }
-    } else if (settingsSection.value === "organization") {
-      const requestedTab = routeQueryValue("tab");
-      organizationTab.value = requestedTab === "roles" || requestedTab === "ldap" || requestedTab === "departments" || requestedTab === "people"
-        ? requestedTab
-        : "users";
-      if (hasQueryKey("tab") && requestedTab !== "users" && requestedTab !== "roles" && requestedTab !== "ldap" && requestedTab !== "departments" && requestedTab !== "people") {
-        queryKeysToClear.push("tab");
-      }
-      if (!can("organization.manage") && organizationTab.value !== "departments" && organizationTab.value !== "people") {
-        organizationTab.value = can("settings.manage") ? "departments" : "people";
-      }
-      if (organizationTab.value === "departments" && !can("settings.manage")) organizationTab.value = "people";
-      if (organizationTab.value === "people" && !can("settings.view") && !can("settings.manage")) organizationTab.value = can("organization.manage") ? "users" : "departments";
-    }
-  }
-  if (routePage === "asset-config") {
-    const assetConfigQuery = routeQueryValue("tab");
-    assetConfigSection.value = resolveAssetConfigSection(assetConfigQuery);
-    if (hasQueryKey("tab") && assetConfigSection.value !== assetConfigQuery) {
-      queryKeysToClear.push("tab");
-    }
-  }
-  if (routePage === "racks") {
-    rackSection.value = route.meta.rackSection || "locations";
-  }
-  if (routePage === "inventory") {
-    const taskQuery = routeQueryValue("task");
-    const taskId = positiveRouteQueryId(taskQuery);
-    inventoryTaskId.value = taskId;
-    if (hasQueryKey("task") && taskId === null) queryKeysToClear.push("task");
-  } else {
-    inventoryTaskId.value = null;
-    if (hasQueryKey("task")) queryKeysToClear.push("task");
-  }
-  if (routePage === "racks" && rackSection.value === "view") {
-    const dataCenterQuery = positiveRouteQueryId(routeQueryValue("data_center"));
-    const roomQuery = positiveRouteQueryId(routeQueryValue("room"));
-    const rackQuery = positiveRouteQueryId(routeQueryValue("rack"));
-    if (hasQueryKey("data_center") && dataCenterQuery === null) queryKeysToClear.push("data_center");
-    if (hasQueryKey("room") && roomQuery === null) queryKeysToClear.push("room");
-    if (hasQueryKey("rack") && rackQuery === null) queryKeysToClear.push("rack");
-    if (hasQueryKey("rack_code") && !routeQueryValue("rack_code")) {
-      queryKeysToClear.push("rack_code");
-    }
-    const deviceTypeQuery = positiveRouteQueryId(routeQueryValue("device_type"));
-    if (hasQueryKey("device_type") && deviceTypeQuery === null) queryKeysToClear.push("device_type");
-    const currentQueryKey = rackViewQueryKey(route.query);
-    if (pendingRackViewQueryKey && pendingRackViewQueryKey !== currentQueryKey) {
-      // A local selection has already updated the refs and is waiting for its
-      // router navigation to settle. Do not write an intermediate old query
-      // back into the controls or trigger a request for that stale state.
-      rackViewRouteSyncDeferred = true;
-    } else {
-      if (pendingRackViewQueryKey === currentQueryKey) pendingRackViewQueryKey = null;
-      if (!rackViewFiltersInitialized || rackViewAppliedQueryKey !== currentQueryKey) {
-        selectedDataCenter.value = dataCenterQuery;
-        selectedRoom.value = roomQuery;
-        selectedRack.value = routeQueryValue("rack_code");
-        selectedRackDeviceTypeId.value = deviceTypeQuery ? String(deviceTypeQuery) : "";
-        focusedRackId.value = rackQuery;
-      }
-      rackViewFiltersInitialized = true;
-      rackViewAppliedQueryKey = currentQueryKey;
-    }
-    for (const key of ["search"]) {
-      if (hasQueryKey(key)) queryKeysToClear.push(key);
-    }
-  } else if (routePage === "racks" && rackSection.value === "locations") {
-    rackViewFiltersInitialized = false;
-    rackViewAppliedQueryKey = "";
-    pendingRackViewQueryKey = null;
-    const dataCenterQuery = positiveRouteQueryId(routeQueryValue("data_center"));
-    if (hasQueryKey("data_center") && dataCenterQuery === null) queryKeysToClear.push("data_center");
-    locationDataCenter.value = dataCenterQuery ? String(dataCenterQuery) : "";
-    locationSearch.value = routeQueryValue("search");
-    const locationTypeQuery = routeQueryValue("type");
-    locationType.value = locationTypeQuery === "data-center" || locationTypeQuery === "room"
-      ? locationTypeQuery
-      : "";
-    if (hasQueryKey("type") && locationType.value === "" && locationTypeQuery !== "") {
-      queryKeysToClear.push("type");
-    }
-    const locationStatusQuery = routeQueryValue("status");
-    locationStatus.value = locationStatusQuery === "active" || locationStatusQuery === "inactive"
-      ? locationStatusQuery
-      : "";
-    if (hasQueryKey("status") && locationStatus.value === "" && locationStatusQuery !== "") {
-      queryKeysToClear.push("status");
-    }
-    for (const key of rackFilterQueryKeys) {
-      if (hasQueryKey(key)) queryKeysToClear.push(key);
-    }
-    selectedDataCenter.value = null;
-    selectedRoom.value = null;
-    selectedRack.value = "";
-    selectedRackDeviceTypeId.value = "";
-    focusedRackId.value = null;
-  } else {
-    // These refs are route-positioning state. Leaving the Rack View, or
-    // returning to it without its query, must not resurrect the old target.
-    rackViewFiltersInitialized = false;
-    rackViewAppliedQueryKey = "";
-    pendingRackViewQueryKey = null;
-    selectedDataCenter.value = null;
-    selectedRoom.value = null;
-    selectedRack.value = "";
-    selectedRackDeviceTypeId.value = "";
-    focusedRackId.value = null;
-    if (routePage === "racks") {
-      for (const key of rackSectionQueryKeys) {
-        if (hasQueryKey(key)) queryKeysToClear.push(key);
-      }
-    }
-  }
-  if (routePage === "ledger") syncAssetFiltersFromQuery(route.query);
-  if (routePage === "repairs") syncRepairFiltersFromQuery(route.query);
-  if (routePage === "licenses") syncLicenseFiltersFromQuery(route.query);
-  if (routePage === "spares") {
-    spareSearch.value = routeQueryValue("search");
-  }
-  if (rackViewRouteSyncDeferred) return true;
-  return replaceRouteQueryWithout(queryKeysToClear) ?? false;
-}
-
-function routeIsAllowed() {
-  const routePage = route.meta.page || "dashboard";
-  if (routePage === "dashboard") return can("dashboard.view");
-  if (routePage === "ledger") return can("assets.view");
-  if (routePage === "licenses") return can("licenses.view");
-  if (routePage === "inventory") return can("inventory.view");
-  if (routePage === "repairs") return can("faults.view");
-  if (routePage === "spares" && !can("spares.view")) return false;
-  if (
-    routePage === "racks" &&
-    !can("racks.view")
-  ) {
-    return false;
-  }
-  if (routePage === "asset-config") {
-    const section = resolveAssetConfigSection(routeQueryValue("tab"));
-    return can(section === "tags" || section === "models" || section === "device-types" ? (section === "tags" ? "tags.view" : "settings.view") : "custom_fields.view");
-  }
-  if (routePage !== "settings") return true;
-  const section = route.meta.settingsSection || "system";
-  if (section === "system" && !canUseSystemSettings("settings.view")) return false;
-  if (section === "dictionaries" && !can("settings.view")) return false;
-  if (section === "organization" && !can("organization.manage") && !can("settings.manage") && !can("settings.view")) return false;
-  if (section === "audit" && !can("audit.view")) return false;
-  if (section === "custom-fields" && !can("custom_fields.view")) return false;
-  if (section === "tags" && !can("tags.view")) return false;
-  if (section === "maintenance" && !can("settings.view")) return false;
-  return true;
-}
-
-function firstAllowedRoute(): RouteLocationRaw | null {
-  if (can("dashboard.view")) return routeForPage("dashboard");
-  if (can("assets.view")) return routeForPage("ledger");
-  if (can("settings.view")) return routeForPage("asset-config", { assetConfigSection: "models" });
-  if (can("custom_fields.view")) return routeForPage("asset-config", { assetConfigSection: "fieldsets" });
-  if (can("tags.view")) return routeForPage("asset-config", { assetConfigSection: "tags" });
-  if (can("spares.view")) return routeForPage("spares");
-  if (can("racks.view")) return routeForPage("racks", { rackSection: "locations" });
-  if (can("licenses.view")) return routeForPage("licenses");
-  if (can("inventory.view")) return routeForPage("inventory");
-  if (can("faults.view")) return routeForPage("repairs");
-  if (can("organization.manage") || can("settings.manage") || can("settings.view")) return routeForPage("settings", { settingsSection: "organization", organizationTab: can("organization.manage") ? organizationTab.value : can("settings.manage") ? "departments" : "people" });
-  if (can("audit.view")) return routeForPage("settings", { settingsSection: "audit" });
-  return null;
-}
-
-function ensureRouteAccess() {
-  if (routeIsAllowed()) {
-    accessDenied.value = false;
-    return true;
-  }
-  accessDenied.value = true;
-  pageError.value = "";
-  const fallback = firstAllowedRoute();
-  if (fallback) {
-    void router.replace(fallback);
-    return false;
-  }
-  return false;
-}
-
-function navigateToRoute(location: RouteLocationRaw, reloadIfSame = false) {
-  const target = router.resolve(location);
-  if (target.fullPath === route.fullPath) {
-    const queryNormalized = syncRouteState();
-    if (reloadIfSame && authenticated.value && !queryNormalized) void load();
-    return;
-  }
-  const targetRackViewKey = target.name === "racks-view" ? rackViewQueryKey(target.query) : null;
-  void router.push(location).then(
-    () => {
-      if (targetRackViewKey) settleRackViewQueryPending(targetRackViewKey);
-    },
-    () => {
-      if (targetRackViewKey) settleRackViewQueryPending(targetRackViewKey);
-    },
-  );
-}
-
-function clearRouteQuery(keys: string[]): boolean {
-  return Boolean(replaceRouteQueryWithout(keys));
-}
-
-function replaceRouteQueryWithout(keys: string[]): Promise<unknown> | undefined {
-  const routeName = route.name;
-  if (!routeName) return;
-  const nextQuery = { ...route.query };
-  let changed = false;
-  for (const key of keys) {
-    if (Object.prototype.hasOwnProperty.call(nextQuery, key)) {
-      delete nextQuery[key];
-      changed = true;
-    }
-  }
-  if (changed) {
-    const isRackView = routeName === "racks-view" && keys.some((key) => rackViewFilterQueryKeys.includes(key as typeof rackViewFilterQueryKeys[number]));
-    if (isRackView) markRackViewQueryPending(nextQuery);
-    const targetRackViewKey = isRackView ? rackViewQueryKey(nextQuery) : null;
-    return router.replace({ name: routeName, query: nextQuery }).then(
-      () => {
-        if (targetRackViewKey) settleRackViewQueryPending(targetRackViewKey);
-      },
-      () => {
-        if (targetRackViewKey) settleRackViewQueryPending(targetRackViewKey);
-      },
-    );
-  }
-}
-
-function updateRouteQuery(updates: Record<string, string | undefined>): boolean {
-  const routeName = route.name;
-  if (!routeName) return false;
-  const nextQuery = { ...route.query };
-  let changed = false;
-  for (const [key, value] of Object.entries(updates)) {
-    if (value) {
-      if (String(nextQuery[key] ?? "") !== value) {
-        nextQuery[key] = value;
-        changed = true;
-      }
-    } else if (Object.prototype.hasOwnProperty.call(nextQuery, key)) {
-      delete nextQuery[key];
-      changed = true;
-    }
-  }
-  if (changed) {
-    const isRackView = routeName === "racks-view" && Object.keys(updates).some((key) => rackViewFilterQueryKeys.includes(key as typeof rackViewFilterQueryKeys[number]));
-    if (isRackView) markRackViewQueryPending(nextQuery);
-    const targetRackViewKey = isRackView ? rackViewQueryKey(nextQuery) : null;
-    void router.replace({ name: routeName, query: nextQuery }).then(
-      () => {
-        if (targetRackViewKey) settleRackViewQueryPending(targetRackViewKey);
-      },
-      () => {
-        if (targetRackViewKey) settleRackViewQueryPending(targetRackViewKey);
-      },
-    );
-  }
-  return changed;
-}
-
-function goToAssets(query: Record<string, string> = {}) {
-  if (!can("assets.view")) return;
-  navigateToRoute({ name: "assets", query });
-}
-
-function goToRepairs(query: Record<string, string> = {}) {
-  if (!can("faults.view")) return;
-  navigateToRoute({ name: "repairs", query });
-}
-
-function handleNotificationSelect(alert: OperationalAlert) {
-  if (alert.kind === "maintenance" && alert.asset_id) {
-    void openAssetDetail(alert.asset_id);
-    return;
-  }
-  if (alert.kind === "license") {
-    goToLicenses({ search: alert.name || alert.reference || "" });
-    return;
-  }
-  if (alert.kind === "fault") {
-    goToRepairs({ fault: String(alert.entity_id) });
-    return;
-  }
-  if (alert.kind === "inventory") {
-    navigateToRoute({ name: "inventory", query: { task: String(alert.entity_id) } }, true);
-    return;
-  }
-  if (alert.kind === "spare") {
-    goToSpares({ search: alert.code || alert.name || "" });
-  }
-}
-
-function goToLicenses(query: Record<string, string> = {}) {
-  if (!can("licenses.view")) return;
-  navigateToRoute({ name: "licenses", query });
-}
-
-function goToSpares(query: Record<string, string> = {}) {
-  if (!can("spares.view")) return;
-  if (Object.prototype.hasOwnProperty.call(query, "search")) {
-    spareSearch.value = query.search || "";
-  }
-  sparePage.value = 1;
-  navigateToRoute({ name: "spares", query });
-}
+const {
+  routeQueryValue,
+  syncRouteState,
+  routeIsAllowed,
+  firstAllowedRoute,
+  ensureRouteAccess,
+  clearRouteQuery,
+  updateRouteQuery,
+  goToAssets,
+  goToRepairs,
+  goToLicenses,
+  handleNotificationSelect,
+  openActiveSidebarSubmenu,
+  openRackSection,
+  changeOrganizationTab,
+  changeSystemSettingsTab,
+  openAssetConfiguration,
+  openDictionarySection,
+  activeMenu,
+  handleMenuSelect,
+} = routing;
 
 function resetMainScroll() {
   nextTick(() => {
@@ -1486,27 +1026,7 @@ function toggleSidebar() {
   }
   if (!sidebarCollapsed.value) openActiveSidebarSubmenu();
 }
-function openActiveSidebarSubmenu() {
-  const submenuIndexes =
-    page.value === "settings"
-      ? ["settings"]
-      : page.value === "asset-config"
-        ? ["asset-menu"]
-        : page.value === "ledger"
-          ? ["asset-menu"]
-          : page.value === "spares"
-            ? ["asset-menu"]
-            : page.value === "racks"
-              ? ["racks-menu"]
-              : [];
-  if (submenuIndexes.length) {
-    nextTick(() => submenuIndexes.forEach((index) => sidebarMenu.value?.open(index)));
-  }
-}
 
-function totalPages(total: number, size: number) {
-  return Math.max(1, Math.ceil(total / size));
-}
 async function confirmAction(message: string) {
   const normalizedMessage = message.trim();
   const isDelete = /^(确定删除|Delete)\b/.test(normalizedMessage);
@@ -1535,145 +1055,37 @@ async function persistLocalePreference(locale: Locale) {
     localeSaving.value = false;
   }
 }
-function facilitySectionQuery(section: RackSection): Record<string, string> {
-  if (section !== "view") {
-    return {
-      ...(locationDataCenter.value ? { data_center: locationDataCenter.value } : {}),
-      ...(locationSearch.value.trim() ? { search: locationSearch.value.trim() } : {}),
-      ...(locationType.value ? { type: locationType.value } : {}),
-      ...(locationStatus.value ? { status: locationStatus.value } : {}),
-    };
-  }
-  return {
-    ...(selectedDataCenter.value !== null ? { data_center: String(selectedDataCenter.value) } : {}),
-    ...(selectedRoom.value !== null ? { room: String(selectedRoom.value) } : {}),
-    ...(focusedRackId.value ? { rack: String(focusedRackId.value) } : {}),
-    ...(selectedRack.value.trim() ? { rack_code: selectedRack.value.trim() } : {}),
-    ...(selectedRackDeviceTypeId.value ? { device_type: selectedRackDeviceTypeId.value } : {}),
-  };
-}
 
-function openRackSection(section: RackSection | string, query: Record<string, string> = {}) {
-  if (!can("racks.view")) return;
-  const normalized: RackSection = section === "view"
-    ? "view"
-    : "locations";
-  rackSection.value = normalized;
-  const hasExplicitQuery = Object.keys(query).length > 0;
-  if (hasExplicitQuery && normalized === "locations") {
-    if (!Object.prototype.hasOwnProperty.call(query, "search")) locationSearch.value = "";
-    if (!Object.prototype.hasOwnProperty.call(query, "type")) locationType.value = "";
-    if (!Object.prototype.hasOwnProperty.call(query, "status")) locationStatus.value = "";
-    if (!Object.prototype.hasOwnProperty.call(query, "data_center")) locationDataCenter.value = "";
-  }
-  if (hasExplicitQuery && normalized === "view") rackPage.value = 1;
-  const targetQuery = hasExplicitQuery ? query : facilitySectionQuery(normalized);
-  navigateToRoute(
-    {
-      name: normalized === "view" ? "racks-view" : "racks-locations",
-      query: targetQuery,
-    },
-    true,
-  );
-}
-async function bootstrapApplication(signal: AbortSignal) {
-  if (canUseSystemSettings("settings.view")) await loadSystemSettings();
-  if (signal.aborted || !authenticated.value) return;
-  applySystemSettingsDefaults();
+const sessionBootstrap = useSessionBootstrap({
+  route,
+  router,
+  authChecked,
+  authenticated,
+  bootstrapError,
+  passwordChangeRequired,
+  hasBusinessCapability,
+  accessDenied,
+  sidebarCollapsed,
+  canUseSystemSettings,
+  loadCsrf,
+  checkAuth,
+  loadSystemSettings,
+  applySystemSettingsDefaults,
+  routeIsAllowed,
+  firstAllowedRoute,
+  syncRouteState,
+  loadPage: (systemSettingsAlreadyLoaded) => load(systemSettingsAlreadyLoaded),
+  openActiveSidebarSubmenu,
+  resetMainScroll,
+});
 
-  const fallback = routeIsAllowed() ? null : firstAllowedRoute();
-  if (fallback && router.resolve(fallback).fullPath !== route.fullPath) {
-    await router.replace(fallback);
-  }
-  if (signal.aborted || !authenticated.value) return;
-
-  accessDenied.value = !routeIsAllowed();
-  if (!accessDenied.value) {
-    const initialPath = route.fullPath;
-    const normalization = syncRouteState();
-    if (typeof normalization !== "boolean") {
-      await normalization;
-      if (signal.aborted || !authenticated.value) return;
-      accessDenied.value = !routeIsAllowed();
-      if (!accessDenied.value && route.fullPath !== initialPath) syncRouteState();
-    }
-  }
-  const firstPageLoad = accessDenied.value ? undefined : load(true);
-  sessionRouteReady.value = true;
-  if (!accessDenied.value && !sidebarCollapsed.value) openActiveSidebarSubmenu();
-  await firstPageLoad;
-}
-function beginBootstrapAttempt() {
-  bootstrapController?.abort();
-  const controller = new AbortController();
-  bootstrapController = controller;
-  const id = ++bootstrapAttemptId;
-  bootstrapLoading.value = true;
-  bootstrapError.value = false;
-  sessionRouteReady.value = false;
-  return { id, controller };
-}
-function isCurrentBootstrapAttempt(id: number, controller: AbortController) {
-  return id === bootstrapAttemptId && bootstrapController === controller && !controller.signal.aborted;
-}
-function recordBootstrapFailure(id: number, controller: AbortController, error: unknown) {
-  if (isCurrentBootstrapAttempt(id, controller) && !isAbortError(error)) {
-    bootstrapError.value = true;
-  }
-}
-function finishBootstrapAttempt(id: number, controller: AbortController) {
-  if (id !== bootstrapAttemptId || bootstrapController !== controller) return;
-  bootstrapLoading.value = false;
-  bootstrapController = null;
-}
-function resetBootstrapState() {
-  bootstrapController?.abort();
-  bootstrapController = null;
-  bootstrapAttemptId += 1;
-  bootstrapLoading.value = false;
-  bootstrapError.value = false;
-}
-async function loadAuthenticatedApplication(id: number, controller: AbortController) {
-  try {
-    await bootstrapApplication(controller.signal);
-  } catch (error) {
-    recordBootstrapFailure(id, controller, error);
-  }
-}
-async function bootstrapAuthenticatedSession() {
-  const attempt = beginBootstrapAttempt();
-  try {
-    await loadAuthenticatedApplication(attempt.id, attempt.controller);
-  } finally {
-    finishBootstrapAttempt(attempt.id, attempt.controller);
-  }
-}
-async function runInitialBootstrap() {
-  const attempt = beginBootstrapAttempt();
-  authChecked.value = false;
-  try {
-    await loadCsrf(attempt.controller.signal);
-    if (!isCurrentBootstrapAttempt(attempt.id, attempt.controller)) return;
-    await checkAuth(attempt.controller.signal);
-    if (!isCurrentBootstrapAttempt(attempt.id, attempt.controller)) return;
-    authChecked.value = true;
-    if (authenticated.value && !passwordChangeRequired.value && hasBusinessCapability.value) {
-      resetMainScroll();
-      await loadAuthenticatedApplication(attempt.id, attempt.controller);
-    }
-  } catch (error) {
-    recordBootstrapFailure(attempt.id, attempt.controller, error);
-  } finally {
-    if (isCurrentBootstrapAttempt(attempt.id, attempt.controller)) {
-      authChecked.value = true;
-      finishBootstrapAttempt(attempt.id, attempt.controller);
-    }
-  }
-}
-function retryBootstrap() {
-  if (bootstrapLoading.value) return;
-  void runInitialBootstrap();
-}
+const {
+  sessionRouteReady,
+  bootstrapLoading,
+  runInitialBootstrap,
+  retryBootstrap,
+  resetBootstrapState,
+} = sessionBootstrap;
 function openRackAssetDetail(assetId: number, rackId: number) {
   if (!can("assets.view")) return;
   focusedRackId.value = rackId;
@@ -1762,160 +1174,9 @@ async function load(systemSettingsAlreadyLoaded = false) {
     if (isCurrentLoad(version) && !usesLocalPageLoading) loading.value = false;
   }
 }
-function navigate(item: (typeof navItems)[number]) {
-  closeTransientUi();
-  if (item.page === "placeholder") placeholderTitle.value = t(item.labelKey);
-  if (item.page === "ledger") assetPage.value = 1;
-  if (item.page === "repairs") repairPage.value = 1;
-  if (item.page === "licenses") licensePage.value = 1;
-  if (item.page === "spares") sparePage.value = 1;
-  if (item.page === "spares") nextTick(() => sidebarMenu.value?.open("asset-menu"));
-  if (item.page === "racks") {
-    rackPage.value = 1;
-    openRackSection("locations");
-    return;
-  }
-  if (item.page === "settings") {
-    settingsSection.value = "system";
-    nextTick(() => sidebarMenu.value?.open("settings"));
-  }
-  navigateToRoute(
-    routeForPage(item.page, {
-      rackSection: rackSection.value,
-      settingsSection: settingsSection.value,
-      systemSettingsTab: settingsSection.value === "system" ? systemSettingsTab.value : undefined,
-    }),
-    true,
-  );
-}
-function openSettingsSection(
-  section: SettingsSection,
-) {
-  if (section === "custom-fields" || section === "tags") {
-    openAssetConfiguration(section);
-    return;
-  }
-  if (section === "organization" && !can("organization.manage") && !can("settings.manage") && !can("settings.view")) {
-    settingsSection.value = "system";
-    return;
-  }
-  if (section === "organization" && !can("organization.manage")) organizationTab.value = can("settings.manage") ? "departments" : "people";
-  if (section === "system" && !canUseSystemSettings("settings.view")) return;
-  if (section === "audit" && !can("audit.view")) return;
-  if (section === "maintenance" && !can("settings.view")) return;
-  closeTransientUi();
-  settingsSection.value = section;
-  nextTick(() => sidebarMenu.value?.open("settings"));
-  navigateToRoute(routeForPage("settings", {
-    settingsSection: section,
-    organizationTab: section === "organization" ? organizationTab.value : undefined,
-    systemSettingsTab: section === "system" ? systemSettingsTab.value : undefined,
-  }), true);
-}
-function changeOrganizationTab(value: string) {
-  if (!can("organization.manage") && !can("settings.manage") && !can("settings.view")) return;
-  if (value === "people" && (can("settings.view") || can("settings.manage"))) {
-    organizationTab.value = "people";
-  } else if (value === "departments" && can("settings.manage")) {
-    organizationTab.value = "departments";
-  } else if (can("organization.manage")) {
-    organizationTab.value = value === "roles" || value === "ldap" ? value : "users";
-  } else {
-    return;
-  }
-  const nextTab = organizationTab.value;
-  navigateToRoute(routeForPage("settings", {
-    settingsSection: "organization",
-    organizationTab: nextTab,
-  }), true);
-}
-function changeSystemSettingsTab(value: string) {
-  if (!canUseSystemSettings("settings.view")) return;
-  if (value !== "general" && value !== "security" && value !== "smtp" && value !== "notifications" && value !== "branding") return;
-  systemSettingsTab.value = value;
-  navigateToRoute(routeForPage("settings", {
-    settingsSection: "system",
-    systemSettingsTab: systemSettingsTab.value,
-  }));
-}
-function openAssetConfiguration(section: AssetConfigSection) {
-  if ((section === "custom-fields" || section === "fieldsets") && !can("custom_fields.view")) return;
-  if (section === "tags" && !can("tags.view")) return;
-  if ((section === "models" || section === "device-types") && !can("settings.view")) return;
-  closeTransientUi();
-  assetConfigSection.value = section;
-  nextTick(() => openActiveSidebarSubmenu());
-  navigateToRoute(routeForPage("asset-config", { assetConfigSection: section }), true);
-}
-function openDictionarySection(section: "manufacturers" | "device-types" | "spare-categories") {
-  if (section === "device-types") {
-    openAssetConfiguration("device-types");
-    return;
-  }
-  if (!can("settings.view")) return;
-  openSettingsSection("dictionaries");
-  void router.replace({
-    name: "settings-dictionaries",
-    query: { tab: section },
-  });
-}
 function openProfileSettings() {
   showProfileModal.value = true;
   void loadProfile();
-}
-const activeMenu = computed(() =>
-  page.value === "settings"
-    ? `settings-${settingsSection.value}`
-    : page.value === "asset-config"
-      ? "asset-config"
-    : page.value === "racks"
-      ? `racks-${rackSection.value === "view" ? "view" : "locations"}`
-      : page.value === "ledger"
-        ? "asset-list"
-        : page.value,
-);
-useSidebarKeyboard(sidebarMenu, sidebarCollapsed, activeMenu);
-function handleMenuSelect(index: string) {
-  if (index === "asset-config" || index === "asset-config-menu") {
-    openAssetConfiguration(resolveAssetConfigSection(assetConfigSection.value));
-    return;
-  }
-  if (index.startsWith("asset-config-")) {
-    openAssetConfiguration(index.endsWith("-tags") ? "tags" : index.endsWith("-models") ? "models" : index.endsWith("-device-types") ? "device-types" : index.endsWith("-fieldsets") ? "fieldsets" : "custom-fields");
-    return;
-  }
-  if (index.startsWith("asset-")) {
-    const ledgerItem = navItems.find((entry) => entry.page === "ledger");
-    if (ledgerItem) navigate(ledgerItem);
-    nextTick(() => sidebarMenu.value?.open("asset-menu"));
-    return;
-  }
-  if (index === "spares") {
-    const spareItem = navItems.find((entry) => entry.page === "spares");
-    if (spareItem) navigate(spareItem);
-    nextTick(() => sidebarMenu.value?.open("asset-menu"));
-    return;
-  }
-  if (index === "racks-menu" || index === "racks") {
-    const racksItem = navItems.find((entry) => entry.page === "racks");
-    if (racksItem) navigate(racksItem);
-    nextTick(() => sidebarMenu.value?.open("racks-menu"));
-    return;
-  }
-  if (index.startsWith("racks-")) {
-    openRackSection(
-      index === "racks-view" ? "view" : "locations",
-    );
-    return;
-  }
-  if (index.startsWith("settings-")) {
-    openSettingsSection(
-      index.slice(9) as SettingsSection,
-    );
-    return;
-  }
-  const item = navItems.find((entry) => entry.page === index);
-  if (item) navigate(item);
 }
 function updateViewportHeight() {
   viewportHeight.value = window.innerHeight;
@@ -1929,7 +1190,7 @@ function handleGlobalShortcut(event: KeyboardEvent) {
   );
   if (hasBlockingOverlay) return;
   event.preventDefault();
-  globalSearchRef.value?.focus();
+  headerRef.value?.focusGlobalSearch();
 }
 watch(actionMessage, (message) => {
   if (!message) return;
@@ -2236,78 +1497,23 @@ watch(hasOpenGlobalOverlay, (isOpen) => {
     </el-result>
   </div>
   <div v-else-if="!authChecked || (authenticated && hasBusinessCapability && !passwordChangeRequired && !sessionRouteReady)" class="loading-screen" role="status">{{ t("common.checkingLogin") }}</div>
-  <div v-else-if="!authenticated" class="login-screen">
-    <div class="login-card">
-      <div class="login-language-switcher"><LanguageSwitcher :disabled="loggingIn || twoFactorVerifying" /></div>
-      <div class="login-brand">
-        <img class="login-brand-wordmark" :src="brandingLogo" :alt="branding.display_name" @error="brandingImageFailed('logo')" />
-        <div class="login-brand-subtitle">{{ t('auth.productSubtitle') }}</div>
-      </div>
-      <template v-if="twoFactorRequired">
-        <div class="two-factor-login-copy">
-          <strong>{{ t('auth.twoFactorRequiredTitle') }}</strong>
-          <span>{{ t('auth.twoFactorRequiredDescription') }}</span>
-        </div>
-        <el-form label-position="top" @submit.prevent="verifyTwoFactor">
-          <el-form-item :label="t('auth.twoFactorCode')" required>
-            <el-input
-              v-model="twoFactorCode"
-              size="large"
-              maxlength="6"
-              inputmode="numeric"
-              autocomplete="one-time-code"
-              :placeholder="t('auth.twoFactorCodePlaceholder')"
-            />
-          </el-form-item>
-          <div v-if="twoFactorError" class="login-error">{{ twoFactorError }}</div>
-          <el-button
-            class="login-button"
-            type="primary"
-            size="large"
-            native-type="submit"
-            block
-            :loading="twoFactorVerifying"
-            :disabled="twoFactorVerifying || twoFactorCode.trim().length !== 6"
-            >{{ t('auth.verifyTwoFactor') }}</el-button
-          >
-          <el-button class="two-factor-back-button" text :disabled="twoFactorVerifying" @click="cancelTwoFactor">
-            {{ t('auth.backToLogin') }}
-          </el-button>
-        </el-form>
-      </template>
-      <template v-else>
-        <el-form label-position="top" @submit.prevent="login">
-          <el-form-item :label="t('auth.username')" required
-            ><el-input
-              v-model="username"
-              size="large"
-              :prefix-icon="User"
-              autocomplete="username"
-          /></el-form-item>
-          <el-form-item :label="t('auth.password')" required
-            ><el-input
-              v-model="password"
-              size="large"
-              :prefix-icon="Lock"
-              type="password"
-              show-password
-              autocomplete="current-password"
-          /></el-form-item>
-          <div v-if="loginError" class="login-error">{{ loginError }}</div>
-          <el-button
-            class="login-button"
-            type="primary"
-            size="large"
-            native-type="submit"
-            block
-            :loading="loggingIn"
-            :disabled="loggingIn"
-            >{{ t('auth.login') }}</el-button
-          >
-        </el-form>
-      </template>
-    </div>
-  </div>
+  <LoginScreen
+    v-else-if="!authenticated"
+    v-model:username="username"
+    v-model:password="password"
+    v-model:two-factor-code="twoFactorCode"
+    :branding-logo="brandingLogo"
+    :branding-display-name="branding.display_name"
+    :logging-in="loggingIn"
+    :login-error="loginError"
+    :two-factor-required="twoFactorRequired"
+    :two-factor-verifying="twoFactorVerifying"
+    :two-factor-error="twoFactorError"
+    @login="login"
+    @verify-two-factor="verifyTwoFactor"
+    @cancel-two-factor="cancelTwoFactor"
+    @logo-error="brandingImageFailed('logo')"
+  />
   <div v-else-if="!passwordChangeRequired && !hasBusinessCapability" class="loading-screen" role="status">
     <el-result icon="warning" :title="t('auth.noPermissionsTitle')" :sub-title="t('auth.noPermissionsDescription')">
       <template #extra>
@@ -2320,157 +1526,37 @@ watch(hasOpenGlobalOverlay, (isOpen) => {
     class="shell"
     :class="{ 'sidebar-collapsed': sidebarCollapsed }"
   >
-    <el-aside
-      class="sidebar ep-sidebar"
-    >
-      <div class="sidebar-brand">
-        <div class="sidebar-brand-logos">
-          <img
-            v-show="!sidebarCollapsed"
-            class="sidebar-wordmark"
-            :src="brandingLogo"
-            :alt="branding.display_name"
-            @error="brandingImageFailed('logo')"
-          />
-        </div>
-        <el-button
-          class="ep-sidebar-collapse-button"
-          text
-          :title="sidebarCollapsed ? t('common.expandNavigation') : t('common.collapseNavigation')"
-          :aria-label="sidebarCollapsed ? t('common.expandNavigation') : t('common.collapseNavigation')"
-          @click="toggleSidebar"
-          ><el-icon class="header-control-icon"
-            ><Expand v-if="sidebarCollapsed" /><Fold v-else /></el-icon
-        ></el-button>
-      </div>
-      <el-menu
-        ref="sidebarMenu"
-        class="ep-sidebar-menu"
-        :default-active="activeMenu"
-        :unique-opened="true"
-        :collapse="sidebarCollapsed"
-        :collapse-transition="false"
-        popper-effect="light"
-        popper-class="ep-sidebar-popup"
-        :popper-offset="12"
-        @select="handleMenuSelect"
-      >
-        <el-menu-item v-if="can('dashboard.view')" index="dashboard" data-sidebar-item="dashboard" :aria-label="t('nav.dashboard')"
-          ><el-icon><House /></el-icon
-          ><template #title><span class="sidebar-menu-label">{{ t('nav.dashboard') }}</span></template></el-menu-item
-        >
-        <el-sub-menu
-          v-if="can('assets.view') || can('custom_fields.view') || can('tags.view') || can('settings.view') || can('spares.view')"
-          index="asset-menu"
-          id="sidebar-group-asset-menu"
-          tabindex="-1"
-          popper-class="ep-sidebar-popup ep-sidebar-group-asset-menu"
-          :aria-label="t('nav.assets')"
-          ><template #title><el-icon><Monitor /></el-icon><span>{{ t('nav.assets') }}</span></template
-          ><el-menu-item v-if="can('assets.view')" index="asset-list">{{ t('nav.assetList') }}</el-menu-item
-          ><el-menu-item v-if="can('spares.view')" index="spares">{{ t('nav.spareParts') }}</el-menu-item
-          ><el-menu-item
-            v-if="can('custom_fields.view') || can('tags.view') || can('settings.view')"
-            index="asset-config"
-          >{{ t('nav.assetConfiguration') }}</el-menu-item
-        ></el-sub-menu>
-        <el-sub-menu v-if="can('racks.view')" index="racks-menu" id="sidebar-group-racks-menu" tabindex="-1" popper-class="ep-sidebar-popup ep-sidebar-group-racks-menu" :aria-label="t('nav.racks')">
-          <template #title>
-            <el-icon><OfficeBuilding /></el-icon>
-            <span>{{ t('nav.racks') }}</span>
-          </template>
-          <el-menu-item index="racks-locations">{{ t('nav.locations') }}</el-menu-item>
-          <el-menu-item index="racks-view">{{ t('nav.rackView') }}</el-menu-item>
-        </el-sub-menu>
-        <el-menu-item v-if="can('licenses.view')" index="licenses" data-sidebar-item="licenses" :aria-label="t('nav.licenses')"
-          ><el-icon><Key /></el-icon
-          ><template #title><span class="sidebar-menu-label">{{ t('nav.licenses') }}</span></template></el-menu-item
-        >
-        <el-menu-item v-if="can('inventory.view')" index="inventory" data-sidebar-item="inventory" :aria-label="t('nav.inventory')"
-          ><el-icon><Checked /></el-icon
-          ><template #title><span class="sidebar-menu-label">{{ t('nav.inventory') }}</span></template></el-menu-item
-        >
-        <el-menu-item v-if="can('faults.view')" index="repairs" data-sidebar-item="repairs" :aria-label="t('nav.repairs')"
-          ><el-icon><Warning /></el-icon
-          ><template #title><span class="sidebar-menu-label">{{ t('nav.repairs') }}</span></template></el-menu-item
-        >
-        <el-sub-menu
-          v-if="can('settings.view') || can('organization.manage') || can('settings.manage') || can('audit.view') || can('system.reset')"
-          index="settings"
-          id="sidebar-group-settings"
-          tabindex="-1"
-          popper-class="ep-sidebar-popup ep-sidebar-group-settings"
-          :aria-label="t('nav.settings')"
-          ><template #title
-            ><el-icon><Setting /></el-icon><span>{{ t('nav.settings') }}</span></template
-          ><el-menu-item v-if="canUseSystemSettings('settings.view')" index="settings-system"
-            >{{ t('nav.system') }}</el-menu-item
-          ><el-menu-item v-if="can('organization.manage') || can('settings.manage') || can('settings.view')" index="settings-organization"
-            >{{ t('nav.organization') }}</el-menu-item
-          ><el-menu-item v-if="can('settings.view')" index="settings-dictionaries"
-            >{{ t('nav.dictionaries') }}</el-menu-item
-          ><el-menu-item v-if="can('audit.view')" index="settings-audit"
-            >{{ t('nav.audit') }}</el-menu-item
-          ><template v-if="can('system.reset')"
-            ><el-menu-item v-if="can('settings.view')" index="settings-maintenance"
-              >{{ t('nav.maintenance') }}</el-menu-item
-          ></template
-          ><el-menu-item v-if="can('settings.view') && !can('system.reset')" index="settings-maintenance"
-            >{{ t('nav.maintenance') }}</el-menu-item
-          ></el-sub-menu
-        >
-      </el-menu>
-    </el-aside>
+    <AppSidebar
+      ref="sidebarRef"
+      :collapsed="sidebarCollapsed"
+      :active-menu="activeMenu"
+      :branding-logo="brandingLogo"
+      :branding-display-name="branding.display_name"
+      :can="can"
+      :can-use-system-settings="canUseSystemSettings"
+      @toggle="toggleSidebar"
+      @select="handleMenuSelect"
+      @logo-error="brandingImageFailed('logo')"
+    />
     <el-container class="shell-main">
-      <el-header class="app-header"
-        ><div class="page-heading"><h1>{{ pageTitle }}</h1></div>
-        <div class="header-tools">
-          <SearchField
-            v-if="can('assets.view')"
-            ref="globalSearchRef"
-            class="ep-global-search"
-            v-model="assetLookup"
-            :placeholder="t('asset.searchPlaceholder')"
-            :aria-label="t('asset.globalSearchLabel')"
-            :shortcut="globalSearchShortcut"
-            @search="lookupAsset"
-            @keydown.esc="globalSearchRef?.blur()"
-          />
-          <NotificationCenter
-            v-if="can('dashboard.view')"
-            :request="request"
-            :can="can"
-            :username="username"
-            @select="handleNotificationSelect"
-          />
-          <LanguageSwitcher :disabled="localeSaving" @change="persistLocalePreference" />
-          <el-dropdown class="user-menu" trigger="click"
-            ><el-button
-              class="user-menu__trigger"
-              text
-              :aria-label="userName || t('common.currentUser')"
-              :title="userName || t('common.currentUser')"
-              ><span class="user-menu__content"
-                ><span class="user-menu__avatar" aria-hidden="true">{{ userInitials }}</span
-                ><span class="user-menu__identity"
-                  ><span class="user-menu__name">{{ userName || t('common.currentUser') }}</span></span
-                ><el-icon class="user-menu__chevron" aria-hidden="true"><ArrowDown /></el-icon
-              ></span
-            ></el-button
-            ><template #dropdown
-              ><el-dropdown-menu
-                ><el-dropdown-item @click="openProfileSettings"
-                  >{{ t('auth.profile') }}</el-dropdown-item
-                ><el-dropdown-item v-if="authSource !== 'ldap'" @click="openPasswordModal"
-                  >{{ t('auth.changePassword') }}</el-dropdown-item
-                ><el-dropdown-item divided @click="logout"
-                  >{{ t('auth.logout') }}</el-dropdown-item
-                ></el-dropdown-menu
-              ></template
-            ></el-dropdown
-          >
-        </div></el-header
-      >
+      <AppHeader
+        ref="headerRef"
+        v-model:asset-lookup="assetLookup"
+        :page-title="pageTitle"
+        :request="request"
+        :can="can"
+        :username="username"
+        :user-name="userName"
+        :user-initials="userInitials"
+        :auth-source="authSource"
+        :locale-saving="localeSaving"
+        @search="lookupAsset"
+        @select-notification="handleNotificationSelect"
+        @change-locale="persistLocalePreference"
+        @open-profile="openProfileSettings"
+        @open-password="openPasswordModal"
+        @logout="logout"
+      />
       <el-main class="main ep-main" :class="{ 'dashboard-host': page === 'dashboard' }">
         <div class="app-route-shell" v-loading="loading" :aria-busy="loading ? 'true' : 'false'">
           <ApiErrorAlert :message="pageError" />
