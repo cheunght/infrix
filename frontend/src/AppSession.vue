@@ -266,82 +266,17 @@ const facilities = useFacilities({
   confirmAction,
 });
 const {
-  focusRackDetail,
+  request: _facilityRequest,
+  ...facilityPageContext
+} = facilities;
+const {
   dataCenters,
   serverRooms,
   racks,
-  facilitySummary,
-  locationSearch,
-  locationType,
-  locationStatus,
-  locationDataCenter,
-  locationManagementLoading,
-  locationManagementError,
-  dataCenterActionId,
-  loadLocationManagement,
-  retryLocationManagement,
-  changeLocationSearch,
-  changeLocationType,
-  changeLocationStatus,
-  changeLocationDataCenter,
-  resetLocationFilters,
-  rackListLoading,
-  rackCanvasLoading,
-  rackListError,
-  rackCanvasError,
-  selectedDataCenter,
-  selectedRoom,
-  selectedRack,
-  selectedRackDeviceTypeId,
   focusedRackId,
-  rackCount,
-  rackPage,
-  rackPageSize,
-  showDataCenterModal,
-  showRoomModal,
-  showRackModal,
-  editingRack,
-  rackForm,
-  rackFormFieldErrors,
-  rackSaving,
-  deletingRackId,
-  updatingRackId,
-  updatingRoomId,
-  exportingRackLayout,
-  loadDataCenters,
+  loadLocationManagement,
   loadRackManagement,
   loadRackView,
-  openDataCenterModal,
-  updateDataCenterStatus,
-  deleteDataCenter,
-  openRoomModal,
-  deleteRoom,
-  updateRoomStatus,
-  openRackModal,
-  saveRack,
-  deleteRack,
-  updateRackStatus,
-  clearRackFormErrors,
-  exportRackLayout,
-  visibleRacks,
-  roomOptions,
-  hasRackFilters,
-  focusedRack,
-  rackDetailOpen,
-  displayedRacks,
-  rackBodyStyle,
-  rackAllocationStyle,
-  rackUsedU,
-  rackGapUnavailable,
-  rackUtilization,
-  rackUtilizationColor,
-  selectRack,
-  retryRackView,
-  changeDataCenter,
-  changeRoomFilter,
-  changeRackFilter,
-  resetRackFilters,
-  changeRackPage,
 } = facilities;
 const settings = useSettings({
   request,
@@ -935,9 +870,7 @@ function closeTransientUi() {
   showFaultModal.value = false;
   showRepairModal.value = false;
   showImportDialog.value = false;
-  showDataCenterModal.value = false;
-  showRoomModal.value = false;
-  showRackModal.value = false;
+  facilities.closeModals();
   showLicenseModal.value = false;
   showSparePartModal.value = false;
   showSpareOperationModal.value = false;
@@ -963,16 +896,16 @@ const routing = useAppRouting({
   licensePage,
   sparePage,
   spareSearch,
-  rackPage,
-  selectedDataCenter,
-  selectedRoom,
-  selectedRack,
-  selectedRackDeviceTypeId,
-  focusedRackId,
-  locationDataCenter,
-  locationSearch,
-  locationType,
-  locationStatus,
+  rackPage: facilities.rackPage,
+  selectedDataCenter: facilities.selectedDataCenter,
+  selectedRoom: facilities.selectedRoom,
+  selectedRack: facilities.selectedRack,
+  selectedRackDeviceTypeId: facilities.selectedRackDeviceTypeId,
+  focusedRackId: facilities.focusedRackId,
+  locationDataCenter: facilities.locationDataCenter,
+  locationSearch: facilities.locationSearch,
+  locationType: facilities.locationType,
+  locationStatus: facilities.locationStatus,
   can,
   canUseSystemSettings,
   syncAssetFiltersFromQuery,
@@ -1086,22 +1019,10 @@ const {
   retryBootstrap,
   resetBootstrapState,
 } = sessionBootstrap;
-let pendingRackLocate: { assetId: number; rackId: number } | null = null;
-function consumePendingRackLocate() {
-  if (!pendingRackLocate || page.value !== "racks") return;
-  const target = pendingRackLocate;
-  const matched = visibleRacks.value.some((rack) =>
-    rack.id === target.rackId &&
-    rack.allocations.some((allocation) => allocation.asset === target.assetId),
-  );
-  if (!matched) return;
-  pendingRackLocate = null;
-  void openRackAssetDetail(target.assetId, target.rackId);
-}
 function locateAssetInRack(asset: AssetDetail) {
   const allocation = asset.rack_allocation;
   if (!allocation?.rack || !can("racks.view")) return;
-  pendingRackLocate = { assetId: asset.id, rackId: allocation.rack };
+  facilities.schedulePendingRackLocate(asset.id, allocation.rack);
   const query: Record<string, string> = {
     rack: String(allocation.rack),
     ...(allocation.data_center_id ? { data_center: String(allocation.data_center_id) } : {}),
@@ -1145,7 +1066,6 @@ async function load(systemSettingsAlreadyLoaded = false) {
       await loadLocationManagement(version);
     } else if (page.value === "racks") {
       await loadRackView(version);
-      consumePendingRackLocate();
     }
     if (page.value === "repairs") await loadRepairs(version);
     if (page.value === "licenses") await loadLicenses(version);
@@ -1268,7 +1188,7 @@ watch(
       && rackViewQueryKey({ ...route.query, rack: undefined })
         === rackViewQueryKey({ ...previousRoute.query, rack: undefined });
     const inventoryPositionOnly = route.name === "inventory" && previousRoute?.name === "inventory";
-    if (route.name !== "racks-view") pendingRackLocate = null;
+    if (route.name !== "racks-view") facilities.clearPendingRackLocate();
     if (!rackSelectionOnly && !inventoryPositionOnly) closeTransientUi();
     if (!ensureRouteAccess()) return;
     const queryNormalized = syncRouteState();
@@ -1276,26 +1196,6 @@ watch(
     if (queryNormalized || rackSelectionOnly || inventoryPositionOnly) return;
     void load();
     resetMainScroll();
-  },
-  { immediate: true },
-);
-watch(
-  visibleRacks,
-  (currentRacks) => {
-    if (!currentRacks.some((rack) => rack.id === focusedRackId.value))
-      focusedRackId.value = currentRacks[0]?.id ?? null;
-    consumePendingRackLocate();
-    if (
-      page.value === "racks" &&
-      detailAsset.value?.id &&
-      !currentRacks.some((rack) =>
-        rack.allocations.some(
-          (allocation) => allocation.asset === detailAsset.value?.id,
-        ),
-      )
-    ) {
-      closeAssetDetail();
-    }
   },
   { immediate: true },
 );
@@ -1395,24 +1295,9 @@ const pageContext = {
   stockLocationTotalsByPart, stockLocationLoadedByPart, loadStockLocations, transactionRows, transactionCount,
   transactionPage, transactionPageSize, transactionLoading, transactionError, loadTransactions,
   changeTransactionPage, changeTransactionPageSize,
-  rackSection, serverRooms, openDataCenterModal, openRoomModal, deleteRoom, updateRoomStatus, racks, facilitySummary,
-  locationSearch, locationType, locationStatus, locationDataCenter,
-  locationManagementLoading, locationManagementError, dataCenterActionId,
-  loadLocationManagement, retryLocationManagement,
-  changeLocationSearch, changeLocationType, changeLocationStatus, changeLocationDataCenter, resetLocationFilters,
-  updateDataCenterStatus, deleteDataCenter,
-  showRackModal, editingRack, rackForm, rackFormFieldErrors, rackSaving, deletingRackId, updatingRackId, updatingRoomId, exportingRackLayout,
-  openRackModal, saveRack, deleteRack, updateRackStatus, clearRackFormErrors,
-  dataCenters, selectedDataCenter, changeDataCenter,
-  rackListLoading, rackCanvasLoading, rackListError, rackCanvasError,
-  changeRoomFilter, changeRackFilter, selectedRoom,
-  roomOptions, selectedRack, hasRackFilters, selectedRackDeviceTypeId, deviceTypes,
-  resetRackFilters, retryRackView, exportRackLayout, displayedRacks,
-  loadRackView, focusRackDetail,
-  rackUtilization, rackUtilizationColor, rackUsedU, focusedRackId, focusedRack, visibleRacks, selectRack,
-  rackBodyStyle,
-  rackAllocationStyle, rackGapUnavailable, openRackAssetDetail,
-  rackDetailOpen, showAssetDetail, detailAsset, detailLoading, detailError, retryAssetDetail, invalidateAssetDetail, closeAssetDetail,
+  ...facilityPageContext,
+  rackSection, deviceTypes, openRackAssetDetail,
+  showAssetDetail, detailAsset, detailLoading, detailError, retryAssetDetail, invalidateAssetDetail, closeAssetDetail,
   assetAuditItems, assetAuditLoading, assetAuditError, assetAuditCanView,
   assetAuditPage, assetAuditPageSize, assetAuditTotal, retryAssetAudit,
   changeAssetAuditPage, changeAssetAuditPageSize,
@@ -1425,7 +1310,6 @@ const pageContext = {
   responsibilitySubjects, responsibilitySubjectsLoading, responsibilitySubjectsError, loadResponsibilitySubjects,
   responsibilityActionSaving, responsibilityActionError, responsibilityActionFieldErrors,
   clearResponsibilityActionErrors, clearResponsibilityActionFieldError, assignAsset, returnAsset, transferAsset,
-  rackCount, rackPage, rackPageSize, changeRackPage,
   settingsSection, organizationTab, changeOrganizationTab, systemSettingsTab, changeSystemSettingsTab,
   organizationSettings,
   systemSettings, systemSettingsForm, systemSettingsLoading,
@@ -1497,8 +1381,7 @@ const hasOpenGlobalOverlay = computed(() => Boolean(
   showAssetDetail.value ||
   showAssetModal.value ||
   showImportDialog.value ||
-  showDataCenterModal.value ||
-  showRoomModal.value ||
+  facilities.hasOpenGlobalModal.value ||
   showLicenseModal.value ||
   showFaultModal.value ||
   showRepairModal.value ||

@@ -221,16 +221,32 @@ declare module "vue-router" {
   }
 }
 
+const locationManagementComponent = lazyPage(
+  () => import("./components/LocationManagementPage.vue"),
+  [
+    "ElButtonGroup",
+    "ElEmpty",
+    "ElOption",
+    "ElSelect",
+    "ElSkeleton",
+    "ElTable",
+    "ElTableColumn",
+    "ElTag",
+    "ElTooltip",
+  ],
+);
+
 const pageRoute = (
   path: string,
   name: string,
   page: Page,
   titleKey: string,
   extraMeta: Record<string, unknown> = {},
+  componentOverride?: RouteRecordRaw["component"],
 ): RouteRecordRaw => ({
   path,
   name,
-  component: pageComponents[page] || RoutePlaceholder,
+  component: componentOverride || pageComponents[page] || RoutePlaceholder,
   meta: { page, titleKey, ...extraMeta },
 });
 
@@ -248,6 +264,7 @@ export const routes: RouteRecordRaw[] = [
     "racks",
     "nav.locations",
     { rackSection: "locations" },
+    locationManagementComponent,
   ),
   pageRoute(
     "/racks/view",

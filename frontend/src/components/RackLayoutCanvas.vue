@@ -17,10 +17,9 @@ const props = withDefaults(
     previewOnly?: boolean;
     appearance?: "flat" | "cabinet";
     fitToHeight?: boolean;
-    highlightFilter?: string;
     requiredFreeU?: number | null;
   }>(),
-  { fitToHeight: true, highlightFilter: "", requiredFreeU: null },
+  { fitToHeight: true, requiredFreeU: null },
 );
 const context = props.context;
 const operations = inject(RackOperationsKey, null);
@@ -90,15 +89,6 @@ function blockHeight(rack: Rack, units: number) {
   if (!cabinet.value) return Infinity;
   const rowHeight = fitCabinet.value ? unitHeight(rack) : COMFORT_U_HEIGHT;
   return rowHeight * units;
-}
-function allocationMatchesFilter(allocation: Rack["allocations"][number]) {
-  const filter = props.highlightFilter;
-  if (!filter) return true;
-  if (filter === "repair") return allocation.status === "repair";
-  if (filter.startsWith("type:")) {
-    return (allocation.device_type_name || t("rack.unclassified")) === filter.slice(5);
-  }
-  return true;
 }
 function allocationHintFields(allocation: Rack["allocations"][number]) {
   const fields: Array<{ label: string; value: string }> = [
@@ -400,8 +390,6 @@ function mountInFreeSpan(rack: Rack, span: RackFreeSpan) {
                           'rack-device--one-u': allocation.units === 1,
                           'rack-device--repair': allocation.status === 'repair',
                           'rack-device--retired': allocation.status === 'retired',
-                          'rack-device--dimmed':
-                            Boolean(props.highlightFilter) && !allocationMatchesFilter(allocation),
                         }"
                         :aria-label="allocationTooltip(allocation)"
                         :disabled="

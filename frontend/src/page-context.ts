@@ -338,14 +338,12 @@ export interface RackManagementContext {
   clearRackFormErrors: () => void;
 }
 
-export interface RackSharedContext extends RackFiltersContext, RackListContext, RackCanvasContext, RackInspectorContext, RackManagementContext {
-  currentUsername: Ref<string>;
-  loadRackView: () => Promise<boolean | undefined>;
-  focusRackDetail: (rack: Rack | null) => void;
-  rackSection: Ref<RackSection>;
-  racks: Ref<Rack[]>;
+export interface LocationManagementContext {
+  request: RequestFn;
+  can: CapabilityFn;
+  dataCenters: Ref<DataCenter[]>;
+  serverRooms: Ref<ServerRoom[]>;
   facilitySummary: Ref<FacilitySummary | null>;
-  focusedRackId: Ref<number | null>;
   locationSearch: Ref<string>;
   locationType: Ref<LocationTypeFilter>;
   locationStatus: Ref<LocationStatusFilter>;
@@ -362,13 +360,23 @@ export interface RackSharedContext extends RackFiltersContext, RackListContext, 
   dataCenterActionId: Ref<number | null>;
   deleteDataCenter: (center: DataCenter) => void | Promise<void>;
   updateDataCenterStatus: (center: DataCenter, isActive: boolean) => void | Promise<void>;
-  can: CapabilityFn;
   openDataCenterModal: (center?: DataCenter) => void | Promise<void>;
   openRoomModal: (room?: ServerRoom, dataCenterId?: number) => void | Promise<void>;
   openRackSection: (section: RackSection | string, query?: Record<string, string>) => void;
   deleteRoom: (room: ServerRoom) => void | Promise<void>;
   updatingRoomId: Ref<number | null>;
   updateRoomStatus: (room: ServerRoom, isActive: boolean) => void | Promise<void>;
+}
+
+export interface RackSharedContext extends RackFiltersContext, RackListContext, RackCanvasContext, RackInspectorContext, RackManagementContext {
+  can: CapabilityFn;
+  currentUsername: Ref<string>;
+  loadRackView: () => Promise<boolean | undefined>;
+  focusRackDetail: (rack: Rack | null) => void;
+  rackSection: Ref<RackSection>;
+  racks: Ref<Rack[]>;
+  focusedRackId: Ref<number | null>;
+  openRackSection: (section: RackSection | string, query?: Record<string, string>) => void;
 }
 
 export interface RackFiltersContext {
@@ -759,7 +767,7 @@ export interface TagContext {
   tagActionId: Ref<number | null>;
 }
 
-export interface AppPageContext extends DashboardContext, AssetLedgerContext, AssetFormContext, AssetResponsibilityContext, RackSharedContext, LicenseContext, RepairContext, SpareContext, InventoryContext, SettingsContext, CustomFieldContext, TagContext {
+export interface AppPageContext extends DashboardContext, AssetLedgerContext, AssetFormContext, AssetResponsibilityContext, LocationManagementContext, RackSharedContext, LicenseContext, RepairContext, SpareContext, InventoryContext, SettingsContext, CustomFieldContext, TagContext {
 }
 
 /** Public name used by the shell when injecting page context. */

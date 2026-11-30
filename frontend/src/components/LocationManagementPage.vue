@@ -4,12 +4,17 @@ import type { TableInstance, TableColumnCtx } from "element-plus";
 import { useI18n } from "vue-i18n";
 import { CircleCheck, CircleClose, Delete, Edit, FolderAdd, Grid } from "@element-plus/icons-vue";
 import ResourceState from "./ResourceState.vue";
+import SearchField from "./SearchField.vue";
+import SearchableSelect, { type SearchableSelectOption } from "./SearchableSelect.vue";
 import StatusTag from "./StatusTag.vue";
 import TableIconButton from "./TableIconButton.vue";
+import PageContainer from "./page/PageContainer.vue";
+import PageContent from "./page/PageContent.vue";
+import PageToolbar from "./page/PageToolbar.vue";
 import type { DataCenter, ServerRoom } from "../types";
-import type { RackSharedContext } from "../page-context";
+import type { LocationManagementContext } from "../page-context";
 
-const props = defineProps<{ context: RackSharedContext }>();
+const props = defineProps<{ context: LocationManagementContext }>();
 const { t } = useI18n();
 const context = props.context;
 const dataCenters = context.dataCenters;
@@ -24,6 +29,16 @@ const locationManagementLoading = context.locationManagementLoading;
 const locationManagementError = context.locationManagementError;
 const dataCenterActionId = context.dataCenterActionId;
 const updatingRoomId = context.updatingRoomId;
+
+function mapLocationDataCenter(item: Record<string, unknown>): SearchableSelectOption {
+  const center = item as unknown as DataCenter;
+  return { value: String(center.id), label: center.name, secondary: center.address || "", data: center };
+}
+
+const selectedLocationDataCenterOption = computed<SearchableSelectOption | null>(() => {
+  const center = dataCenters.value.find((item) => String(item.id) === String(locationDataCenter.value));
+  return center ? mapLocationDataCenter(center as unknown as Record<string, unknown>) : null;
+});
 
 type LocationNodeType = "data-center" | "room";
 type LocationTreeRow = {
@@ -193,7 +208,68 @@ function handleRoomCommand(row: LocationTreeRow, command: string) {
 </script>
 
 <template>
-    <section class="location-management-workspace" :aria-label="t('location.title')">
+  <div class="infrix-page racks-page">
+    <PageContainer class="racks-module-page">
+      <template #toolbar>
+        <PageToolbar>
+          <template #search>
+            <SearchField
+              v-model="locationSearch"
+              :loading="locationManagementLoading"
+              :placeholder="t('location.listSearchPlaceholder')"
+              :aria-label="t('location.listSearchPlaceholder')"
+              @search="context.changeLocationSearch"
+            />
+          </template>
+          <template #filters>
+            <div class="page-toolbar__filter-group">
+              <el-select
+                v-model="locationType"
+                class="toolbar-filter--sm"
+                :placeholder="t('location.allTypes')"
+                :aria-label="t('common.type')"
+                clearable
+                @change="context.changeLocationType"
+              >
+                <el-option :label="t('location.dataCenter')" value="data-center" />
+                <el-option :label="t('location.room')" value="room" />
+              </el-select>
+              <SearchableSelect
+                v-model="locationDataCenter"
+                class="toolbar-filter--lg"
+                :request="context.request"
+                endpoint="/data-centers/"
+                :map-option="mapLocationDataCenter"
+                :selected-option="selectedLocationDataCenterOption"
+                :base-query="{ is_active: 'all' }"
+                :placeholder="t('location.dataCenter')"
+                :aria-label="t('location.dataCenter')"
+                clearable
+                @select="context.changeLocationDataCenter"
+              />
+              <el-select
+                v-model="locationStatus"
+                class="toolbar-filter--sm"
+                :placeholder="t('location.allStatuses')"
+                :aria-label="t('common.status')"
+                clearable
+                @change="context.changeLocationStatus"
+              >
+                <el-option :label="t('status.active')" value="active" />
+                <el-option :label="t('status.inactive')" value="inactive" />
+              </el-select>
+            </div>
+          </template>
+          <template v-if="can('racks.manage')" #primary>
+            <el-button class="page-primary-action" type="primary" @click="context.openDataCenterModal()">
+              {{ t('location.createDataCenter') }}
+            </el-button>
+          </template>
+        </PageToolbar>
+      </template>
+
+      <PageContent surface>
+        <section class="location-management-workspace" :aria-label="t('location.title')">
     <ResourceState
       :error="locationManagementError"
       @retry="context.retryLocationManagement"
@@ -278,5 +354,8 @@ function handleRoomCommand(row: LocationTreeRow, command: string) {
         </el-table-column>
       </el-table>
     </ResourceState>
-  </section>
+        </section>
+      </PageContent>
+    </PageContainer>
+  </div>
 </template>

@@ -18,7 +18,6 @@ import RackDetailPanel from "./RackDetailPanel.vue";
 import RackFormDialog from "./RackFormDialog.vue";
 import RackLayoutCanvas from "./RackLayoutCanvas.vue";
 import RackListPanel from "./RackListPanel.vue";
-import LocationManagementPage from "./LocationManagementPage.vue";
 import SearchField from "./SearchField.vue";
 import PageContainer from "./page/PageContainer.vue";
 import PageContent from "./page/PageContent.vue";
@@ -46,15 +45,9 @@ function planningRackLabel(id: number) {
     || context.visibleRacks.value.find(rack => rack.id === id)?.code || `#${id}`;
 }
 provide(RackOperationsKey, operations);
-const rackSection = context.rackSection;
 const serverRooms = context.serverRooms;
 const can = context.can;
 const dataCenters = context.dataCenters;
-const locationSearch = context.locationSearch;
-const locationType = context.locationType;
-const locationStatus = context.locationStatus;
-const locationDataCenter = context.locationDataCenter;
-const locationManagementLoading = context.locationManagementLoading;
 const selectedDataCenter = context.selectedDataCenter;
 const selectedRoom = context.selectedRoom;
 const selectedRack = context.selectedRack;
@@ -74,20 +67,11 @@ function mapDataCenter(item: Record<string, unknown>): SearchableSelectOption {
   return { value: center.id, label: center.name, secondary: center.address || "", data: center };
 }
 
-function mapLocationDataCenter(item: Record<string, unknown>): SearchableSelectOption {
-  const center = item as unknown as DataCenter;
-  return { value: String(center.id), label: center.name, secondary: center.address || "", data: center };
-}
-
 function mapRoom(item: Record<string, unknown>): SearchableSelectOption {
   const room = item as unknown as ServerRoom;
   return { value: room.id, label: room.name, secondary: room.data_center_name || "", data: room };
 }
 
-const selectedLocationDataCenterOption = computed<SearchableSelectOption | null>(() => {
-  const center = dataCenters.value.find((item) => String(item.id) === String(locationDataCenter.value));
-  return center ? mapLocationDataCenter(center as unknown as Record<string, unknown>) : null;
-});
 const selectedViewDataCenterOption = computed<SearchableSelectOption | null>(() => {
   const center = dataCenters.value.find((item) => item.id === selectedDataCenter.value);
   return center ? mapDataCenter(center as unknown as Record<string, unknown>) : null;
@@ -125,47 +109,14 @@ function setCanvasScale(mode: "fit" | "comfort") {
   }
 }
 
-const canvasHighlightFilter = ref("");
 const freeSlotTargetU = ref<number | null>(null);
 const freeSlotOptions = [1, 2, 4, 6, 8];
-watch(() => currentRack.value?.id, () => {
-  canvasHighlightFilter.value = "";
-});
 
 const currentRackFreeSpanCount = computed(() =>
   currentRack.value && freeSlotTargetU.value
     ? rackContiguousFreeSpans(currentRack.value, freeSlotTargetU.value).length
     : 0,
 );
-
-const canvasLegendItems = computed(() => {
-  const allocations = currentRack.value?.allocations || [];
-  const counts = new Map<string, { key: string; label: string; color: string; count: number }>();
-  for (const allocation of allocations) {
-    const label = allocation.device_type_name || t("rack.unclassified");
-    const key = `type:${label}`;
-    const existing = counts.get(key);
-    if (existing) {
-      existing.count += 1;
-    } else {
-      counts.set(key, {
-        key,
-        label,
-        color: allocation.device_type_color || "#64748b",
-        count: 1,
-      });
-    }
-  }
-  return Array.from(counts.values());
-});
-
-const canvasRepairCount = computed(() =>
-  (currentRack.value?.allocations || []).filter((item) => item.status === "repair").length,
-);
-
-function toggleCanvasHighlight(key: string) {
-  canvasHighlightFilter.value = canvasHighlightFilter.value === key ? "" : key;
-}
 
 const canMountCurrentRack = computed(() => Boolean(
   can("assets.view") &&
@@ -250,17 +201,8 @@ function deleteCurrentRack() {
   <div class="infrix-page racks-page">
     <PageContainer class="racks-module-page">
       <template #toolbar>
-        <PageToolbar :class="{ 'rack-view-toolbar': rackSection === 'view' }">
-          <template v-if="rackSection === 'locations'" #search>
-            <SearchField
-              v-model="locationSearch"
-              :loading="locationManagementLoading"
-              :placeholder="t('location.listSearchPlaceholder')"
-              :aria-label="t('location.listSearchPlaceholder')"
-              @search="context.changeLocationSearch"
-            />
-          </template>
-          <template v-else #search>
+        <PageToolbar class="rack-view-toolbar">
+          <template #search>
             <SearchField
               v-model="selectedRack"
               :placeholder="t('rack.listSearchPlaceholder')"
@@ -268,34 +210,7 @@ function deleteCurrentRack() {
               @search="context.changeRackFilter"
             />
           </template>
-          <template v-if="rackSection === 'locations'" #filters>
-            <div class="page-toolbar__filter-group">
-              <el-select
-                v-model="locationType"
-                class="toolbar-filter--sm"
-                :placeholder="t('location.allTypes')"
-                :aria-label="t('common.type')"
-                clearable
-                @change="context.changeLocationType"
-              >
-                <el-option :label="t('location.dataCenter')" value="data-center" />
-                <el-option :label="t('location.room')" value="room" />
-              </el-select>
-              <SearchableSelect v-model="locationDataCenter" class="toolbar-filter--lg" :request="context.request" endpoint="/data-centers/" :map-option="mapLocationDataCenter" :selected-option="selectedLocationDataCenterOption" :base-query="{ is_active: 'all' }" :placeholder="t('location.dataCenter')" :aria-label="t('location.dataCenter')" clearable @select="context.changeLocationDataCenter" />
-              <el-select
-                v-model="locationStatus"
-                class="toolbar-filter--sm"
-                :placeholder="t('location.allStatuses')"
-                :aria-label="t('common.status')"
-                clearable
-                @change="context.changeLocationStatus"
-              >
-                <el-option :label="t('status.active')" value="active" />
-                <el-option :label="t('status.inactive')" value="inactive" />
-              </el-select>
-            </div>
-          </template>
-          <template v-else-if="rackSection === 'view'" #filters>
+          <template #filters>
             <div class="page-toolbar__filter-group">
               <SearchableSelect :model-value="selectedDataCenter" class="toolbar-filter--lg" :request="context.request" endpoint="/data-centers/" :map-option="mapDataCenter" :selected-option="selectedViewDataCenterOption" :base-query="{ is_active: true }" :placeholder="t('location.dataCenter')" :aria-label="t('location.dataCenter')" clearable @update:model-value="changeViewDataCenter" />
               <SearchableSelect :model-value="selectedRoom" class="toolbar-filter--md" :request="context.request" endpoint="/server-rooms/" :map-option="mapRoom" :selected-option="selectedViewRoomOption" :base-query="{ data_center: selectedDataCenter, is_active: true }" :placeholder="t('location.room')" :aria-label="t('location.room')" clearable @update:model-value="changeViewRoom" />
@@ -315,31 +230,22 @@ function deleteCurrentRack() {
               </el-select>
             </div>
           </template>
-          <template v-if="rackSection === 'view' && (can('racks.view') || comparison.selecting.value || can('assets.view') || can('racks.export'))" #actions>
+          <template v-if="can('racks.view') || comparison.selecting.value || can('assets.view') || can('racks.export')" #actions>
             <el-button v-if="comparison.selecting.value" :disabled="comparison.leaving.value || comparison.coolingDown.value" @click="comparison.exit">{{ t('rackCompare.exit') }}</el-button>
-            <el-button v-else-if="can('racks.view')" @click="comparison.enter">{{ t('rackCompare.title') }}</el-button>
             <el-button v-if="can('assets.view')" @click="operations.openSearch">{{ t('rackOps.findAsset') }}</el-button>
             <el-dropdown trigger="click">
               <el-button :loading="exportingRackLayout">{{ t('rack.tools') }}<el-icon class="el-icon--right"><ArrowDown /></el-icon></el-button>
               <template #dropdown><el-dropdown-menu>
+                <el-dropdown-item v-if="can('racks.view') && !comparison.selecting.value" @click="comparison.enter">{{ t('rackCompare.title') }}</el-dropdown-item>
                 <el-dropdown-item :disabled="!planningRackIds.length" @click="planning.open">{{ t('rackPlan.title') }}</el-dropdown-item>
-                <el-dropdown-item v-if="can('racks.export')" :disabled="exportingRackLayout" @click="context.exportRackLayout">{{ t(exportingRackLayout ? 'rack.exportingLayout' : 'rack.exportLayout') }}</el-dropdown-item>
+                <el-dropdown-item v-if="can('racks.export')" :disabled="exportingRackLayout" divided @click="context.exportRackLayout">{{ t(exportingRackLayout ? 'rack.exportingLayout' : 'rack.exportLayout') }}</el-dropdown-item>
               </el-dropdown-menu></template>
             </el-dropdown>
-          </template>
-          <template v-if="rackSection === 'locations' && can('racks.manage')" #primary>
-            <el-button v-if="can('racks.manage') && rackSection === 'locations'" class="page-primary-action" type="primary" @click="context.openDataCenterModal()">
-              {{ t('location.createDataCenter') }}
-            </el-button>
           </template>
         </PageToolbar>
       </template>
 
-      <PageContent v-if="rackSection === 'locations'" surface>
-        <LocationManagementPage :context="context" />
-      </PageContent>
-
-      <PageContent v-else min-height="0">
+      <PageContent min-height="0">
         <el-alert v-if="comparison.exitError.value" :title="comparison.exitError.value" type="warning" :closable="false" />
         <el-alert v-if="comparison.invalid.value" :title="t('rackCompare.invalid')" type="warning" :closable="false" />
         <el-alert v-if="operations.locateError.value" :title="operations.locateError.value" type="warning" :closable="false" />
@@ -353,7 +259,7 @@ function deleteCurrentRack() {
         >
           <RackListPanel :context="context" :required-free-u="freeSlotTargetU" :comparison-ids="comparison.selecting.value ? comparison.ids.value : undefined" :comparison-limit="RACK_COMPARE_LIMIT" @compare="comparison.toggle">
             <template v-if="can('racks.manage')" #actions>
-              <el-button size="small" type="primary" @click="context.openRackModal()">{{ t('rack.addRack') }}</el-button>
+              <el-button size="small" @click="context.openRackModal()">+ {{ t('rack.addRack') }}</el-button>
             </template>
             <template v-if="comparison.selecting.value" #comparison>
               <div class="rack-comparison-selection">
@@ -385,23 +291,15 @@ function deleteCurrentRack() {
                     @click="operations.open('mount', null, currentRack)"
                   >{{ t('rackOps.mount') }}</el-button>
                   <el-button size="small" :disabled="currentRack.occupancy_restricted || reservations.busy.value || operations.busy.value" @click="reservations.open(currentRack)">{{ t('rackReserve.title') }}</el-button>
-                  <template v-if="can('racks.manage')">
-                    <el-button
-                      size="small"
-                      type="primary"
-                      plain
-                      :disabled="deletingRackId === currentRack.id || updatingRackId === currentRack.id"
-                      @click="context.openRackModal(currentRack, viewRoom || undefined)"
-                    >{{ t('common.edit') }}</el-button>
-                    <el-dropdown trigger="click">
-                      <el-button size="small" :disabled="deletingRackId === currentRack.id || updatingRackId === currentRack.id">{{ t('common.more') }}<el-icon class="el-icon--right"><ArrowDown /></el-icon></el-button>
-                      <template #dropdown><el-dropdown-menu>
-                        <el-dropdown-item :disabled="deletingRackId === currentRack.id || updatingRackId === currentRack.id || exportingRackLayout" @click="updateCurrentRackStatus">{{ rackStatusActionLabel(currentRack) }}</el-dropdown-item>
-                        <el-dropdown-item :disabled="deletingRackId === currentRack.id || updatingRackId === currentRack.id || exportingRackLayout" @click="updateCurrentRackReservation">{{ rackReservationActionLabel(currentRack) }}</el-dropdown-item>
-                        <el-dropdown-item :disabled="currentRackHasAssets || deletingRackId === currentRack.id || updatingRackId === currentRack.id || exportingRackLayout" :title="currentRackHasAssets ? rackDeleteHint : undefined" divided @click="deleteCurrentRack">{{ t('common.delete') }}</el-dropdown-item>
-                      </el-dropdown-menu></template>
-                    </el-dropdown>
-                  </template>
+                  <el-dropdown v-if="can('racks.manage')" trigger="click">
+                    <el-button size="small" :disabled="deletingRackId === currentRack.id || updatingRackId === currentRack.id">{{ t('common.more') }}<el-icon class="el-icon--right"><ArrowDown /></el-icon></el-button>
+                    <template #dropdown><el-dropdown-menu>
+                      <el-dropdown-item :disabled="deletingRackId === currentRack.id || updatingRackId === currentRack.id" @click="context.openRackModal(currentRack, viewRoom || undefined)">{{ t('common.edit') }}</el-dropdown-item>
+                      <el-dropdown-item :disabled="deletingRackId === currentRack.id || updatingRackId === currentRack.id || exportingRackLayout" divided @click="updateCurrentRackStatus">{{ rackStatusActionLabel(currentRack) }}</el-dropdown-item>
+                      <el-dropdown-item :disabled="deletingRackId === currentRack.id || updatingRackId === currentRack.id || exportingRackLayout" @click="updateCurrentRackReservation">{{ rackReservationActionLabel(currentRack) }}</el-dropdown-item>
+                      <el-dropdown-item :disabled="currentRackHasAssets || deletingRackId === currentRack.id || updatingRackId === currentRack.id || exportingRackLayout" :title="currentRackHasAssets ? rackDeleteHint : undefined" divided @click="deleteCurrentRack">{{ t('common.delete') }}</el-dropdown-item>
+                    </el-dropdown-menu></template>
+                  </el-dropdown>
                 </div>
               </div>
             </template>
@@ -425,33 +323,6 @@ function deleteCurrentRack() {
                       <el-alert v-if="currentRack.occupancy_restricted" :title="t('dataScope.occupancyHint')" type="info" :closable="false" />
                       <template v-else>
                         <div class="rack-canvas-controls">
-                          <div v-if="canvasLegendItems.length || canvasRepairCount" class="rack-legend" role="group" :aria-label="t('rack.filterByType')">
-                            <button
-                              v-for="item in canvasLegendItems"
-                              :key="item.key"
-                              type="button"
-                              class="rack-legend__pill"
-                              :class="{ 'is-active': canvasHighlightFilter === item.key }"
-                              :aria-pressed="canvasHighlightFilter === item.key"
-                              @click="toggleCanvasHighlight(item.key)"
-                            >
-                              <span class="rack-legend__dot" :style="{ backgroundColor: item.color }" aria-hidden="true" />
-                              <span>{{ item.label }}</span>
-                              <span class="rack-legend__count">{{ item.count }}</span>
-                            </button>
-                            <button
-                              v-if="canvasRepairCount > 0"
-                              type="button"
-                              class="rack-legend__pill rack-legend__pill--repair"
-                              :class="{ 'is-active': canvasHighlightFilter === 'repair' }"
-                              :aria-pressed="canvasHighlightFilter === 'repair'"
-                              @click="toggleCanvasHighlight('repair')"
-                            >
-                              <span class="rack-legend__dot rack-legend__dot--repair" aria-hidden="true" />
-                              <span>{{ t('rack.repairingCount') }}</span>
-                              <span class="rack-legend__count">{{ canvasRepairCount }}</span>
-                            </button>
-                          </div>
                           <div
                             v-if="freeSlotTargetU"
                             class="rack-free-status"
@@ -493,7 +364,6 @@ function deleteCurrentRack() {
                           :context="context"
                           appearance="cabinet"
                           :fit-to-height="canvasScale === 'fit'"
-                          :highlight-filter="canvasHighlightFilter"
                           :required-free-u="freeSlotTargetU"
                         />
                       </template>
