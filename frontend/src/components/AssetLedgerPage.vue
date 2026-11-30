@@ -86,6 +86,8 @@ const {
   handleElementAssetSelection,
   clearAssetSelection: clearSelectedAssets,
   openAssetDetail,
+  showAssetDetail,
+  detailAsset,
   assetValue,
   openAssetClone,
   openAssetEditor,
@@ -113,6 +115,12 @@ const selectedQrAssets = computed(() => assets.value.filter((asset) => selectedA
 const assetTableDefaultSort = computed(() => assetSortField.value && assetSortOrder.value
   ? { prop: assetSortField.value, order: assetSortOrder.value }
   : { prop: "", order: "" });
+
+function assetRowClassName({ row }: { row: Asset }) {
+  return showAssetDetail.value && detailAsset.value?.id === row.id
+    ? "asset-ledger-row--active"
+    : "";
+}
 
 const assetBatchDeleteFailures = computed(() =>
   (assetBatchDeleteResult.value?.results || []).filter((result) => !result.success),
@@ -628,6 +636,7 @@ async function openAllQrDialog() {
             v-loading="assetListLoading"
             :data="assets"
             :default-sort="assetTableDefaultSort"
+            :row-class-name="assetRowClassName"
             row-key="id"
             @selection-change="handleElementAssetSelection"
             @sort-change="changeAssetSort"

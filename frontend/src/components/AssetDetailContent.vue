@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, toRefs, useId, watch } from "vue";
+import { Position } from "@element-plus/icons-vue";
 import { useI18n } from "vue-i18n";
 import {
   formatSystemDate,
@@ -53,6 +54,7 @@ const props = withDefaults(
     inventoryHistoryContext?: AssetInventoryHistoryContext | null;
     auditHistoryContext?: AssetAuditHistoryContext | null;
     attachmentContext?: AssetAttachmentContext | null;
+    locateRack?: ((asset: AssetDetail) => void) | null;
   }>(),
   {
     variant: "drawer",
@@ -812,7 +814,23 @@ function retryDetail() {
           :items="locationFields"
           :columns="descriptionColumns"
           :layout="descriptionLayout"
-        />
+        >
+          <template
+            v-if="isDrawer && locateRack && asset.rack_allocation?.rack"
+            #value-location="{ item }"
+          >
+            <el-button
+              link
+              type="primary"
+              class="asset-detail-location-link"
+              :title="t('asset.locateInRackView')"
+              @click="locateRack(asset)"
+            >
+              <span>{{ item.value }}</span>
+              <el-icon class="asset-detail-location-link__icon" aria-hidden="true"><Position /></el-icon>
+            </el-button>
+          </template>
+        </DescriptionList>
         <AssetResponsibilityActions
           v-if="isDrawer && responsibilityActionContext"
           :asset="asset"

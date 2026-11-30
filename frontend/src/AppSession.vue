@@ -1086,6 +1086,29 @@ const {
   retryBootstrap,
   resetBootstrapState,
 } = sessionBootstrap;
+let pendingRackLocate: { assetId: number; rackId: number } | null = null;
+function consumePendingRackLocate() {
+  if (!pendingRackLocate || page.value !== "racks") return;
+  const target = pendingRackLocate;
+  const matched = visibleRacks.value.some((rack) =>
+    rack.id === target.rackId &&
+    rack.allocations.some((allocation) => allocation.asset === target.assetId),
+  );
+  if (!matched) return;
+  pendingRackLocate = null;
+  void openRackAssetDetail(target.assetId, target.rackId);
+}
+function locateAssetInRack(asset: AssetDetail) {
+  const allocation = asset.rack_allocation;
+  if (!allocation?.rack || !can("racks.view")) return;
+  pendingRackLocate = { assetId: asset.id, rackId: allocation.rack };
+  const query: Record<string, string> = {
+    rack: String(allocation.rack),
+    ...(allocation.data_center_id ? { data_center: String(allocation.data_center_id) } : {}),
+    ...(allocation.server_room_id ? { room: String(allocation.server_room_id) } : {}),
+  };
+  openRackSection("view", query);
+}
 function openRackAssetDetail(assetId: number, rackId: number) {
   if (!can("assets.view")) return;
   focusedRackId.value = rackId;
@@ -1122,6 +1145,7 @@ async function load(systemSettingsAlreadyLoaded = false) {
       await loadLocationManagement(version);
     } else if (page.value === "racks") {
       await loadRackView(version);
+      consumePendingRackLocate();
     }
     if (page.value === "repairs") await loadRepairs(version);
     if (page.value === "licenses") await loadLicenses(version);
@@ -1244,6 +1268,7 @@ watch(
       && rackViewQueryKey({ ...route.query, rack: undefined })
         === rackViewQueryKey({ ...previousRoute.query, rack: undefined });
     const inventoryPositionOnly = route.name === "inventory" && previousRoute?.name === "inventory";
+    if (route.name !== "racks-view") pendingRackLocate = null;
     if (!rackSelectionOnly && !inventoryPositionOnly) closeTransientUi();
     if (!ensureRouteAccess()) return;
     const queryNormalized = syncRouteState();
@@ -1259,6 +1284,7 @@ watch(
   (currentRacks) => {
     if (!currentRacks.some((rack) => rack.id === focusedRackId.value))
       focusedRackId.value = currentRacks[0]?.id ?? null;
+    consumePendingRackLocate();
     if (
       page.value === "racks" &&
       detailAsset.value?.id &&
@@ -1386,7 +1412,7 @@ const pageContext = {
   rackUtilization, rackUtilizationColor, rackUsedU, focusedRackId, focusedRack, visibleRacks, selectRack,
   rackBodyStyle,
   rackAllocationStyle, rackGapUnavailable, openRackAssetDetail,
-  rackDetailOpen, detailAsset, detailLoading, detailError, retryAssetDetail, invalidateAssetDetail, closeAssetDetail,
+  rackDetailOpen, showAssetDetail, detailAsset, detailLoading, detailError, retryAssetDetail, invalidateAssetDetail, closeAssetDetail,
   assetAuditItems, assetAuditLoading, assetAuditError, assetAuditCanView,
   assetAuditPage, assetAuditPageSize, assetAuditTotal, retryAssetAudit,
   changeAssetAuditPage, changeAssetAuditPageSize,
@@ -1577,6 +1603,7 @@ watch(hasOpenGlobalOverlay, (isOpen) => {
           :licenses="licensesApi"
           :repairs="repairs"
           :auth="overlayAuth"
+          :locate-asset-in-rack="locateAssetInRack"
         />
       </el-main>
     </el-container>

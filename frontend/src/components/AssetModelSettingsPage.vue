@@ -20,6 +20,7 @@ import ToolbarIconButton from "./page/ToolbarIconButton.vue";
 import ImportExportActions from "./page/ImportExportActions.vue";
 import SearchableSelect, { type SearchableSelectOption } from "./SearchableSelect.vue";
 import ReferenceImportReview from "./ReferenceImportReview.vue";
+import { useUnsavedDialogGuard } from "../composables/useUnsavedDialogGuard";
 
 const props = defineProps<{ context: PageContext }>();
 const { t } = useI18n();
@@ -448,6 +449,13 @@ async function exportModels() {
   }
 }
 
+const modelDialogGuard = useUnsavedDialogGuard({
+  visible: showModal,
+  saving,
+  snapshot: () => JSON.stringify(form),
+  resetOn: [() => editing.value?.id],
+});
+
 onMounted(() => void loadAll());
 </script>
 
@@ -557,7 +565,7 @@ onMounted(() => void loadAll());
     </template>
   </el-drawer>
 
-  <FormDialogShell v-model="showModal" :title="editing ? t('assetModel.editTitle') : t('assetModel.createTitle')" :description="t('assetModel.description')" size="large" :saving="saving" :show-close="!saving" :close-disabled="saving" :close-on-click-modal="!saving" :close-on-press-escape="!saving">
+  <FormDialogShell v-model="showModal" :title="editing ? t('assetModel.editTitle') : t('assetModel.createTitle')" :description="t('assetModel.description')" size="large" :saving="saving" :show-close="!saving" :close-disabled="saving" :close-on-click-modal="!saving" :close-on-press-escape="!saving" :confirm-close="modelDialogGuard.confirmClose">
     <el-form ref="formRef" class="dialog-grid-form" :model="form" :rules="formRules" label-position="top" :validate-on-rule-change="false" @submit.prevent="saveModel">
       <section class="form-dialog__section">
         <h3 class="form-dialog__section-title">{{ t('assetModel.title') }}</h3>
@@ -574,7 +582,7 @@ onMounted(() => void loadAll());
         </div>
       </section>
     </el-form>
-    <template #footer><el-button :disabled="saving" @click="showModal = false">{{ t('common.cancel') }}</el-button><el-button type="primary" :loading="saving" :disabled="saving || !canManage" @click="saveModel">{{ editing ? t('common.save') : t('common.create') }}</el-button></template>
+    <template #footer><el-button :disabled="saving" @click="modelDialogGuard.requestClose()">{{ t('common.cancel') }}</el-button><el-button type="primary" :loading="saving" :disabled="saving || !canManage" @click="saveModel">{{ editing ? t('common.save') : t('common.create') }}</el-button></template>
   </FormDialogShell>
 
   <FormDialogShell v-model="showImportModal" :title="t('assetModel.importTitle')" :description="t('assetModel.importHint')" size="large" :saving="importing || importPreviewing" :close-disabled="importing || importPreviewing">

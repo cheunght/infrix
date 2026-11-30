@@ -8,6 +8,7 @@ import SearchableSelect, { type SearchableSelectOption } from "../SearchableSele
 import type { useInventory } from "../../composables/useInventory";
 import type { InventoryContext } from "../../page-context";
 import { systemDatePickerFormat } from "../../system-settings";
+import { useUnsavedDialogGuard } from "../../composables/useUnsavedDialogGuard";
 import type { DataCenter, InventoryInspector, ServerRoom } from "../../types";
 
 type InventoryState = ReturnType<typeof useInventory>;
@@ -132,6 +133,13 @@ async function submitTask() {
   if (valid === false) return;
   await saveTask();
 }
+
+const taskDialogGuard = useUnsavedDialogGuard({
+  visible: showTaskDialog,
+  saving: taskCreating,
+  loading: auxLoading,
+  snapshot: () => JSON.stringify(taskForm.value),
+});
 </script>
 
 <template>
@@ -146,6 +154,7 @@ async function submitTask() {
     :close-on-click-modal="!taskCreating"
     :close-on-press-escape="!taskCreating"
     :close-disabled="taskCreating"
+    :confirm-close="taskDialogGuard.confirmClose"
     @close="closeTaskDialog"
   >
     <el-alert v-if="taskAuxError" :title="taskAuxError" type="error" show-icon :closable="false" class="inventory-alert">
@@ -203,7 +212,7 @@ async function submitTask() {
       </div>
     </el-form>
     <template #footer>
-      <el-button :disabled="taskCreating" @click="closeTaskDialog">{{ t('common.cancel') }}</el-button>
+      <el-button :disabled="taskCreating" @click="taskDialogGuard.requestClose(closeTaskDialog)">{{ t('common.cancel') }}</el-button>
       <el-button
         type="primary"
         :loading="taskCreating"

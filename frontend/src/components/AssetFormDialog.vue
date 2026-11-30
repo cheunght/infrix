@@ -20,6 +20,7 @@ import {
   isValidIsoDate,
 } from "../custom-field-validation";
 import { systemDatePickerFormat } from "../system-settings";
+import { useUnsavedDialogGuard } from "../composables/useUnsavedDialogGuard";
 
 const mapOwningDepartment = (item: Record<string, unknown>): SearchableSelectOption => ({value: String(item.id), label: String(item.name)});
 const props = defineProps<{ context: AssetFormContext }>();
@@ -526,6 +527,14 @@ watch(showAssetModal, (open) => {
 watch(() => assetForm.value.purchase_date, () => {
   syncDepreciationStartFromPurchase();
 });
+
+const assetDialogGuard = useUnsavedDialogGuard({
+  visible: showAssetModal,
+  saving: assetFormSaving,
+  loading: computed(() => assetFormLoading.value || assetCustomSchemaLoading.value),
+  snapshot: () => JSON.stringify(assetForm.value),
+  resetOn: [() => editingAsset.value?.id, assetModalMode],
+});
 </script>
 
 <template>
@@ -541,6 +550,7 @@ watch(() => assetForm.value.purchase_date, () => {
     :close-on-press-escape="!assetFormSaving"
     :show-close="!assetFormSaving"
     :close-disabled="assetFormSaving"
+    :confirm-close="assetDialogGuard.confirmClose"
     @close="closeDialog"
     @closed="handleDialogClosed"
   >
@@ -859,7 +869,7 @@ watch(() => assetForm.value.purchase_date, () => {
     </el-form>
 
     <template #footer>
-      <el-button :disabled="assetFormSaving" @click="closeDialog">{{ t('common.cancel') }}</el-button>
+      <el-button :disabled="assetFormSaving" @click="assetDialogGuard.requestClose(closeDialog)">{{ t('common.cancel') }}</el-button>
       <el-button type="primary" :loading="assetFormSaving" :disabled="assetFormLoading || !!assetFormLoadError || assetCustomSchemaLoading || !!assetCustomSchemaError" @click="submitAsset">
         {{ assetModalMode === 'edit' ? t('common.save') : t('common.create') }}
       </el-button>

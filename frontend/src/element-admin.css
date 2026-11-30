@@ -983,6 +983,35 @@ body {
   gap: 8px;
 }
 
+.asset-detail-location-link.el-button {
+  height: auto;
+  padding: 0;
+  font-weight: 500;
+  text-align: left;
+  white-space: normal;
+  vertical-align: baseline;
+}
+
+.asset-detail-location-link.el-button > span {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.asset-detail-location-link__icon {
+  flex: 0 0 auto;
+  font-size: 13px;
+}
+
+.asset-ledger-table .el-table__body tr.asset-ledger-row--active > td {
+  background-color: var(--el-color-primary-light-9) !important;
+}
+
+.asset-ledger-table .el-table__body tr.asset-ledger-row--active > td:first-child {
+  box-shadow: inset 3px 0 0 var(--el-color-primary);
+}
+
 .asset-detail-tags {
   display: flex;
   flex-wrap: wrap;

@@ -20,6 +20,7 @@ import SearchableSelect, { type SearchableSelectOption } from "./SearchableSelec
 import type { DataCenter, DictionaryItem, ServerRoom, SparePart, SparePartCategory, SpareStock, SpareTransaction } from "../types";
 import type { SpareContext } from "../page-context";
 import type { StockOperationType } from "../types";
+import { useUnsavedDialogGuard } from "../composables/useUnsavedDialogGuard";
 import {
   SPARE_UNIT_OPTIONS,
   STOCK_OPERATION_OPTIONS,
@@ -318,6 +319,12 @@ async function handleSaveSparePart() {
   }
 }
 function handleSparePartModalOpened() { nextTick(() => sparePartFormRef.value?.clearValidate()); }
+const sparePartDialogGuard = useUnsavedDialogGuard({
+  visible: showSparePartModal,
+  saving: spareSaving,
+  snapshot: () => JSON.stringify(sparePartForm.value),
+  resetOn: [() => editingSparePart.value?.id],
+});
 watch(showSpareOperationModal, (open, wasOpen) => { if (!open && wasOpen) refreshExpandedPart(); });
 </script>
 
@@ -501,6 +508,7 @@ watch(showSpareOperationModal, (open, wasOpen) => { if (!open && wasOpen) refres
       :close-on-press-escape="!spareSaving"
       :show-close="!spareSaving"
       :close-disabled="spareSaving"
+      :confirm-close="sparePartDialogGuard.confirmClose"
       @open="handleSparePartModalOpened"
     >
       <el-form ref="sparePartFormRef" class="dialog-grid-form" :model="sparePartForm" :rules="sparePartRules" label-position="top" @submit.prevent="handleSaveSparePart">
@@ -540,7 +548,7 @@ watch(showSpareOperationModal, (open, wasOpen) => { if (!open && wasOpen) refres
         </section>
       </el-form>
       <template #footer>
-        <el-button :disabled="spareSaving" @click="showSparePartModal = false">{{ t('common.cancel') }}</el-button>
+        <el-button :disabled="spareSaving" @click="sparePartDialogGuard.requestClose()">{{ t('common.cancel') }}</el-button>
         <el-button type="primary" :loading="spareSaving" :disabled="spareSaving" @click="handleSaveSparePart">{{ editingSparePart ? t('common.save') : t('common.create') }}</el-button>
       </template>
     </FormDialogShell>

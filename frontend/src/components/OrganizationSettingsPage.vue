@@ -25,6 +25,7 @@ import PageTabs, { pageTabPanelAttrs, type PageTabItem } from "./page/PageTabs.v
 import PageToolbar from "./page/PageToolbar.vue";
 import TableIconButton from "./TableIconButton.vue";
 import ToolbarIconButton from "./page/ToolbarIconButton.vue";
+import { useUnsavedDialogGuard } from "../composables/useUnsavedDialogGuard";
 
 const props = defineProps<{
   context: SettingsContext;
@@ -263,6 +264,13 @@ function applyPeopleFilters() {
   void searchResponsibilityDirectory();
   showPeopleFilters.value = false;
 }
+
+const userDialogGuard = useUnsavedDialogGuard({
+  visible: showUserModal,
+  saving: userSaving,
+  snapshot: () => JSON.stringify(userForm.value),
+  resetOn: [() => editingUser.value?.id],
+});
 </script>
 
 <template>
@@ -407,7 +415,7 @@ function applyPeopleFilters() {
     />
 
     <DataScopeDialog v-model="showDataScope" :user="scopeUser" :request="context.request" />
-    <FormDialogShell v-model="showUserModal" :title="editingUser ? t('settings.editUser') : t('settings.addUser')" size="large" :saving="userSaving" :show-close="!userSaving" :close-on-click-modal="!userSaving" :close-on-press-escape="!userSaving" :close-disabled="userSaving">
+    <FormDialogShell v-model="showUserModal" :title="editingUser ? t('settings.editUser') : t('settings.addUser')" size="large" :saving="userSaving" :show-close="!userSaving" :close-on-click-modal="!userSaving" :close-on-press-escape="!userSaving" :close-disabled="userSaving" :confirm-close="userDialogGuard.confirmClose">
       <el-form ref="userFormRef" :model="userForm" :rules="userFormRules" :validate-on-rule-change="false" label-position="top" class="dialog-grid-form user-account-form" @submit.prevent="saveUser">
         <section class="form-dialog__section">
           <h3 class="form-dialog__section-title">{{ t('overlay.accountInformation') }}</h3>
@@ -439,7 +447,7 @@ function applyPeopleFilters() {
           </div>
         </section>
       </el-form>
-      <template #footer><el-button :disabled="userSaving" @click="showUserModal = false">{{ t('common.cancel') }}</el-button><el-button type="primary" :loading="userSaving" :disabled="userSaving" @click="saveUser">{{ editingUser ? t('common.save') : t('common.create') }}</el-button></template>
+      <template #footer><el-button :disabled="userSaving" @click="userDialogGuard.requestClose()">{{ t('common.cancel') }}</el-button><el-button type="primary" :loading="userSaving" :disabled="userSaving" @click="saveUser">{{ editingUser ? t('common.save') : t('common.create') }}</el-button></template>
     </FormDialogShell>
   </div>
 </template>

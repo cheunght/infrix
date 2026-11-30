@@ -8,6 +8,7 @@ import SearchableSelect, { type SearchableSelectOption } from "../SearchableSele
 import type { useLicenses } from "../../composables/useLicenses";
 import type { RequestFn } from "../../page-context";
 import { systemDatePickerFormat } from "../../system-settings";
+import { useUnsavedDialogGuard } from "../../composables/useUnsavedDialogGuard";
 
 type LicensesState = ReturnType<typeof useLicenses>;
 
@@ -113,6 +114,13 @@ function clearLicenseValidation() {
   clearLicenseFormErrors();
   licenseFormRef.value?.clearValidate();
 }
+
+const licenseDialogGuard = useUnsavedDialogGuard({
+  visible: showLicenseModal,
+  saving: licenseSaving,
+  snapshot: () => JSON.stringify(licenseForm.value),
+  resetOn: [() => editingLicense.value?.id],
+});
 </script>
 
 <template>
@@ -126,6 +134,7 @@ function clearLicenseValidation() {
     :close-on-click-modal="!licenseSaving"
     :close-on-press-escape="!licenseSaving"
     :close-disabled="licenseSaving"
+    :confirm-close="licenseDialogGuard.confirmClose"
     @open="clearLicenseValidation"
   >
     <el-form
@@ -181,7 +190,7 @@ function clearLicenseValidation() {
       </section>
     </el-form>
     <template #footer>
-      <el-button :disabled="licenseSaving" @click="showLicenseModal = false">{{ t('common.cancel') }}</el-button>
+      <el-button :disabled="licenseSaving" @click="licenseDialogGuard.requestClose()">{{ t('common.cancel') }}</el-button>
       <el-button type="primary" :loading="licenseSaving" :disabled="licenseSaving" @click="submitLicense">{{ editingLicense ? t('common.save') : t('common.create') }}</el-button>
     </template>
   </FormDialogShell>

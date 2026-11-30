@@ -29,6 +29,7 @@ const props = defineProps<{
   inventoryHistoryContext?: AssetInventoryHistoryContext | null;
   auditHistoryContext?: AssetAuditHistoryContext | null;
   attachmentContext?: AssetAttachmentContext | null;
+  locateRack?: ((asset: AssetDetail) => void) | null;
 }>();
 const { t } = useI18n();
 const showQrDialog = ref(false);
@@ -132,6 +133,7 @@ const assetIdentityMeta = computed(() => {
       :inventory-history-context="inventoryHistoryContext"
       :audit-history-context="auditHistoryContext"
       :attachment-context="attachmentContext"
+      :locate-rack="locateRack"
     />
   </el-drawer>
   <AssetQrDialog v-if="asset" v-model="showQrDialog" :assets="[asset]" />

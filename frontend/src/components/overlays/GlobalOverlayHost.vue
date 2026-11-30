@@ -35,6 +35,7 @@ const props = defineProps<{
   licenses: LicensesState;
   repairs: RepairsState;
   auth: OverlayAuthContext;
+  locateAssetInRack?: (asset: AssetDetail) => void;
 }>();
 
 const assetFormContext: AssetFormContext = props.assetContext;
@@ -68,6 +69,11 @@ const assetAttachmentContext = computed<AssetAttachmentContext>(() => ({
 
 const canEditAsset = computed(() => props.assetContext.can("assets.manage"));
 const canDisposeAsset = computed(() => canEditAsset.value && detailAsset.value?.status !== "retired");
+const locateRackHandler = computed(() =>
+  props.locateAssetInRack && props.assetContext.can("racks.view")
+    ? props.locateAssetInRack
+    : null,
+);
 
 function openAssetDisposalDialog() {
   if (!detailAsset.value || !canDisposeAsset.value) return;
@@ -110,6 +116,7 @@ function editCurrentAsset() {
     :inventory-history-context="assets"
     :audit-history-context="assets"
     :attachment-context="assetAttachmentContext"
+    :locate-rack="locateRackHandler"
     @edit="editCurrentAsset"
     @dispose="openAssetDisposalDialog"
     @closed="detailAsset = null"

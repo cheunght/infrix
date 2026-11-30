@@ -17,6 +17,7 @@ const props = withDefaults(defineProps<{
   showClose?: boolean;
   closeDisabled?: boolean;
   destroyOnClose?: boolean;
+  confirmClose?: () => boolean | Promise<boolean>;
 }>(), {
   description: "",
   error: "",
@@ -53,8 +54,8 @@ function canClose() {
   return !props.closeDisabled && !props.saving;
 }
 
-function beforeClose(done: () => void) {
-  if (canClose()) done();
+async function beforeClose(done: () => void) {
+  if (canClose() && (!props.confirmClose || await props.confirmClose())) done();
 }
 </script>
 

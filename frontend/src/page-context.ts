@@ -147,6 +147,8 @@ export interface AssetLedgerColumnOption {
 export interface AssetLedgerContext {
   request: RequestFn;
   loading: Ref<boolean>;
+  showAssetDetail: Ref<boolean>;
+  detailAsset: Ref<AssetDetail | null>;
   assetListLoading: Ref<boolean>;
   assetListError: Ref<string>;
   refreshAssetList: () => Promise<boolean>;
