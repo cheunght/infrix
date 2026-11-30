@@ -264,7 +264,7 @@ export const routes: RouteRecordRaw[] = [
     "/assets/configuration",
     "asset-configuration",
     "asset-config",
-    "nav.assetModels",
+    "nav.assetConfiguration",
     { assetConfigSection: "models" },
   ),
   {

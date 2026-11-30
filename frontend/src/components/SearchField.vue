@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { Loading, Search } from "@element-plus/icons-vue";
+import type { InputInstance } from "element-plus";
 import { ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 
@@ -10,15 +11,18 @@ const props = withDefaults(
     disabled?: boolean;
     loading?: boolean;
     ariaLabel?: string;
+    shortcut?: string;
   }>(),
   {
     placeholder: "",
     disabled: false,
     loading: false,
     ariaLabel: "",
+    shortcut: "",
   },
 );
 const { t } = useI18n();
+const inputRef = ref<InputInstance>();
 const showLoading = ref(false);
 watch(
   () => props.loading,
@@ -38,10 +42,22 @@ const emit = defineEmits<{
   search: [];
   clear: [];
 }>();
+
+function focus() {
+  inputRef.value?.focus();
+  inputRef.value?.select();
+}
+
+function blur() {
+  inputRef.value?.blur();
+}
+
+defineExpose({ focus, blur });
 </script>
 
 <template>
   <el-input
+    ref="inputRef"
     class="infrix-search-field"
     :model-value="modelValue"
     :placeholder="props.placeholder || t('common.search')"
@@ -57,6 +73,9 @@ const emit = defineEmits<{
       <el-icon class="el-input__icon" :class="{ 'is-loading': showLoading }">
         <Loading v-if="showLoading" /><Search v-else />
       </el-icon>
+    </template>
+    <template v-if="props.shortcut && !modelValue" #suffix>
+      <kbd class="infrix-search-field__shortcut" aria-hidden="true">{{ props.shortcut }}</kbd>
     </template>
   </el-input>
 </template>

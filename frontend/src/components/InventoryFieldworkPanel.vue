@@ -796,7 +796,7 @@ watch(
 }
 .inventory-fieldwork__number {
   font-size: 22px;
-  font-weight: 650;
+  font-weight: 600;
   overflow-wrap: anywhere;
   font-variant-numeric: tabular-nums;
 }

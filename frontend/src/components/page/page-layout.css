@@ -49,6 +49,10 @@
   min-width: 0;
 }
 
+.page-container__body > .page-container {
+  padding: 0;
+}
+
 /* Keep compact-control pages on the same vertical rhythm as every other page.
    The modifier must not create a special grid that changes the baseline. */
 .page-container--compact-controls {

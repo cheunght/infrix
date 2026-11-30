@@ -117,15 +117,7 @@ const page = ref<Page>(route.meta.page || "dashboard");
 const customFieldSchemaVersion = ref(0);
 const pageTitle = computed(() => {
   if (route.meta.page === "asset-config") {
-    return assetConfigSection.value === "tags"
-      ? t("nav.tags")
-      : assetConfigSection.value === "models"
-        ? t("nav.assetModels")
-        : assetConfigSection.value === "device-types"
-          ? t("nav.deviceTypes")
-        : assetConfigSection.value === "fieldsets"
-          ? t("nav.customFieldSets")
-          : t("nav.customFields");
+    return t("nav.assetConfiguration");
   }
   const titleKey = route.meta.titleKey;
   if (titleKey) return t(titleKey);
@@ -187,6 +179,11 @@ const sidebarCollapsed = ref(
     (savedSidebarPreference === null && Boolean(window.matchMedia?.("(max-width: 900px)").matches)),
 );
 const sidebarMenu = ref<MenuInstance>();
+const globalSearchRef = ref<{ focus: () => void; blur: () => void } | null>(null);
+const globalSearchShortcut =
+  typeof navigator !== "undefined" && /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent)
+    ? "⌘K"
+    : "Ctrl K";
 const userName = ref("");
 const username = ref("");
 const userInitials = computed(() => {
@@ -1494,7 +1491,7 @@ function openActiveSidebarSubmenu() {
     page.value === "settings"
       ? ["settings"]
       : page.value === "asset-config"
-        ? ["asset-menu", "asset-config-menu"]
+        ? ["asset-menu"]
         : page.value === "ledger"
           ? ["asset-menu"]
           : page.value === "spares"
@@ -1870,7 +1867,7 @@ const activeMenu = computed(() =>
   page.value === "settings"
     ? `settings-${settingsSection.value}`
     : page.value === "asset-config"
-      ? `asset-config-${assetConfigSection.value}`
+      ? "asset-config"
     : page.value === "racks"
       ? `racks-${rackSection.value === "view" ? "view" : "locations"}`
       : page.value === "ledger"
@@ -1879,8 +1876,8 @@ const activeMenu = computed(() =>
 );
 useSidebarKeyboard(sidebarMenu, sidebarCollapsed, activeMenu);
 function handleMenuSelect(index: string) {
-  if (index === "asset-config-menu") {
-    openAssetConfiguration(can("settings.view") ? "models" : can("custom_fields.view") ? "fieldsets" : "tags");
+  if (index === "asset-config" || index === "asset-config-menu") {
+    openAssetConfiguration(resolveAssetConfigSection(assetConfigSection.value));
     return;
   }
   if (index.startsWith("asset-config-")) {
@@ -1922,6 +1919,17 @@ function handleMenuSelect(index: string) {
 }
 function updateViewportHeight() {
   viewportHeight.value = window.innerHeight;
+}
+function handleGlobalShortcut(event: KeyboardEvent) {
+  if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey) return;
+  if (event.key.toLowerCase() !== "k") return;
+  if (!authenticated.value || passwordChangeRequired.value || !can("assets.view")) return;
+  const hasBlockingOverlay = Array.from(document.querySelectorAll<HTMLElement>(".el-overlay")).some(
+    (el) => el.style.display !== "none" && getComputedStyle(el).display !== "none",
+  );
+  if (hasBlockingOverlay) return;
+  event.preventDefault();
+  globalSearchRef.value?.focus();
 }
 watch(actionMessage, (message) => {
   if (!message) return;
@@ -2008,6 +2016,7 @@ onMounted(async () => {
   backupOperations.start();
   void loadBranding();
   window.addEventListener("resize", updateViewportHeight);
+  window.addEventListener("keydown", handleGlobalShortcut);
   if (!props.startSignedOut) await runInitialBootstrap();
 });
 onBeforeUnmount(() => {
@@ -2015,6 +2024,7 @@ onBeforeUnmount(() => {
   ElMessageBox.close();
   backupOperations.stop();
   window.removeEventListener("resize", updateViewportHeight);
+  window.removeEventListener("keydown", handleGlobalShortcut);
   apiClient.dispose();
   resetBootstrapState();
 });
@@ -2359,32 +2369,11 @@ watch(hasOpenGlobalOverlay, (isOpen) => {
           ><template #title><el-icon><Monitor /></el-icon><span>{{ t('nav.assets') }}</span></template
           ><el-menu-item v-if="can('assets.view')" index="asset-list">{{ t('nav.assetList') }}</el-menu-item
           ><el-menu-item v-if="can('spares.view')" index="spares">{{ t('nav.spareParts') }}</el-menu-item
-          ><el-sub-menu
+          ><el-menu-item
             v-if="can('custom_fields.view') || can('tags.view') || can('settings.view')"
-            index="asset-config-menu"
-            id="sidebar-group-asset-config-menu"
-            tabindex="-1"
-            popper-class="ep-sidebar-popup ep-sidebar-group-asset-config-menu"
-            :aria-label="t('nav.assetConfiguration')"
-          >
-            <template #title>{{ t('nav.assetConfiguration') }}</template>
-            <el-menu-item v-if="can('settings.view')" index="asset-config-models"
-              >{{ t('nav.assetModels') }}</el-menu-item
-            >
-            <el-menu-item v-if="can('settings.view')" index="asset-config-device-types"
-              >{{ t('nav.deviceTypes') }}</el-menu-item
-            >
-            <el-menu-item v-if="can('custom_fields.view')" index="asset-config-fieldsets"
-              >{{ t('nav.customFieldSets') }}</el-menu-item
-            >
-            <el-menu-item v-if="can('custom_fields.view')" index="asset-config-custom-fields"
-              >{{ t('nav.customFields') }}</el-menu-item
-            >
-            <el-menu-item v-if="can('tags.view')" index="asset-config-tags"
-              >{{ t('nav.tags') }}</el-menu-item
-            >
-          </el-sub-menu>
-        </el-sub-menu>
+            index="asset-config"
+          >{{ t('nav.assetConfiguration') }}</el-menu-item
+        ></el-sub-menu>
         <el-sub-menu v-if="can('racks.view')" index="racks-menu" id="sidebar-group-racks-menu" tabindex="-1" popper-class="ep-sidebar-popup ep-sidebar-group-racks-menu" :aria-label="t('nav.racks')">
           <template #title>
             <el-icon><OfficeBuilding /></el-icon>
@@ -2438,11 +2427,14 @@ watch(hasOpenGlobalOverlay, (isOpen) => {
         <div class="header-tools">
           <SearchField
             v-if="can('assets.view')"
+            ref="globalSearchRef"
             class="ep-global-search"
             v-model="assetLookup"
             :placeholder="t('asset.searchPlaceholder')"
             :aria-label="t('asset.globalSearchLabel')"
+            :shortcut="globalSearchShortcut"
             @search="lookupAsset"
+            @keydown.esc="globalSearchRef?.blur()"
           />
           <NotificationCenter
             v-if="can('dashboard.view')"

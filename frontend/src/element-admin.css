@@ -115,14 +115,21 @@ body {
   --el-menu-hover-text-color: var(--infrix-primary-blue);
   --el-menu-hover-bg-color: var(--infrix-sidebar-hover);
   --el-menu-active-color: var(--infrix-primary-blue);
+  --el-menu-item-height: 44px;
+  --el-menu-sub-item-height: 38px;
+  --el-menu-base-level-padding: 12px;
+  --el-menu-level-padding: 28px;
+  box-sizing: border-box;
   border-right: 0;
 }
 /* Keep right-aligned arrows in place while the aside reveals the expanded menu. */
 .ep-sidebar-menu:not(.el-menu--collapse) {
   width: calc(var(--sidebar-width) - 1px);
+  padding: 8px;
 }
 .ep-sidebar-menu.el-menu--collapse {
   width: calc(var(--sidebar-width-collapsed) - 1px);
+  padding: 8px 6px;
 }
 
 .ep-sidebar-menu li[role="menuitem"]:focus-visible,
@@ -132,6 +139,8 @@ body {
 }
 .ep-sidebar-menu .el-menu-item,
 .ep-sidebar-menu .el-sub-menu__title {
+  margin-bottom: 2px;
+  border-radius: 8px;
   font-family: inherit;
   font-weight: 400;
 }
@@ -139,11 +148,32 @@ body {
 .ep-sidebar-menu > .el-sub-menu > .el-sub-menu__title {
   font-weight: 600;
 }
+.ep-sidebar-menu .el-menu-item .el-icon,
+.ep-sidebar-menu .el-sub-menu__title .el-icon {
+  color: var(--infrix-sidebar-icon);
+  transition: color var(--el-transition-duration);
+}
+.ep-sidebar-menu .el-menu-item:hover .el-icon,
+.ep-sidebar-menu .el-sub-menu__title:hover .el-icon,
+.ep-sidebar-menu .el-menu-item.is-active .el-icon,
+.ep-sidebar-menu .el-sub-menu.is-active > .el-sub-menu__title .el-icon {
+  color: var(--el-color-primary);
+}
 .ep-sidebar-menu .el-menu-item.is-active,
 .ep-sidebar-menu .el-menu-item.is-active:hover {
   background-color: var(--el-color-primary-light-9);
   color: var(--el-color-primary);
   font-weight: 600;
+}
+.ep-sidebar-menu.el-menu--collapse > .el-menu-item,
+.ep-sidebar-menu.el-menu--collapse > .el-menu-item .el-menu-tooltip__trigger,
+.ep-sidebar-menu.el-menu--collapse > .el-sub-menu > .el-sub-menu__title {
+  justify-content: center;
+  padding: 0 !important;
+}
+.ep-sidebar-menu.el-menu--collapse > .el-sub-menu.is-active > .el-sub-menu__title {
+  background-color: var(--el-color-primary-light-9);
+  color: var(--el-color-primary);
 }
 /* Menu popups are teleported outside the sidebar, so scope their shared theme here. */
 .el-popper.ep-sidebar-popup {
@@ -226,6 +256,42 @@ body {
   width: 320px;
   max-width: 100%;
 }
+.app-header .ep-global-search .el-input__wrapper {
+  border-radius: 8px;
+  background: var(--el-fill-color-light);
+  box-shadow: 0 0 0 1px var(--color-border-soft) inset;
+  transition:
+    background-color 160ms ease,
+    box-shadow 160ms ease;
+}
+.app-header .ep-global-search .el-input__wrapper:hover {
+  background: var(--color-surface);
+  box-shadow: 0 0 0 1px var(--color-border) inset;
+}
+.app-header .ep-global-search .el-input__wrapper.is-focus {
+  background: var(--color-surface);
+  box-shadow:
+    0 0 0 1px var(--el-color-primary) inset,
+    0 0 0 3px rgba(var(--el-color-primary-rgb), 0.12);
+}
+.infrix-search-field__shortcut {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 20px;
+  padding: 0 5px;
+  border: 1px solid var(--color-border);
+  border-radius: 5px;
+  background: var(--color-surface);
+  color: var(--color-text-muted);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 18px;
+  letter-spacing: 0.02em;
+  pointer-events: none;
+  user-select: none;
+}
 .app-header .user-menu__trigger {
   display: inline-flex;
   align-items: center;
@@ -271,7 +337,7 @@ body {
   background: var(--el-color-primary-light-9);
   color: var(--el-color-primary-dark-2);
   font-size: 14px;
-  font-weight: 750;
+  font-weight: 700;
   letter-spacing: 0.04em;
   line-height: 1;
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.6);
@@ -293,15 +359,12 @@ body {
   min-width: 0;
   max-width: 100%;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.user-menu__name {
   color: var(--el-text-color-primary);
   font-size: 14px;
-  font-weight: 650;
+  font-weight: 600;
   line-height: 18px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .user-menu__chevron {
