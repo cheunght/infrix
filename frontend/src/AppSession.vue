@@ -2242,6 +2242,7 @@ watch(hasOpenGlobalOverlay, (isOpen) => {
           <el-form-item :label="t('auth.twoFactorCode')" required>
             <el-input
               v-model="twoFactorCode"
+              size="large"
               maxlength="6"
               inputmode="numeric"
               autocomplete="one-time-code"
@@ -2252,6 +2253,7 @@ watch(hasOpenGlobalOverlay, (isOpen) => {
           <el-button
             class="login-button"
             type="primary"
+            size="large"
             native-type="submit"
             block
             :loading="twoFactorVerifying"
@@ -2268,12 +2270,14 @@ watch(hasOpenGlobalOverlay, (isOpen) => {
           <el-form-item :label="t('auth.username')" required
             ><el-input
               v-model="username"
+              size="large"
               :prefix-icon="User"
               autocomplete="username"
           /></el-form-item>
           <el-form-item :label="t('auth.password')" required
             ><el-input
               v-model="password"
+              size="large"
               :prefix-icon="Lock"
               type="password"
               show-password
@@ -2283,6 +2287,7 @@ watch(hasOpenGlobalOverlay, (isOpen) => {
           <el-button
             class="login-button"
             type="primary"
+            size="large"
             native-type="submit"
             block
             :loading="loggingIn"

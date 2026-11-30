@@ -1926,23 +1926,29 @@ body {
 
 /* Login uses the same quiet light palette as the white sidebar. */
 .login-screen {
-  min-height: 100vh;
-  background: #f7faff !important;
+  min-height: 100dvh;
+  padding: 24px 16px;
+  background:
+    radial-gradient(680px circle at 50% 0%, rgba(var(--el-color-primary-rgb), 0.08), transparent 68%),
+    var(--infrix-page-bg) !important;
 }
 
 .login-card {
-  width: min(420px, calc(100vw - 32px)) !important;
+  width: min(416px, calc(100vw - 32px)) !important;
   box-sizing: border-box;
-  padding: 40px 42px !important;
-  border: 1px solid #e5eaf2;
-  border-radius: 18px !important;
-  background: #fff !important;
-  box-shadow: 0 16px 44px rgba(36, 50, 74, 0.1) !important;
+  padding: 36px 38px 34px !important;
+  border: 1px solid var(--infrix-sidebar-border);
+  border-radius: 16px !important;
+  background: var(--color-surface) !important;
+  box-shadow:
+    0 1px 2px rgba(23, 32, 51, 0.04),
+    0 16px 40px -12px rgba(23, 32, 51, 0.12) !important;
 }
 
 .login-brand-wordmark {
   display: block;
-  width: min(100%, 342px) !important;
+  width: min(100%, 216px) !important;
+  max-height: 64px;
   height: auto !important;
   margin: 0 auto !important;
   object-fit: contain;
@@ -1953,20 +1959,30 @@ body {
 .login-brand {
   display: grid;
   justify-items: center;
-  margin-bottom: 24px;
+  margin-bottom: 28px;
   text-align: center;
 }
 
 .login-brand-subtitle {
-  margin-top: 6px;
-  color: var(--infrix-sidebar-icon);
-  font-size: 14px;
+  margin-top: 8px;
+  color: var(--color-text-muted);
+  font-size: 13px;
   line-height: 1.4;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.06em;
 }
 
 .login-card .el-form {
   margin-top: 0;
+}
+
+.login-card .login-error {
+  margin-bottom: 14px;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.login-card .login-button {
+  margin-top: 6px;
 }
 
 /* Chromium/WebKit renders the native Caps Lock indicator inside password

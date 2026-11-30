@@ -149,6 +149,22 @@ function isMajorUnit(totalU: number, rowIndex: number) {
   const unit = rackUnitNumber(totalU, rowIndex);
   return unit % 5 === 0 || unit === 1;
 }
+
+function slotMountDisabled(rack: Rack, rowIndex: number) {
+  const unit = rackUnitNumber(rack.total_u, rowIndex);
+  return Boolean(
+    props.previewOnly ||
+    rack.occupancy_restricted ||
+    !operations ||
+    !props.context.can?.("assets.manage") ||
+    !props.context.can?.("assets.view") ||
+    rack.status !== "in_use" ||
+    rack.is_active === false ||
+    rackGapUnavailable(rack, unit) ||
+    rack.reservations?.some((item) => unit >= item.start_u && unit <= item.end_u) ||
+    rack.allocations.some((item) => unit >= item.start_u && unit <= item.end_u),
+  );
+}
 </script>
 
 <template>
@@ -219,26 +235,13 @@ function isMajorUnit(totalU: number, rowIndex: number) {
                 <button
                   v-for="u in rack.total_u"
                   type="button"
-                  :disabled="
-                    previewOnly ||
-                    rack.occupancy_restricted ||
-                    !operations ||
-                    !props.context.can?.('assets.manage') ||
-                    !props.context.can?.('assets.view') ||
-                    rack.status !== 'in_use' ||
-                    rack.is_active === false ||
-                    rackGapUnavailable(rack, rackUnitNumber(rack.total_u, u)) ||
-                    rack.reservations?.some(
-                      (item) =>
-                        rackUnitNumber(rack.total_u, u) >= item.start_u &&
-                        rackUnitNumber(rack.total_u, u) <= item.end_u,
-                    ) ||
-                    rack.allocations.some(
-                      (item) =>
-                        rackUnitNumber(rack.total_u, u) >= item.start_u &&
-                        rackUnitNumber(rack.total_u, u) <= item.end_u,
-                    )
+                  :disabled="slotMountDisabled(rack, u)"
+                  :title="
+                    slotMountDisabled(rack, u)
+                      ? undefined
+                      : t('rackOps.mountAt', { u: rackUnitNumber(rack.total_u, u) })
                   "
+                  :data-slot-cue="`+ U${rackUnitNumber(rack.total_u, u)}`"
                   :aria-label="
                     t('rackOps.mountAt', { u: rackUnitNumber(rack.total_u, u) })
                   "

@@ -300,8 +300,9 @@ function deleteCurrentRack() {
                   <el-button size="small" :disabled="currentRack.occupancy_restricted || reservations.busy.value || operations.busy.value" @click="reservations.open(currentRack)">{{ t('rackReserve.title') }}</el-button>
                   <template v-if="can('racks.manage')">
                     <el-button
-                      link
+                      size="small"
                       type="primary"
+                      plain
                       :disabled="deletingRackId === currentRack.id || updatingRackId === currentRack.id"
                       @click="context.openRackModal(currentRack, viewRoom || undefined)"
                     >{{ t('common.edit') }}</el-button>
