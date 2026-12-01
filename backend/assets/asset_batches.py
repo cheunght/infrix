@@ -1,4 +1,6 @@
 """Asset batches: independent per-record transactions and safe result projections."""
+import calendar
+from datetime import date
 from uuid import uuid4
 
 from django.core.exceptions import ObjectDoesNotExist, ValidationError as DjangoValidationError
@@ -8,9 +10,10 @@ from rest_framework.exceptions import APIException, PermissionDenied, Validation
 from .asset_writes import _require_manager, archive_asset, assign_asset, return_asset, transfer_asset
 from .audit import asset_audit_snapshot, model_snapshot, write_audit_log
 from .data_scope import scoped
-from .models import Asset, AssetTag, DataCenter, Person, Rack, ServerRoom, Tag
+from .models import Asset, AssetTag, DataCenter, MaintenanceContract, Person, Rack, ServerRoom, Tag
 from .organization_access import can
 from .physical_location import clear_asset_placement, lock_asset_location, place_asset
+from .runtime_clock import system_localdate
 
 
 def _batch_error_message(error, fallback):
@@ -429,4 +432,144 @@ def bulk_edit_assets(request, validated):
         "results": results,
     }
     return response_data
+
+
+def _add_months(base_date, months):
+    total_months = (base_date.year * 12 + (base_date.month - 1)) + months
+    year, month_zero = divmod(total_months, 12)
+    month = month_zero + 1
+    day = min(base_date.day, calendar.monthrange(year, month)[1])
+    return date(year, month, day)
+
+
+def batch_renew_maintenance(request, validated):
+    _require_manager(request.user)
+    batch_operation_id = uuid4()
+    today = system_localdate()
+    mode = validated["mode"]
+    extend_months = validated.get("extend_months")
+    fixed_expiry = validated.get("expiry_date")
+    explicit_start = validated.get("start_date")
+    explicit_provider = (validated.get("provider") or "").strip()
+    explicit_contract_no = (validated.get("contract_no") or "").strip()
+    explicit_notes = (validated.get("notes") or "").strip()
+
+    results = []
+    succeeded = 0
+    for asset_id in validated["ids"]:
+        asset_no = f"ID {asset_id}"
+        new_expiry = None
+        try:
+            with transaction.atomic():
+                if not scoped(Asset.objects.filter(pk=asset_id), user=request.user, write=True).exists():
+                    raise Asset.DoesNotExist
+                instance = Asset.objects.select_for_update().get(pk=asset_id)
+                asset_no = instance.asset_no
+                if instance.status == "retired":
+                    raise DRFValidationError({"detail": "报废资产不支持续保", "code": "RETIRED_ASSET"})
+                before = asset_audit_snapshot(instance.pk)
+                existing = MaintenanceContract.objects.select_for_update().filter(asset=instance).first()
+
+                if mode == "fixed_date":
+                    new_expiry = fixed_expiry
+                else:
+                    if existing and existing.expiry_date and existing.expiry_date >= today:
+                        base_date = existing.expiry_date
+                    else:
+                        base_date = explicit_start or today
+                    new_expiry = _add_months(base_date, extend_months)
+
+                if explicit_start is not None:
+                    new_start = explicit_start
+                elif existing and existing.start_date:
+                    new_start = existing.start_date
+                else:
+                    new_start = today
+
+                if new_start and new_expiry and new_expiry < new_start:
+                    raise DRFValidationError({"expiry_date": "续保后的到期日不能早于维保开始日"})
+
+                provider = explicit_provider if explicit_provider else (existing.provider if existing else "")
+                contract_no = explicit_contract_no if explicit_contract_no else (existing.contract_no if existing else "")
+                notes = explicit_notes if explicit_notes else (existing.notes if existing else "")
+
+                MaintenanceContract.objects.update_or_create(
+                    asset=instance,
+                    defaults={
+                        "provider": provider,
+                        "contract_no": contract_no,
+                        "start_date": new_start,
+                        "expiry_date": new_expiry,
+                        "notes": notes,
+                    },
+                )
+                after = asset_audit_snapshot(instance.pk)
+                write_audit_log(
+                    request,
+                    action="maintenance_renew",
+                    resource_type="asset",
+                    resource_id=instance.pk,
+                    before=before,
+                    after=after,
+                    extra={
+                        "source": "batch_maintenance_renew",
+                        "batch_operation_id": str(batch_operation_id),
+                        "mode": mode,
+                        "extend_months": extend_months,
+                        "expiry_date": new_expiry.isoformat() if new_expiry else None,
+                    },
+                )
+        except (ObjectDoesNotExist, PermissionDenied):
+            results.append({
+                "id": asset_id,
+                "asset_no": f"ID {asset_id}",
+                "success": False,
+                "expiry_date": None,
+                "code": "NOT_FOUND",
+                "reason": "资产不存在、已归档或不在写入范围内",
+            })
+        except (DRFValidationError, APIException) as exc:
+            results.append({
+                "id": asset_id,
+                "asset_no": asset_no,
+                "success": False,
+                "expiry_date": None,
+                "code": _batch_error_code(exc, "RENEW_REJECTED"),
+                "reason": _batch_error_message(exc, "当前资产无法执行续保"),
+            })
+        except DjangoValidationError as exc:
+            results.append({
+                "id": asset_id,
+                "asset_no": asset_no,
+                "success": False,
+                "expiry_date": None,
+                "code": "RENEW_REJECTED",
+                "reason": _batch_error_message(exc, "当前资产无法执行续保"),
+            })
+        except DatabaseError:
+            results.append({
+                "id": asset_id,
+                "asset_no": asset_no,
+                "success": False,
+                "expiry_date": None,
+                "code": "CONFLICT",
+                "reason": "资产当前存在并发变更，未执行续保",
+            })
+        else:
+            succeeded += 1
+            results.append({
+                "id": asset_id,
+                "asset_no": asset_no,
+                "success": True,
+                "expiry_date": new_expiry,
+                "code": "",
+                "reason": "",
+            })
+
+    return {
+        "requested": len(validated["ids"]),
+        "succeeded": succeeded,
+        "failed": len(validated["ids"]) - succeeded,
+        "results": results,
+    }
 

@@ -6,14 +6,14 @@ from .identity_writes import update_own_profile, change_own_password
 from .reference_writes import SharedReferenceWriteMixin, edit_fieldset_items
 from .identity_writes import (_user_audit_snapshot, _security_profile, _locked_security_profile, edit_account, reset_account_password, delete_account, batch_account_status, account_scope_snapshot, replace_account_scope)
 from .asset_writes import archive_asset, restore_asset
-from .asset_batches import batch_archive_assets, batch_assign_assets, bulk_edit_assets, handoff_person_assets
+from .asset_batches import batch_archive_assets, batch_assign_assets, batch_renew_maintenance, bulk_edit_assets, handoff_person_assets
 from .repair_writes import create_fault, update_fault, delete_fault, create_repair, update_repair, delete_repair, reopen_repair
 from .data_scope import require_queryset, ScopedModelViewSet, ScopedReadOnlyModelViewSet, scoped, require_object, global_endpoint, scope_endpoint, admit, scope_for, lock_creation_locations
 import json
 import logging
 
 from django.conf import settings
-from django.db.models import BooleanField, Count, Exists, F, OuterRef, Q, Prefetch, Sum
+from django.db.models import BooleanField, Count, Exists, F, OuterRef, Q, Prefetch, Subquery, Sum
 from django.db.models.functions import Coalesce
 from django.db import DatabaseError, IntegrityError, connection, transaction
 from django.db.models.expressions import RawSQL
@@ -61,7 +61,7 @@ from .enum_contracts import (
     STOCK_OPERATION_TYPE_LABELS,
     STOCK_OPERATION_TYPE_VALUES,
 )
-from .serializers import AdminPasswordResetSerializer, ApiTokenCreateSerializer, ApiTokenSerializer, AssetAssignmentEventSerializer, AssetAssignmentReturnSerializer, AssetAssignmentTargetSerializer, AssetBatchAssignmentResponseSerializer, AssetBatchAssignmentSerializer, AssetBatchDeleteResponseSerializer, AssetBatchDeleteSerializer, AssetBulkEditResponseSerializer, AssetBulkEditSerializer, AssetDetailSerializer, AssetDisposalRequestSerializer, AssetListSerializer, AssetModelOptionSerializer, AssetModelSerializer, AssetSerializer, AssetTimelineSerializer, AssetWriteSerializer, AttachmentSerializer, AuditLogSerializer, BackupConfirmationSerializer, CurrentUserProfileSerializer, CustomFieldOptionSerializer, CustomFieldRuntimeSchemaSerializer, CustomFieldSerializer, CustomFieldSetItemsWriteSerializer, CustomFieldSetOptionSerializer, CustomFieldSetSerializer, DataCenterOptionSerializer, DataCenterSerializer, DepartmentOptionSerializer, DepartmentSerializer, DeviceTypeOptionSerializer, DeviceTypeSerializer, DictionaryOptionSerializer, FaultEventSerializer, InventoryBulkNormalResponseSerializer, InventoryBulkNormalSerializer, InventoryBulkResolutionResponseSerializer, InventoryBulkResolutionSerializer, InventoryInspectorSerializer, InventoryItemPageSerializer, InventoryItemSerializer, InventoryResolutionSerializer, InventoryScopePreviewQuerySerializer, InventoryScopePreviewSerializer, InventoryTaskSerializer, LdapConfigurationUpdateSerializer, NotificationDeliverySerializer, PersonOptionSerializer, PersonSerializer, RackOptionSerializer, RackSerializer, RepairPartUsageCreateSerializer, RepairPartUsageSerializer, RepairRecordSerializer, RoleListResponseSerializer, ServerRoomOptionSerializer, ServerRoomSerializer, SoftwareLicenseSerializer, SparePartDetailSerializer, SparePartOptionSerializer, SparePartSerializer, SpareStockOptionSerializer, SpareStockSerializer, SpareStockTransactionSerializer, SmtpTestEmailSerializer, SystemResetSerializer, SystemSettingsPatchSerializer, SystemSettingsSnapshotSerializer, TagOptionSerializer, TagSerializer, TwoFactorCodeSerializer, TwoFactorDisableSerializer, UserBatchStatusResponseSerializer, UserBatchStatusSerializer, UserSerializer, _default_references_option
+from .serializers import AdminPasswordResetSerializer, ApiTokenCreateSerializer, ApiTokenSerializer, AssetAssignmentEventSerializer, AssetAssignmentReturnSerializer, AssetAssignmentTargetSerializer, AssetBatchAssignmentResponseSerializer, AssetBatchAssignmentSerializer, AssetBatchDeleteResponseSerializer, AssetBatchDeleteSerializer, AssetBatchMaintenanceRenewResponseSerializer, AssetBatchMaintenanceRenewSerializer, AssetBulkEditResponseSerializer, AssetBulkEditSerializer, AssetDetailSerializer, AssetDisposalRequestSerializer, AssetListSerializer, AssetModelOptionSerializer, AssetModelSerializer, AssetSerializer, AssetTimelineSerializer, AssetWriteSerializer, AttachmentSerializer, AuditLogSerializer, BackupConfirmationSerializer, CurrentUserProfileSerializer, CustomFieldOptionSerializer, CustomFieldRuntimeSchemaSerializer, CustomFieldSerializer, CustomFieldSetItemsWriteSerializer, CustomFieldSetOptionSerializer, CustomFieldSetSerializer, DataCenterOptionSerializer, DataCenterSerializer, DepartmentOptionSerializer, DepartmentSerializer, DeviceTypeOptionSerializer, DeviceTypeSerializer, DictionaryOptionSerializer, FaultEventSerializer, InventoryBulkNormalResponseSerializer, InventoryBulkNormalSerializer, InventoryBulkResolutionResponseSerializer, InventoryBulkResolutionSerializer, InventoryInspectorSerializer, InventoryItemPageSerializer, InventoryItemSerializer, InventoryResolutionSerializer, InventoryScopePreviewQuerySerializer, InventoryScopePreviewSerializer, InventoryTaskSerializer, LdapConfigurationUpdateSerializer, NotificationDeliverySerializer, PersonOptionSerializer, PersonSerializer, RackOptionSerializer, RackSerializer, RepairPartUsageCreateSerializer, RepairPartUsageSerializer, RepairRecordSerializer, RoleListResponseSerializer, ServerRoomOptionSerializer, ServerRoomSerializer, SoftwareLicenseSerializer, SparePartDetailSerializer, SparePartOptionSerializer, SparePartSerializer, SpareStockOptionSerializer, SpareStockSerializer, SpareStockTransactionSerializer, SmtpTestEmailSerializer, SystemResetSerializer, SystemSettingsPatchSerializer, SystemSettingsSnapshotSerializer, TagOptionSerializer, TagSerializer, TwoFactorCodeSerializer, TwoFactorDisableSerializer, UserBatchStatusResponseSerializer, UserBatchStatusSerializer, UserSerializer, _default_references_option
 from .stock import create_spare_part_with_stock, record_stock_transaction, record_repair_part_usage
 from .inventory_writes import resolve_inventory_item, record_inventory_observation, update_inventory_task, delete_inventory_task, change_inventory_task_status, submit_inventory_batch
 from .fieldsets import fieldset_items_queryset, replace_fieldset_items, resolve_fieldset
@@ -846,7 +846,7 @@ class AssetViewSet(AuditedModelViewSetMixin, ScopedModelViewSet):
                 ),
                 Prefetch(
                     "maintenance_contracts",
-                    queryset=MaintenanceContract.objects.only("id", "asset_id", "provider", "expiry_date").order_by("-updated_at", "-id"),
+                    queryset=MaintenanceContract.objects.only("id", "asset_id", "provider", "contract_no", "start_date", "expiry_date").order_by("-updated_at", "-id"),
                 ),
                 Prefetch("asset_tags", queryset=AssetTag.objects.select_related("tag")),
                 "asset_model__fieldset__items", "asset_model__device_type__default_fieldset__items",
@@ -884,9 +884,25 @@ class AssetViewSet(AuditedModelViewSetMixin, ScopedModelViewSet):
                 maintenance_contracts__expiry_date__gte=today,
                 maintenance_contracts__expiry_date__lte=today + timedelta(days=30),
             ).distinct()
+        elif warranty == "within_90_days":
+            today = system_localdate()
+            queryset = queryset.filter(
+                maintenance_contracts__expiry_date__gte=today,
+                maintenance_contracts__expiry_date__lte=today + timedelta(days=90),
+            ).distinct()
+        elif warranty == "active":
+            today = system_localdate()
+            queryset = queryset.filter(maintenance_contracts__expiry_date__gte=today).distinct()
         elif warranty == "expired":
             today = system_localdate()
             queryset = queryset.filter(maintenance_contracts__expiry_date__lt=today).distinct()
+        elif warranty == "none":
+            queryset = queryset.filter(
+                ~Exists(MaintenanceContract.objects.filter(asset_id=OuterRef("pk"), expiry_date__isnull=False))
+            )
+        maintenance_provider = self.request.query_params.get("maintenance_provider", "").strip()
+        if maintenance_provider:
+            queryset = queryset.filter(maintenance_contracts__provider__icontains=maintenance_provider).distinct()
         for field, operator, value in self._validated_custom_filters():
             values = AssetCustomValue.objects.filter(
                 asset_id=OuterRef("pk"),
@@ -916,6 +932,21 @@ class AssetViewSet(AuditedModelViewSetMixin, ScopedModelViewSet):
     def filter_queryset(self, queryset):
         """Keep list pagination deterministic after applying the ordering whitelist."""
         queryset = super().filter_queryset(queryset)
+        raw_ordering = self.request.query_params.get("ordering", "").strip()
+        if raw_ordering in {"maintenance_expiry", "-maintenance_expiry"}:
+            queryset = queryset.annotate(
+                maintenance_expiry_sort=Subquery(
+                    MaintenanceContract.objects.filter(asset_id=OuterRef("pk"))
+                    .order_by("-updated_at", "-id")
+                    .values("expiry_date")[:1]
+                )
+            )
+            expiry_order = (
+                F("maintenance_expiry_sort").desc(nulls_last=True)
+                if raw_ordering.startswith("-")
+                else F("maintenance_expiry_sort").asc(nulls_last=True)
+            )
+            return queryset.order_by(expiry_order, "asset_no", "id")
         ordering = list(queryset.query.order_by or ())
         if not ordering:
             ordering = list(self.ordering)
@@ -1234,6 +1265,74 @@ class AssetViewSet(AuditedModelViewSetMixin, ScopedModelViewSet):
         serializer.is_valid(raise_exception=True)
         result = bulk_edit_assets(request, serializer.validated_data)
         return Response(AssetBulkEditResponseSerializer(result).data)
+
+    @extend_schema(
+        responses=OpenApiTypes.OBJECT,
+        description="按当前权限范围汇总资产维保到期分布及主要维保服务商。",
+    )
+    @action(detail=False, methods=["get"], url_path="maintenance-summary")
+    def maintenance_summary(self, request):
+        today = system_localdate()
+        in_30 = today + timedelta(days=30)
+        in_90 = today + timedelta(days=90)
+        assets_qs = visible_assets(request, scoped(Asset.objects.all(), user=request.user))
+        total_assets = assets_qs.count()
+        contracts = MaintenanceContract.objects.filter(asset__in=assets_qs).values("provider", "expiry_date")
+
+        expired = 0
+        within_30_days = 0
+        within_90_days = 0
+        active = 0
+        with_expiry = 0
+        provider_stats = {}
+
+        for row in contracts:
+            expiry = row["expiry_date"]
+            provider = (row["provider"] or "").strip()
+            if expiry is not None:
+                with_expiry += 1
+                if expiry < today:
+                    expired += 1
+                else:
+                    active += 1
+                    if expiry <= in_30:
+                        within_30_days += 1
+                    if expiry <= in_90:
+                        within_90_days += 1
+            if provider:
+                entry = provider_stats.setdefault(provider, {"name": provider, "count": 0, "expired": 0, "within_90_days": 0})
+                entry["count"] += 1
+                if expiry is not None:
+                    if expiry < today:
+                        entry["expired"] += 1
+                    elif expiry <= in_90:
+                        entry["within_90_days"] += 1
+
+        providers = sorted(
+            provider_stats.values(),
+            key=lambda item: (-item["count"], item["name"]),
+        )[:15]
+        return Response({
+            "total_assets": total_assets,
+            "expired": expired,
+            "within_30_days": within_30_days,
+            "within_90_days": within_90_days,
+            "active": active,
+            "none": max(0, total_assets - with_expiry),
+            "providers": providers,
+        })
+
+    @extend_schema(
+        request=AssetBatchMaintenanceRenewSerializer,
+        responses=AssetBatchMaintenanceRenewResponseSerializer,
+        description="批量续保资产维保合同（支持按月顺延或统一指定到期日）；每条资产独立事务处理。",
+    )
+    @action(detail=False, methods=["post"], url_path="batch-maintenance-renew")
+    def batch_maintenance_renew(self, request):
+        serializer = AssetBatchMaintenanceRenewSerializer(data=request.data, context=self.get_serializer_context())
+        serializer.is_valid(raise_exception=True)
+        result = batch_renew_maintenance(request, serializer.validated_data)
+        return Response(AssetBatchMaintenanceRenewResponseSerializer(result).data)
 
 
 class AttachmentViewSet(ResourceRevisionViewSetMixin, ScopedModelViewSet):
@@ -2456,7 +2555,15 @@ class FaultEventViewSet(AuditedModelViewSetMixin, ScopedModelViewSet):
     serializer_class = FaultEventSerializer
     filter_backends = [DjangoFilterBackend, SearchFilter, OrderingFilter]
     filterset_fields = ["asset", "is_closed"]
-    search_fields = ["asset__asset_no", "asset__name", "reason", "description"]
+    search_fields = [
+        "asset__asset_no",
+        "asset__name",
+        "asset__asset_model__name",
+        "asset__asset_model__model_number",
+        "asset__model_text",
+        "reason",
+        "description",
+    ]
     ordering_fields = ["occurred_at", "created_at"]
     ordering = ["-occurred_at"]
     permission_classes = [BusinessRolePermission]
@@ -2476,6 +2583,144 @@ class FaultEventViewSet(AuditedModelViewSetMixin, ScopedModelViewSet):
         if errors:
             return Response(errors, status=400)
         return super().list(request, *args, **kwargs)
+
+    @extend_schema(
+        responses=OpenApiTypes.OBJECT,
+        description="按当前筛选范围汇总故障维修统计、累计费用、平均修复时长与高频故障型号。",
+    )
+    @action(detail=False, methods=["get"], url_path="summary")
+    def summary(self, request):
+        errors = _date_filter_errors(request, ("start", "end"))
+        if errors:
+            return Response(errors, status=400)
+        queryset = self.filter_queryset(self.get_queryset())
+        total_faults = queryset.count()
+        if total_faults == 0:
+            return Response({
+                "total_faults": 0,
+                "open_faults": 0,
+                "closed_faults": 0,
+                "total_rounds": 0,
+                "priced_rounds": 0,
+                "total_cost": "0.00",
+                "avg_cost": None,
+                "avg_mttr_hours": None,
+                "total_part_usages": 0,
+                "top_models": [],
+                "monthly_trend": [],
+            })
+
+        open_faults = queryset.filter(is_closed=False).count()
+        closed_faults = total_faults - open_faults
+        repairs_qs = RepairRecord.objects.filter(fault__in=queryset)
+        total_rounds = repairs_qs.count()
+        cost_agg = repairs_qs.filter(cost__isnull=False).aggregate(total=Sum("cost"), count=Count("id"))
+        total_cost = cost_agg["total"] or Decimal("0.00")
+        priced_rounds = cost_agg["count"] or 0
+        avg_cost = f"{(total_cost / priced_rounds):.2f}" if priced_rounds else None
+
+        mttr_hours_sum = 0.0
+        mttr_count = 0
+        for started_at, finished_at in repairs_qs.filter(
+            started_at__isnull=False,
+            finished_at__isnull=False,
+        ).values_list("started_at", "finished_at"):
+            delta = (finished_at - started_at).total_seconds()
+            if delta >= 0:
+                mttr_hours_sum += delta / 3600.0
+                mttr_count += 1
+        avg_mttr_hours = round(mttr_hours_sum / mttr_count, 1) if mttr_count else None
+
+        total_part_usages = RepairPartUsage.objects.filter(fault__in=queryset).aggregate(
+            total=Coalesce(Sum("quantity"), 0),
+        )["total"]
+
+        model_stats = {}
+        monthly_stats = {}
+        fault_rows = queryset.annotate(
+            fault_cost=Coalesce(Sum("repairs__cost"), Decimal("0.00")),
+        ).values(
+            "is_closed",
+            "occurred_at",
+            "fault_cost",
+            "asset__asset_model__name",
+            "asset__asset_model__model_number",
+            "asset__model_text",
+            "asset__asset_model__device_type__name",
+            "asset__standalone_device_type__name",
+        )
+        for row in fault_rows:
+            model_name = (row["asset__asset_model__name"] or "").strip()
+            model_number = (row["asset__asset_model__model_number"] or "").strip()
+            model_text = (row["asset__model_text"] or "").strip()
+            device_type_name = (
+                row["asset__asset_model__device_type__name"]
+                or row["asset__standalone_device_type__name"]
+                or ""
+            ).strip()
+            label = model_name or model_text or device_type_name or "—"
+            search_term = model_name or model_number or model_text
+            cost_val = row["fault_cost"] or Decimal("0.00")
+
+            m_entry = model_stats.setdefault(label, {
+                "label": label,
+                "search_term": search_term,
+                "fault_count": 0,
+                "open_count": 0,
+                "total_cost": Decimal("0.00"),
+            })
+            m_entry["fault_count"] += 1
+            if not row["is_closed"]:
+                m_entry["open_count"] += 1
+            m_entry["total_cost"] += cost_val
+
+            occurred_at = row["occurred_at"]
+            if occurred_at is not None:
+                local_dt = timezone.localtime(occurred_at) if timezone.is_aware(occurred_at) else occurred_at
+                month_key = local_dt.strftime("%Y-%m")
+                mo_entry = monthly_stats.setdefault(month_key, {
+                    "month": month_key,
+                    "fault_count": 0,
+                    "total_cost": Decimal("0.00"),
+                })
+                mo_entry["fault_count"] += 1
+                mo_entry["total_cost"] += cost_val
+
+        top_models = [
+            {
+                "label": item["label"],
+                "search_term": item["search_term"],
+                "fault_count": item["fault_count"],
+                "open_count": item["open_count"],
+                "total_cost": f"{item['total_cost']:.2f}",
+            }
+            for item in sorted(
+                model_stats.values(),
+                key=lambda item: (-item["fault_count"], -item["total_cost"], item["label"]),
+            )[:6]
+        ]
+        monthly_trend = [
+            {
+                "month": item["month"],
+                "fault_count": item["fault_count"],
+                "total_cost": f"{item['total_cost']:.2f}",
+            }
+            for item in sorted(monthly_stats.values(), key=lambda item: item["month"])[-6:]
+        ]
+
+        return Response({
+            "total_faults": total_faults,
+            "open_faults": open_faults,
+            "closed_faults": closed_faults,
+            "total_rounds": total_rounds,
+            "priced_rounds": priced_rounds,
+            "total_cost": f"{total_cost:.2f}",
+            "avg_cost": avg_cost,
+            "avg_mttr_hours": avg_mttr_hours,
+            "total_part_usages": total_part_usages,
+            "top_models": top_models,
+            "monthly_trend": monthly_trend,
+        })
 
     @extend_schema(
         request=RepairPartUsageCreateSerializer,

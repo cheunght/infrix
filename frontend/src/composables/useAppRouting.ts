@@ -388,7 +388,7 @@ export function useAppRouting(options: UseAppRoutingOptions) {
     if (routePage === "ledger") return can("assets.view");
     if (routePage === "licenses") return can("licenses.view");
     if (routePage === "inventory") return can("inventory.view");
-    if (routePage === "repairs") return can("faults.view");
+    if (routePage === "repairs") return can("faults.view") || can("assets.view");
     if (routePage === "spares" && !can("spares.view")) return false;
     if (routePage === "racks" && !can("racks.view")) return false;
     if (routePage === "asset-config") {
@@ -467,7 +467,7 @@ export function useAppRouting(options: UseAppRoutingOptions) {
   }
 
   function goToRepairs(query: Record<string, string> = {}) {
-    if (!can("faults.view")) return;
+    if (!can("faults.view") && !can("assets.view")) return;
     navigateToRoute({ name: "repairs", query });
   }
 

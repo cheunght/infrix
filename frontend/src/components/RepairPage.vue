@@ -1,22 +1,31 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, ref, useId, watch } from "vue";
 import { useI18n } from "vue-i18n";
+import { useRoute, useRouter } from "vue-router";
 import { Download, Tools, View } from "@element-plus/icons-vue";
 import PagedTable from "./PagedTable.vue";
 import SearchField from "./SearchField.vue";
 import PageContainer from "./page/PageContainer.vue";
 import PageContent from "./page/PageContent.vue";
+import PageTabs, { pageTabPanelAttrs, type PageTabItem } from "./page/PageTabs.vue";
 import PageToolbar from "./page/PageToolbar.vue";
 import StatusTag from "./StatusTag.vue";
 import ResourceState from "./ResourceState.vue";
 import TableIconButton from "./TableIconButton.vue";
+import RepairAnalyticsStrip from "./RepairAnalyticsStrip.vue";
+import WarrantyManagementPanel from "./WarrantyManagementPanel.vue";
 import { statusTone } from "../status";
 import type { FaultEvent } from "../types";
 import type { RepairContext } from "../page-context";
-import { currencySymbol, formatSystemDateTime } from "../system-settings";
+import { currencySymbol, formatSystemDateTime, systemDatePickerFormat } from "../system-settings";
+
+type RepairTab = "faults" | "warranty";
 
 const props = defineProps<{ context: RepairContext }>();
 const { t } = useI18n();
+const route = useRoute();
+const router = useRouter();
+const panelId = useId();
 const context = props.context;
 const {
   repairListLoading,
@@ -44,9 +53,70 @@ const {
   changeRepairPageSize,
 } = context;
 
+const canViewFaults = computed(() => can("faults.view"));
+const canViewWarranty = computed(() => can("assets.view"));
+
+const activeTab = computed<RepairTab>(() => {
+  if (route.query.tab === "warranty" && canViewWarranty.value) return "warranty";
+  if (route.query.tab === "faults" && canViewFaults.value) return "faults";
+  if (canViewFaults.value) return "faults";
+  return "warranty";
+});
+
+const repairTabs = computed<PageTabItem[]>(() => {
+  const items: PageTabItem[] = [];
+  if (canViewFaults.value) items.push({ value: "faults", label: t("repair.tabFaults") });
+  if (canViewWarranty.value) items.push({ value: "warranty", label: t("repair.tabWarranty") });
+  return items;
+});
+
+function selectTab(value: string) {
+  if (value !== "faults" && value !== "warranty") return;
+  if (value === activeTab.value) return;
+  const nextQuery: Record<string, string> = { tab: value };
+  void router.push({ name: "repairs", query: nextQuery });
+}
+
 const hasRepairFilters = computed(() => Boolean(
   repairKeyword.value.trim() || repairStatus.value || repairStart.value || repairEnd.value,
 ));
+
+const dateDisplayFormat = computed(() => systemDatePickerFormat());
+const repairDateRange = computed<[string, string] | null>({
+  get() {
+    if (!repairStart.value && !repairEnd.value) return null;
+    return [repairStart.value, repairEnd.value];
+  },
+  set(value) {
+    repairStart.value = value?.[0] || "";
+    repairEnd.value = value?.[1] || "";
+    void onRepairDateChange();
+  },
+});
+
+const analyticsKeyword = ref(repairKeyword.value.trim());
+const analyticsStatus = ref(repairStatus.value);
+const analyticsStart = ref(repairStart.value);
+const analyticsEnd = ref(repairEnd.value);
+const analyticsRefreshToken = ref(0);
+
+watch(
+  () => repairListLoading.value,
+  (isLoading, wasLoading) => {
+    if (wasLoading && !isLoading) {
+      analyticsKeyword.value = repairKeyword.value.trim();
+      analyticsStatus.value = repairStatus.value;
+      analyticsStart.value = repairStart.value;
+      analyticsEnd.value = repairEnd.value;
+      analyticsRefreshToken.value += 1;
+    }
+  },
+);
+
+function handleModelFilter(term: string) {
+  repairKeyword.value = term;
+  void searchRepairs();
+}
 
 function faultSummary(fault: FaultEvent): string {
   return fault.reason?.trim() || fault.description?.trim() || t("repair.noDescription");
@@ -85,35 +155,79 @@ function repairActionIcon(fault: FaultEvent) {
 </script>
 
 <template>
-  <PageContainer class="infrix-page repair-page">
-      <template #toolbar>
-        <PageToolbar>
-          <template #search>
-            <SearchField v-model="repairKeyword" :placeholder="t('repair.listSearchPlaceholder')" :aria-label="t('repair.listSearchPlaceholder')" @search="searchRepairs" />
-          </template>
-          <template #filters>
-            <div class="page-toolbar__filter-group">
-              <el-select v-model="repairStatus" class="toolbar-filter--sm" :placeholder="t('common.all') + t('common.status')" clearable @change="onRepairStatusChange">
-                <el-option :label="t('status.open')" value="false" />
-                <el-option :label="t('status.closed')" value="true" />
-              </el-select>
-            </div>
-          </template>
-          <template v-if="can('faults.export')" #actions>
-            <el-button
-              v-if="can('faults.export')"
-              :icon="Download"
-              :aria-label="t('asset.exportData')"
-              :loading="exportingRepairs"
-              :disabled="exportingRepairs"
-              @click="exportRepairs"
-            >{{ t('asset.exportData') }}</el-button>
-          </template>
-          <template v-if="can('faults.manage')" #primary>
-          <el-button v-if="can('faults.manage')" class="page-primary-action" type="primary" @click="openFaultModal()">{{ t('repair.addFault') }}</el-button>
-          </template>
-        </PageToolbar>
-      </template>
+  <PageContainer class="infrix-page repair-page" :tab-panel="pageTabPanelAttrs(panelId, activeTab)">
+    <template v-if="repairTabs.length > 1" #subnav>
+      <PageTabs
+        :model-value="activeTab"
+        :items="repairTabs"
+        :panel-id="panelId"
+        @update:model-value="selectTab"
+      />
+    </template>
+
+    <template v-if="activeTab === 'faults' && canViewFaults" #toolbar>
+      <PageToolbar>
+        <template #search>
+          <SearchField
+            v-model="repairKeyword"
+            :placeholder="t('repair.listSearchPlaceholder')"
+            :aria-label="t('repair.listSearchPlaceholder')"
+            @search="searchRepairs"
+          />
+        </template>
+        <template #filters>
+          <div class="page-toolbar__filter-group">
+            <el-select
+              v-model="repairStatus"
+              class="toolbar-filter--sm"
+              :placeholder="t('common.all') + t('common.status')"
+              clearable
+              @change="onRepairStatusChange"
+            >
+              <el-option :label="t('status.open')" value="false" />
+              <el-option :label="t('status.closed')" value="true" />
+            </el-select>
+            <el-date-picker
+              v-model="repairDateRange"
+              type="daterange"
+              value-format="YYYY-MM-DD"
+              :format="dateDisplayFormat"
+              :start-placeholder="t('repair.dateRangeStart')"
+              :end-placeholder="t('repair.dateRangeEnd')"
+              class="repair-date-range"
+              clearable
+            />
+          </div>
+        </template>
+        <template v-if="can('faults.export')" #actions>
+          <el-button
+            v-if="can('faults.export')"
+            :icon="Download"
+            :aria-label="t('asset.exportData')"
+            :loading="exportingRepairs"
+            :disabled="exportingRepairs"
+            @click="exportRepairs"
+          >{{ t('asset.exportData') }}</el-button>
+        </template>
+        <template v-if="can('faults.manage')" #primary>
+          <el-button v-if="can('faults.manage')" class="page-primary-action" type="primary" @click="openFaultModal()">
+            {{ t('repair.addFault') }}
+          </el-button>
+        </template>
+      </PageToolbar>
+    </template>
+
+    <template v-if="activeTab === 'faults' && canViewFaults">
+      <RepairAnalyticsStrip
+        :request="context.request"
+        :keyword="analyticsKeyword"
+        :status="analyticsStatus"
+        :start="analyticsStart"
+        :end="analyticsEnd"
+        :refresh-token="analyticsRefreshToken"
+        @filter-model="handleModelFilter"
+      />
+
       <PageContent surface>
         <ResourceState :error="repairListError && !repairRows.length ? repairListError : ''" @retry="retryRepairList">
           <template #error="{ error }">
@@ -127,72 +241,86 @@ function repairActionIcon(fault: FaultEvent) {
             @update:current-page="changeRepairPage"
             @update:page-size="changeRepairPageSize"
           >
-          <el-alert
-            v-if="repairListError && repairRows.length"
-            class="repair-list-alert"
-            type="error"
-            :closable="false"
-            :title="t('repair.faultLoadFailed')"
-          >
-            <template #default>
-              <span>{{ repairListError }}</span>
-              <el-button link type="danger" @click="retryRepairList">{{ t('common.retry') }}</el-button>
-            </template>
-          </el-alert>
-          <el-table class="repair-table" v-loading="repairListLoading" :data="repairRows" table-layout="fixed">
-            <template #empty>
-              <span v-if="repairListLoading">{{ t('common.loadingData') }}</span>
-              <el-empty v-else :image-size="56" :description="hasRepairFilters ? t('repair.noMatching') : t('repair.noFaults')">
-                <el-button v-if="hasRepairFilters" link type="primary" @click="resetRepairFilters">{{ t('common.clearFilters') }}</el-button>
-              </el-empty>
-            </template>
-            <el-table-column :label="t('repair.fault')" min-width="240">
-              <template #default="{ row }">
-                <el-button link type="primary" class="repair-fault-link" :aria-label="t('repair.viewFaultAria', { summary: faultSummary(row) })" @click="openRepairModal(row)">
-                  <span>{{ faultSummary(row) }}</span>
-                </el-button>
+            <el-alert
+              v-if="repairListError && repairRows.length"
+              class="repair-list-alert"
+              type="error"
+              :closable="false"
+              :title="t('repair.faultLoadFailed')"
+            >
+              <template #default>
+                <span>{{ repairListError }}</span>
+                <el-button link type="danger" @click="retryRepairList">{{ t('common.retry') }}</el-button>
               </template>
-            </el-table-column>
-            <el-table-column :label="t('repair.asset')" min-width="190">
-              <template #default="{ row }">
-                <el-button link class="repair-asset-link" @click="openAssetDetail(row.asset)">
-                  <span>{{ row.asset_no }} · {{ row.asset_name }}</span>
-                </el-button>
+            </el-alert>
+            <el-table class="repair-table" v-loading="repairListLoading" :data="repairRows" table-layout="fixed">
+              <template #empty>
+                <span v-if="repairListLoading">{{ t('common.loadingData') }}</span>
+                <el-empty v-else :image-size="56" :description="hasRepairFilters ? t('repair.noMatching') : t('repair.noFaults')">
+                  <el-button v-if="hasRepairFilters" link type="primary" @click="resetRepairFilters">{{ t('common.clearFilters') }}</el-button>
+                </el-empty>
               </template>
-            </el-table-column>
-            <el-table-column :label="t('common.status')" width="100">
-              <template #default="{ row }">
-                <StatusTag :tone="statusTone(row.is_closed ? 'completed' : 'repair')" :label="row.is_closed ? t('status.closed') : t('status.open')" />
-              </template>
-            </el-table-column>
-            <el-table-column :label="t('repair.occurredAt')" width="172">
-              <template #default="{ row }">{{ formatRepairDateTime(row.occurred_at) }}</template>
-            </el-table-column>
-            <el-table-column :label="t('repair.repairStatus')" width="160">
-              <template #default="{ row }">
-                <StatusTag :tone="repairStage(row).tone" :label="repairStage(row).label" />
-              </template>
-            </el-table-column>
-            <el-table-column :label="t('repair.cost')" width="130">
-              <template #default="{ row }">{{ formatRepairCost(row) }}</template>
-            </el-table-column>
-            <el-table-column v-if="can('faults.view')" :label="t('common.operation')" fixed="right" width="84">
-              <template #default="{ row }">
-                <div class="ep-table-actions">
-                  <el-button-group>
-                  <TableIconButton
-                    :icon="repairActionIcon(row)"
-                    :label="repairActionLabel(row)"
-                    type="primary"
-                    @click="openRepairModal(row)"
-                  />
-                  </el-button-group>
-                </div>
-              </template>
-            </el-table-column>
-          </el-table>
+              <el-table-column :label="t('repair.fault')" min-width="240">
+                <template #default="{ row }">
+                  <el-button link type="primary" class="repair-fault-link" :aria-label="t('repair.viewFaultAria', { summary: faultSummary(row) })" @click="openRepairModal(row)">
+                    <span>{{ faultSummary(row) }}</span>
+                  </el-button>
+                </template>
+              </el-table-column>
+              <el-table-column :label="t('repair.asset')" min-width="190">
+                <template #default="{ row }">
+                  <el-button link class="repair-asset-link" @click="openAssetDetail(row.asset)">
+                    <span>{{ row.asset_no }} · {{ row.asset_name }}</span>
+                  </el-button>
+                </template>
+              </el-table-column>
+              <el-table-column :label="t('common.status')" width="100">
+                <template #default="{ row }">
+                  <StatusTag :tone="statusTone(row.is_closed ? 'completed' : 'repair')" :label="row.is_closed ? t('status.closed') : t('status.open')" />
+                </template>
+              </el-table-column>
+              <el-table-column :label="t('repair.occurredAt')" width="172">
+                <template #default="{ row }">{{ formatRepairDateTime(row.occurred_at) }}</template>
+              </el-table-column>
+              <el-table-column :label="t('repair.repairStatus')" width="160">
+                <template #default="{ row }">
+                  <StatusTag :tone="repairStage(row).tone" :label="repairStage(row).label" />
+                </template>
+              </el-table-column>
+              <el-table-column :label="t('repair.cost')" width="130">
+                <template #default="{ row }">{{ formatRepairCost(row) }}</template>
+              </el-table-column>
+              <el-table-column v-if="can('faults.view')" :label="t('common.operation')" fixed="right" width="84">
+                <template #default="{ row }">
+                  <div class="ep-table-actions">
+                    <el-button-group>
+                      <TableIconButton
+                        :icon="repairActionIcon(row)"
+                        :label="repairActionLabel(row)"
+                        type="primary"
+                        @click="openRepairModal(row)"
+                      />
+                    </el-button-group>
+                  </div>
+                </template>
+              </el-table-column>
+            </el-table>
           </PagedTable>
         </ResourceState>
       </PageContent>
+    </template>
+
+    <WarrantyManagementPanel
+      v-else-if="activeTab === 'warranty' && canViewWarranty"
+      :can="can"
+      :request="context.request"
+      :open-asset-detail="openAssetDetail"
+    />
   </PageContainer>
 </template>
+
+<style scoped>
+.repair-date-range {
+  width: 240px;
+}
+</style>

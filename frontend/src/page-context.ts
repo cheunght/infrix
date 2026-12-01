@@ -514,6 +514,7 @@ export interface RepairContext {
   retryRepairList: () => void | Promise<void>;
   exportRepairs: () => void | Promise<void>;
   can: CapabilityFn;
+  request: RequestFn;
   openFaultModal: () => void | Promise<void>;
   openAssetDetail: (assetId: number) => void | Promise<void>;
   repairRows: Ref<FaultEvent[]>;

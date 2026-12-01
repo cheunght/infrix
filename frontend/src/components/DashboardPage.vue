@@ -352,7 +352,7 @@ function recentChangeLabel(action: string): string {
                   <button
                     type="button"
                     :title="t('dashboard.warrantyExpiredItems', { count: dashboardData.expiring.expired || 0 })"
-                    @click="goToAssets({ warranty: 'expired' })"
+                    @click="goToRepairs({ tab: 'warranty', warranty: 'expired' })"
                   >
                     {{ t('dashboard.expiredItems', { count: dashboardData.expiring.expired || 0 }) }}
                   </button>
@@ -360,7 +360,7 @@ function recentChangeLabel(action: string): string {
                   <button
                     type="button"
                     :title="t('dashboard.warrantyExpiring')"
-                    @click="goToAssets({ warranty: 'within_30_days' })"
+                    @click="goToRepairs({ tab: 'warranty', warranty: 'within_30_days' })"
                   >
                     {{ t('dashboard.warrantyWithin30Days', { count: dashboardData.expiring.within_30_days || 0 }) }}
                   </button>

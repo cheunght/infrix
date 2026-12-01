@@ -805,6 +805,8 @@ export type Asset = {
   supplier?: string;
   purchase_order_no?: string;
   maintenance_provider?: string;
+  maintenance_contract_no?: string;
+  maintenance_start_date?: string | null;
   maintenance_expiry_date?: string | null;
   depreciation_start_date?: string | null;
   depreciation_years?: number | null;
@@ -817,6 +819,67 @@ export type Asset = {
   custom_fields?: AssetCustomFieldValue[];
   disposal?: AssetDisposal | null;
   disposal_status?: "not_applicable" | "recorded" | "legacy";
+};
+
+export type MaintenanceSummaryProvider = {
+  name: string;
+  count: number;
+  expired: number;
+  within_90_days: number;
+};
+
+export type MaintenanceSummary = {
+  total_assets: number;
+  expired: number;
+  within_30_days: number;
+  within_90_days: number;
+  active: number;
+  none: number;
+  providers: MaintenanceSummaryProvider[];
+};
+
+export type BatchMaintenanceRenewResult = {
+  id: number;
+  asset_no: string;
+  success: boolean;
+  expiry_date: string | null;
+  code: string;
+  reason: string;
+};
+
+export type BatchMaintenanceRenewResponse = {
+  requested: number;
+  succeeded: number;
+  failed: number;
+  results: BatchMaintenanceRenewResult[];
+};
+
+export type RepairAnalyticsModelItem = {
+  label: string;
+  search_term: string;
+  fault_count: number;
+  open_count: number;
+  total_cost: string;
+};
+
+export type RepairAnalyticsMonthItem = {
+  month: string;
+  fault_count: number;
+  total_cost: string;
+};
+
+export type RepairAnalyticsSummary = {
+  total_faults: number;
+  open_faults: number;
+  closed_faults: number;
+  total_rounds: number;
+  priced_rounds: number;
+  total_cost: string;
+  avg_cost: string | null;
+  avg_mttr_hours: number | null;
+  total_part_usages: number;
+  top_models: RepairAnalyticsModelItem[];
+  monthly_trend: RepairAnalyticsMonthItem[];
 };
 export type AssetDetail = Asset & {
   revision: number;

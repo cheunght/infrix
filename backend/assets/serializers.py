@@ -837,6 +837,58 @@ class AssetBulkEditResponseSerializer(serializers.Serializer):
     results = AssetBulkEditResultSerializer(many=True)
 
 
+class AssetBatchMaintenanceRenewSerializer(serializers.Serializer):
+    ids = serializers.ListField(
+        child=serializers.IntegerField(min_value=1),
+        allow_empty=False,
+    )
+    mode = serializers.ChoiceField(choices=("extend_months", "fixed_date"), default="extend_months")
+    extend_months = serializers.IntegerField(min_value=1, max_value=120, required=False, allow_null=True)
+    expiry_date = serializers.DateField(required=False, allow_null=True)
+    start_date = serializers.DateField(required=False, allow_null=True)
+    provider = serializers.CharField(required=False, allow_blank=True, max_length=160)
+    contract_no = serializers.CharField(required=False, allow_blank=True, max_length=100)
+    notes = serializers.CharField(required=False, allow_blank=True, max_length=2000)
+
+    def validate_ids(self, value):
+        if len(value) != len(set(value)):
+            raise serializers.ValidationError("资产 ID 不能重复")
+        if len(value) > 100:
+            raise serializers.ValidationError("一次最多续保 100 项资产")
+        return value
+
+    def validate(self, attrs):
+        unknown = sorted(set(self.initial_data.keys()) - set(self.fields))
+        if unknown:
+            raise serializers.ValidationError({key: "该续保字段不受支持" for key in unknown})
+        mode = attrs.get("mode", "extend_months")
+        if mode == "extend_months":
+            if not attrs.get("extend_months"):
+                raise serializers.ValidationError({"extend_months": "请填写续保月数（1-120）"})
+        else:
+            if not attrs.get("expiry_date"):
+                raise serializers.ValidationError({"expiry_date": "请选择统一续保到期日"})
+            if attrs.get("start_date") and attrs["expiry_date"] < attrs["start_date"]:
+                raise serializers.ValidationError({"expiry_date": "维保到期日不能早于开始日"})
+        return attrs
+
+
+class AssetBatchMaintenanceRenewResultSerializer(serializers.Serializer):
+    id = serializers.IntegerField()
+    asset_no = serializers.CharField(allow_blank=True)
+    success = serializers.BooleanField()
+    expiry_date = serializers.DateField(allow_null=True)
+    code = serializers.CharField(allow_blank=True)
+    reason = serializers.CharField(allow_blank=True)
+
+
+class AssetBatchMaintenanceRenewResponseSerializer(serializers.Serializer):
+    requested = serializers.IntegerField()
+    succeeded = serializers.IntegerField()
+    failed = serializers.IntegerField()
+    results = AssetBatchMaintenanceRenewResultSerializer(many=True)
+
+
 class AttachmentSerializer(ResourceRevisionSerializerMixin, serializers.ModelSerializer):
     asset = serializers.PrimaryKeyRelatedField(queryset=Asset.objects.all(), required=False)
     repair = serializers.PrimaryKeyRelatedField(queryset=RepairRecord.objects.select_related("fault__asset"), required=False, allow_null=True)
@@ -2370,6 +2422,8 @@ class AssetListSerializer(ResolvedAssetMetadataMixin, serializers.ModelSerialize
     supplier = serializers.SerializerMethodField()
     purchase_order_no = serializers.SerializerMethodField()
     maintenance_provider = serializers.SerializerMethodField()
+    maintenance_contract_no = serializers.SerializerMethodField()
+    maintenance_start_date = serializers.SerializerMethodField()
     maintenance_expiry_date = serializers.SerializerMethodField()
     depreciation = serializers.SerializerMethodField()
     tag_names = serializers.SerializerMethodField()
@@ -2445,6 +2499,14 @@ class AssetListSerializer(ResolvedAssetMetadataMixin, serializers.ModelSerialize
         record = self._maintenance(obj)
         return record.provider if record else ""
 
+    def get_maintenance_contract_no(self, obj) -> str:
+        record = self._maintenance(obj)
+        return record.contract_no if record else ""
+
+    def get_maintenance_start_date(self, obj) -> date | None:
+        record = self._maintenance(obj)
+        return record.start_date if record else None
+
     def get_maintenance_expiry_date(self, obj) -> date | None:
         record = self._maintenance(obj)
         return record.expiry_date if record else None
@@ -2496,7 +2558,7 @@ class AssetListSerializer(ResolvedAssetMetadataMixin, serializers.ModelSerialize
             "serial_number", "purpose", "status", "assigned_person", "notes", "warranty_months",
             "business_ip", "management_ip", "oob_ip", "data_center", "server_room",
             "rack_code", "u_range", "purchase_date", "supplier", "purchase_order_no",
-            "maintenance_provider", "maintenance_expiry_date", "depreciation",
+            "maintenance_provider", "maintenance_contract_no", "maintenance_start_date", "maintenance_expiry_date", "depreciation",
             "tag_names", "custom_values",
         ]
 

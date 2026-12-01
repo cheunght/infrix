@@ -139,7 +139,7 @@ defineExpose({ openSubmenu });
         <template #title><span class="sidebar-menu-label">{{ t('nav.inventory') }}</span></template>
       </el-menu-item>
       <el-menu-item
-        v-if="can('faults.view')"
+        v-if="can('faults.view') || can('assets.view')"
         index="repairs"
         data-sidebar-item="repairs"
         :aria-label="t('nav.repairs')"
