@@ -15,6 +15,7 @@ import { ArrowDown } from "@element-plus/icons-vue";
 import StatusTag from "./StatusTag.vue";
 import RackAssetInspector from "./RackAssetInspector.vue";
 import RackDetailPanel from "./RackDetailPanel.vue";
+import RackExportDialog from "./RackExportDialog.vue";
 import RackFormDialog from "./RackFormDialog.vue";
 import RackLayoutCanvas from "./RackLayoutCanvas.vue";
 import RackListPanel from "./RackListPanel.vue";
@@ -114,6 +115,7 @@ function setCanvasScale(mode: "fit" | "comfort") {
 const freeSlotTargetU = ref<number | null>(null);
 const freeSlotOptions = [1, 2, 4, 6, 8];
 const viewMode = ref<"single" | "matrix">("single");
+const showExportDialog = ref(false);
 
 watch(() => comparison.selecting.value, (selecting) => {
   if (selecting) viewMode.value = "single";
@@ -291,7 +293,7 @@ function deleteCurrentRack() {
               <template #dropdown><el-dropdown-menu>
                 <el-dropdown-item v-if="can('racks.view') && !comparison.selecting.value" @click="comparison.enter">{{ t('rackCompare.title') }}</el-dropdown-item>
                 <el-dropdown-item :disabled="!planningRackIds.length" @click="planning.open">{{ t('rackPlan.title') }}</el-dropdown-item>
-                <el-dropdown-item v-if="can('racks.export')" :disabled="exportingRackLayout" divided @click="context.exportRackLayout">{{ t(exportingRackLayout ? 'rack.exportingLayout' : 'rack.exportLayout') }}</el-dropdown-item>
+                <el-dropdown-item v-if="can('racks.export')" :disabled="exportingRackLayout" divided @click="showExportDialog = true">{{ t(exportingRackLayout ? 'rack.exportingLayout' : 'rack.exportLayout') }}</el-dropdown-item>
               </el-dropdown-menu></template>
             </el-dropdown>
           </template>
@@ -479,6 +481,7 @@ function deleteCurrentRack() {
     </PageContainer>
 
     <RackReservationDialog :manager="reservations" :operations="operations" :context="context" />
+    <RackExportDialog v-model="showExportDialog" :context="context" :current-rack="currentRack" />
     <RackFormDialog :context="context" />
     <RackOperationDialogs :context="context" :operations="operations" />
     <RackCapacityPlanner :planning="planning" :rack-ids="planningRackIds" :rack-label="planningRackLabel" />

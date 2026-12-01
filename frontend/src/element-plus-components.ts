@@ -53,6 +53,7 @@ export type ElementPlusComponentName =
   | "ElPagination"
   | "ElPopover"
   | "ElProgress"
+  | "ElRadio"
   | "ElRadioButton"
   | "ElRadioGroup"
   | "ElResult"
@@ -119,6 +120,7 @@ const componentLoaders: Partial<Record<ElementPlusComponentName, () => Promise<C
   ElOption: () => import("element-plus/es/components/select/index.mjs").then((module) => module.ElOption),
   ElPagination: () => import("element-plus/es/components/pagination/index.mjs").then((module) => module.ElPagination),
   ElProgress: () => import("element-plus/es/components/progress/index.mjs").then((module) => module.ElProgress),
+  ElRadio: () => import("element-plus/es/components/radio/index.mjs").then((module) => module.ElRadio),
   ElRadioButton: () => import("element-plus/es/components/radio/index.mjs").then((module) => module.ElRadioButton),
   ElRadioGroup: () => import("element-plus/es/components/radio/index.mjs").then((module) => module.ElRadioGroup),
   ElSelect: () => import("element-plus/es/components/select/index.mjs").then((module) => module.ElSelect),

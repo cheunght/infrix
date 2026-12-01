@@ -94,6 +94,7 @@ const pageComponents: Partial<Record<Page, () => Promise<Component>>> = {
   ]),
   racks: lazyPage(() => import("./components/RackViewPage.vue"), [
     "ElCard",
+    "ElCheckbox",
     "ElCollapse",
     "ElCollapseItem",
     "ElTimeline",
@@ -108,6 +109,9 @@ const pageComponents: Partial<Record<Page, () => Promise<Component>>> = {
     "ElOption",
     "ElPagination",
     "ElProgress",
+    "ElRadio",
+    "ElRadioButton",
+    "ElRadioGroup",
     "ElSelect",
     "ElSkeleton",
     "ElTable",
