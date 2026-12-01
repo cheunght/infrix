@@ -93,7 +93,7 @@ const activeNames = ref<string[]>(props.defaultOpen ? ["content"] : []);
 .detail-section-collapse__summary {
   flex: 0 0 auto;
   color: var(--el-text-color-secondary);
-  font-size: var(--el-font-size-small);
+  font-size: var(--font-size-xs);
   font-weight: 400;
 }
 

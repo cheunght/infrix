@@ -41,7 +41,7 @@ onScopeDispose(()=>{++version;controller?.abort();});
  </section>
 </template>
 <style scoped>
-.repair-round-history { margin-bottom:20px; padding:16px; border:1px solid var(--el-border-color); border-radius:8px; }
+.repair-round-history { margin-bottom:20px; padding:16px; border:1px solid var(--el-border-color); border-radius:var(--radius-md); }
 .repair-round-history__row { border-top:1px solid var(--el-border-color-light); padding:12px 0; }
 .repair-round-history p { color:var(--el-text-color-secondary); overflow-wrap:anywhere; margin:8px 0; }
 </style>

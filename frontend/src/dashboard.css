@@ -3,9 +3,9 @@
    responsive. */
 .dashboard-shell {
   --dashboard-value-size: 28px;
-  --dashboard-title-size: var(--el-font-size-medium, 16px);
-  --dashboard-body-size: var(--el-font-size-base, 14px);
-  --dashboard-meta-size: var(--el-font-size-extra-small, 12px);
+  --dashboard-title-size: var(--font-size-md, 16px);
+  --dashboard-body-size: var(--font-size-base, 14px);
+  --dashboard-meta-size: var(--font-size-xs, 12px);
   min-width: 0;
   width: 100%;
 }
@@ -114,7 +114,7 @@
   place-items: center;
   width: 32px;
   height: 32px;
-  border-radius: 10px;
+  border-radius: var(--radius-md, 8px);
   color: var(--color-brand-primary);
   background: var(--color-brand-primary-soft);
 }
@@ -266,7 +266,7 @@
   align-items: center;
   padding: 0;
   border: 0;
-  border-radius: 3px;
+  border-radius: var(--radius-sm, 4px);
   background: transparent;
   color: var(--el-color-primary);
   font: inherit;
@@ -294,7 +294,7 @@
   place-items: center;
   width: 34px;
   height: 34px;
-  border-radius: 10px;
+  border-radius: var(--radius-md, 8px);
   color: var(--color-brand-primary);
   background: var(--color-brand-primary-soft);
 }
@@ -508,7 +508,7 @@
   margin-inline: -6px;
   padding: var(--space-xs) 6px;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--radius-md, 8px);
   background: transparent;
   color: var(--color-text-secondary);
   cursor: default;
@@ -622,7 +622,7 @@
   padding: var(--space-sm) 8px;
   border: 0;
   border-bottom: 1px solid var(--color-border-soft);
-  border-radius: 6px;
+  border-radius: var(--radius-md, 8px);
   background: transparent;
   color: var(--color-text-primary);
   text-align: left;

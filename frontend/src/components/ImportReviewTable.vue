@@ -146,12 +146,12 @@ function expandRow(_row: ImportReviewRow, expanded: ImportReviewRow[]) {
 .asset-import-review__fields > div { display: flex; gap: 8px; min-width: 0; }
 .asset-import-review__fields dt { flex-shrink: 0; color: var(--el-text-color-secondary); }
 .asset-import-review__fields dd { margin: 0; min-width: 0; }
-.asset-import-review__changes { width: 100%; margin-top: 12px; border-collapse: collapse; table-layout: fixed; font-size: 13px; }
+.asset-import-review__changes { width: 100%; margin-top: 12px; border-collapse: collapse; table-layout: fixed; font-size: var(--font-size-base); }
 .asset-import-review__changes caption { text-align: left; font-weight: 600; margin-bottom: 8px; }
 .asset-import-review__changes th, .asset-import-review__changes td { text-align: left; padding: 6px 8px; border: 1px solid var(--el-border-color-lighter); white-space: pre-wrap; overflow-wrap: anywhere; }
 .asset-import-review__changes th { width: 28%; font-weight: 500; }
 .asset-import-review__errors { margin: 12px 0 0; padding-left: 18px; color: var(--el-color-danger); }
-.asset-import-review__reports { justify-content: space-between; color: var(--el-color-warning-dark-2); font-size: 13px; }
+.asset-import-review__reports { justify-content: space-between; color: var(--el-color-warning-dark-2); font-size: var(--font-size-xs); }
 .asset-import-review__reports > div { display: flex; flex-wrap: wrap; gap: 8px; }
 .asset-import-review__reports :deep(.el-button + .el-button) { margin-left: 0; }
 @media (max-width: 640px) {

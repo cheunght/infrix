@@ -286,9 +286,9 @@ onMounted(() => void loadAll());
 .fieldset-library { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 18px; }
 .fieldset-library__code, .fieldset-item__identity span { color: var(--el-text-color-secondary); font-size: 12px; }
 .fieldset-items { display: grid; gap: 8px; }
-.fieldset-item { display: grid; grid-template-columns: 28px minmax(160px, 1fr) minmax(140px, .8fr) auto auto; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid var(--el-border-color-lighter); border-radius: 8px; background: var(--el-fill-color-blank); }
+.fieldset-item { display: grid; grid-template-columns: 28px minmax(160px, 1fr) minmax(140px, .8fr) auto auto; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid var(--el-border-color-lighter); border-radius: var(--radius-md); background: var(--el-fill-color-blank); }
 .fieldset-item__identity { min-width: 0; display: grid; gap: 2px; }
-.fieldset-item__handle { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 6px; color: var(--el-text-color-secondary); background: transparent; cursor: grab; }
+.fieldset-item__handle { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: var(--radius-sm); color: var(--el-text-color-secondary); background: transparent; cursor: grab; }
 .fieldset-item__handle:focus-visible, .fieldset-item__handle:hover { color: var(--el-color-primary); background: var(--el-color-primary-light-9); outline: none; }
 @media (max-width: 720px) { .fieldset-library { grid-template-columns: 1fr; } .fieldset-item { grid-template-columns: 1fr; } }
 </style>

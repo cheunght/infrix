@@ -626,7 +626,7 @@ watch(
 }
 .inventory-fieldwork__locations h3 {
   margin: 0;
-  font-size: 15px;
+  font-size: var(--font-size-md);
 }
 .inventory-fieldwork__location-toggle {
   display: none;
@@ -662,7 +662,7 @@ watch(
   font-size: 12px;
 }
 .inventory-fieldwork__range strong {
-  font-size: 18px;
+  font-size: var(--font-size-lg);
   font-variant-numeric: tabular-nums;
 }
 .inventory-fieldwork__search {
@@ -717,7 +717,7 @@ watch(
   gap: 8px;
   padding: 12px;
   background: var(--el-fill-color-light);
-  font-size: 13px;
+  font-size: var(--font-size-base);
 }
 .inventory-fieldwork__queue ul {
   position: relative;
@@ -744,7 +744,7 @@ watch(
   text-align: left;
   cursor: pointer;
   font: inherit;
-  font-size: 13px;
+  font-size: var(--font-size-base);
 }
 .inventory-fieldwork__queue li > button > strong,
 .inventory-fieldwork__queue li > button > span,
@@ -802,7 +802,7 @@ watch(
 }
 .inventory-fieldwork__card h3 {
   margin: 4px 0 20px;
-  font-size: 15px;
+  font-size: var(--font-size-md);
   font-weight: 500;
   color: var(--el-text-color-secondary);
   overflow-wrap: anywhere;

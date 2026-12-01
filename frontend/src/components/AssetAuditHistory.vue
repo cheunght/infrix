@@ -373,6 +373,6 @@ function changePageSize(size: number) {
   border-left: 3px solid var(--el-color-warning);
   background: var(--el-fill-color-light);
   color: var(--el-text-color-regular);
-  font-size: 13px;
+  font-size: var(--font-size-base);
 }
 </style>

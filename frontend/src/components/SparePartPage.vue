@@ -654,7 +654,7 @@ watch(showSpareOperationModal, (open, wasOpen) => { if (!open && wasOpen) refres
   border-radius: var(--el-border-radius-base);
   background: var(--el-color-danger-light-9);
   color: var(--el-color-danger);
-  font-size: 13px;
+  font-size: var(--font-size-xs);
 }
 .spare-stock-cell { display: inline-flex; align-items: center; justify-content: center; gap: 6px; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .spare-location-total-hint { padding-top: 2px; color: var(--el-text-color-secondary); font-size: 12px; }

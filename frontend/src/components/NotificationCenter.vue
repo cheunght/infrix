@@ -519,7 +519,7 @@ onMounted(() => {
 
 .notification-center__item-body strong {
   color: var(--el-text-color-primary);
-  font-size: var(--el-font-size-small);
+  font-size: var(--font-size-base);
   font-weight: 600;
   line-height: 20px;
 }
@@ -552,7 +552,7 @@ onMounted(() => {
   align-items: center;
   justify-content: center;
   color: var(--el-text-color-secondary);
-  font-size: var(--el-font-size-small);
+  font-size: var(--font-size-xs);
   text-align: center;
 }
 

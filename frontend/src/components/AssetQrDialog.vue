@@ -288,7 +288,7 @@ async function printEntries() {
 
 .asset-qr-dialog__heading span {
   color: var(--el-text-color-secondary);
-  font-size: 13px;
+  font-size: var(--font-size-xs);
   line-height: 1.5;
 }
 
@@ -303,7 +303,7 @@ async function printEntries() {
   gap: 8px;
   margin-bottom: 12px;
   color: var(--el-text-color-secondary);
-  font-size: 13px;
+  font-size: var(--font-size-xs);
 }
 
 .asset-qr-sheet {
@@ -373,7 +373,7 @@ async function printEntries() {
 .asset-qr-label__field--model,
 .asset-qr-label__field--location {
   color: var(--el-text-color-regular);
-  font-size: 13px;
+  font-size: var(--font-size-base);
 }
 
 .asset-qr-label__field--serial {

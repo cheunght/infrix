@@ -4,6 +4,7 @@ import { useI18n } from "vue-i18n";
 import type { AssetResponsibilityContext } from "../page-context";
 import type { AssetDetail, PersonOption } from "../types";
 import { normalizeApiError } from "../error-handling";
+import FormDialogShell from "./FormDialogShell.vue";
 import SearchableSelect, { type SearchableSelectOption } from "./SearchableSelect.vue";
 
 type ResponsibilityAction = "assign" | "transfer" | "return";
@@ -123,12 +124,6 @@ function handleDialogUpdate(value: boolean) {
   if (!value) closeAction();
 }
 
-function beforeClose(done: () => void) {
-  if (saving.value) return;
-  closeAction();
-  done();
-}
-
 function mapPerson(item: Record<string, unknown>): SearchableSelectOption {
   const person = item as unknown as PersonOption;
   return {
@@ -232,105 +227,89 @@ watch(
       </template>
     </div>
 
-    <el-dialog
+    <FormDialogShell
       :model-value="dialogOpen"
-      class="form-dialog responsibility-dialog"
-      width="560px"
-      destroy-on-close
+      :title="dialogTitle"
+      :description="dialogDescription"
+      size="small"
+      :saving="saving"
       :close-on-click-modal="!saving"
       :close-on-press-escape="!saving"
       :show-close="!saving"
-      :before-close="beforeClose"
+      :close-disabled="saving"
       @update:model-value="handleDialogUpdate"
     >
-      <template #header="{ titleId }">
-        <div class="form-dialog__header">
-          <div class="form-dialog__heading">
-            <span :id="titleId" class="el-dialog__title">{{
-              dialogTitle
-            }}</span>
-            <p class="form-dialog__description">{{ dialogDescription }}</p>
-          </div>
+      <el-alert
+        v-if="actionError"
+        :title="t('asset.assignmentActionFailed')"
+        :description="actionError"
+        type="error"
+        :closable="false"
+        show-icon
+        class="form-dialog__alert"
+      />
+      <dl v-if="asset" class="responsibility-dialog__context">
+        <div>
+          <dt>{{ t("asset.name") }}</dt>
+          <dd>{{ asset.name }}</dd>
         </div>
-      </template>
-
-      <div class="form-dialog__body" :aria-busy="saving || undefined">
-        <el-alert
-          v-if="actionError"
-          :title="t('asset.assignmentActionFailed')"
-          :description="actionError"
-          type="error"
-          :closable="false"
-          show-icon
-          class="form-dialog__alert"
-        />
-        <dl v-if="asset" class="responsibility-dialog__context">
-          <div>
-            <dt>{{ t("asset.name") }}</dt>
-            <dd>{{ asset.name }}</dd>
-          </div>
-          <div>
-            <dt>{{ t("asset.assignedPerson") }}</dt>
-            <dd>
-              {{ asset.assigned_person?.display_name || asset.assigned_person?.name || t("asset.unassigned") }}
-              <small v-if="asset.assigned_person">{{ personMeta(asset.assigned_person) }}</small>
-            </dd>
-          </div>
-        </dl>
-        <div class="form-dialog__form-container">
-          <el-form :model="actionFormModel" :rules="actionFormRules" label-position="top" @submit.prevent="submitAction">
-            <el-form-item
-              v-if="showTargetPerson"
-              :label="targetPersonLabel"
-              prop="target_person"
-              required
-              :error="targetPersonFieldError"
-            >
-              <SearchableSelect
-                :model-value="targetPersonId"
-                :request="props.context.request"
-                endpoint="/people/"
-                :map-option="mapPerson"
-                :base-query="{ is_active: true }"
-                :placeholder="t('asset.selectPerson')"
-                :aria-label="targetPersonLabel"
-                @update:model-value="(value) => { targetPersonId = Array.isArray(value) ? String(value[0] || '') : String(value || ''); handleTargetPersonChange(); }"
-              />
-            </el-form-item>
-            <el-form-item
-              :label="t('common.reason')"
-              prop="reason"
-              :error="props.context.responsibilityActionFieldErrors.value.reason"
-            >
-              <el-input
-                v-model="reason"
-                type="textarea"
-                :rows="4"
-                maxlength="2000"
-                show-word-limit
-                :placeholder="t('common.reason')"
-                @input="clearResponsibilityFieldError('reason')"
-              />
-            </el-form-item>
-          </el-form>
+        <div>
+          <dt>{{ t("asset.assignedPerson") }}</dt>
+          <dd>
+            {{ asset.assigned_person?.display_name || asset.assigned_person?.name || t("asset.unassigned") }}
+            <small v-if="asset.assigned_person">{{ personMeta(asset.assigned_person) }}</small>
+          </dd>
         </div>
-      </div>
+      </dl>
+      <el-form :model="actionFormModel" :rules="actionFormRules" label-position="top" @submit.prevent="submitAction">
+        <el-form-item
+          v-if="showTargetPerson"
+          :label="targetPersonLabel"
+          prop="target_person"
+          required
+          :error="targetPersonFieldError"
+        >
+          <SearchableSelect
+            :model-value="targetPersonId"
+            :request="props.context.request"
+            endpoint="/people/"
+            :map-option="mapPerson"
+            :base-query="{ is_active: true }"
+            :placeholder="t('asset.selectPerson')"
+            :aria-label="targetPersonLabel"
+            @update:model-value="(value) => { targetPersonId = Array.isArray(value) ? String(value[0] || '') : String(value || ''); handleTargetPersonChange(); }"
+          />
+        </el-form-item>
+        <el-form-item
+          :label="t('common.reason')"
+          prop="reason"
+          :error="props.context.responsibilityActionFieldErrors.value.reason"
+        >
+          <el-input
+            v-model="reason"
+            type="textarea"
+            :rows="4"
+            maxlength="2000"
+            show-word-limit
+            :placeholder="t('common.reason')"
+            @input="clearResponsibilityFieldError('reason')"
+          />
+        </el-form-item>
+      </el-form>
 
       <template #footer>
-        <div class="form-dialog__footer">
-          <el-button :disabled="saving" @click="closeAction">{{
-            t("common.cancel")
-          }}</el-button>
-          <el-button
-            type="primary"
-            :loading="saving"
-            :disabled="!canSubmit"
-            @click="submitAction"
-            >{{ t("common.confirm") }}</el-button
-          >
-        </div>
+        <el-button :disabled="saving" @click="closeAction">{{
+          t("common.cancel")
+        }}</el-button>
+        <el-button
+          type="primary"
+          :loading="saving"
+          :disabled="!canSubmit"
+          @click="submitAction"
+          >{{ t("common.confirm") }}</el-button
+        >
       </template>
-    </el-dialog>
+    </FormDialogShell>
   </div>
 </template>
 
@@ -348,7 +327,7 @@ watch(
   min-width: 0;
   padding: 10px 12px;
   border: 1px solid var(--el-border-color-lighter);
-  border-radius: 6px;
+  border-radius: var(--radius-md);
   background: var(--el-fill-color-lighter);
 }
 
@@ -381,7 +360,7 @@ watch(
   margin: 0 0 16px;
   padding: 10px 12px;
   border: 1px solid var(--el-border-color-lighter);
-  border-radius: 6px;
+  border-radius: var(--radius-md);
   background: var(--el-fill-color-lighter);
 }
 

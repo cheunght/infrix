@@ -87,7 +87,7 @@ body {
 
 .login-error {
   padding: 9px;
-  border-radius: 6px;
+  border-radius: var(--radius-md, 8px);
   background: var(--el-color-danger-light-9, #fff1f1);
   color: var(--el-color-danger, #d44848);
 }
@@ -101,7 +101,7 @@ body {
 
 .two-factor-login-copy strong {
   color: var(--el-text-color-primary, #172033);
-  font-size: 18px;
+  font-size: var(--font-size-md, 16px);
 }
 
 .two-factor-login-copy span {

@@ -62,11 +62,11 @@ const { t } = useI18n();
 }
 .inventory-comparison h4 {
   margin: 0 0 12px;
-  font-size: 13px;
+  font-size: var(--font-size-base);
   color: var(--el-text-color-secondary);
 }
 .inventory-comparison strong {
-  font-size: 13px;
+  font-size: var(--font-size-base);
   line-height: 1.6;
   overflow-wrap: anywhere;
 }

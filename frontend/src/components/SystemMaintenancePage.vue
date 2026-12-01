@@ -6,6 +6,7 @@ import { Refresh } from "@element-plus/icons-vue";
 import type { SystemMaintenanceDependencies } from "../page-context";
 import { routeForPage, type MaintenanceTab } from "../router";
 import { useSystemMaintenance } from "../composables/useSystemMaintenance";
+import ActionDialogShell from "./ActionDialogShell.vue";
 import PageContainer from "./page/PageContainer.vue";
 import PageContent from "./page/PageContent.vue";
 import PageTabs, { pageTabPanelAttrs, type PageTabItem } from "./page/PageTabs.vue";
@@ -241,35 +242,47 @@ function changeMaintenanceTab(value: string) {
     </PageContent>
   </PageContainer>
 
-  <el-dialog v-model="restoreDialogVisible" :title="t('settings.restoreBackup')" width="520px" :close-on-click-modal="false" :close-on-press-escape="!backupRestoring" :show-close="!backupRestoring" @close="closeRestoreDialog">
-    <el-alert :title="t('settings.restoreBackupWarning')" type="warning" :closable="false" show-icon />
+  <ActionDialogShell
+    v-model="restoreDialogVisible"
+    :title="t('settings.restoreBackup')"
+    size="small"
+    :pending="backupRestoring"
+    :error="restoreError"
+    :close-on-click-modal="false"
+    :close-on-press-escape="!backupRestoring"
+    :show-close="!backupRestoring"
+    :close-disabled="backupRestoring"
+    @close="closeRestoreDialog"
+  >
+    <el-alert :title="t('settings.restoreBackupWarning')" type="warning" :closable="false" show-icon class="action-dialog__alert" />
     <p>{{ restoreEntry?.filename }}</p>
-    <el-alert v-if="restoreError" :title="restoreError" type="error" :closable="false" />
-    <el-form @submit.prevent="restoreBackup">
+    <el-form label-position="top" @submit.prevent="restoreBackup">
       <el-form-item :label="t('settings.restoreConfirmationLabel')">
         <el-input v-model="restoreConfirmation" :placeholder="t('settings.restoreConfirmationPlaceholder')" :disabled="backupRestoring" autocomplete="off" @keyup.enter="restoreBackup" />
       </el-form-item>
-      <p>{{ t('settings.restoreConfirmationHelp') }}</p>
+      <p class="form-hint">{{ t('settings.restoreConfirmationHelp') }}</p>
     </el-form>
     <template #footer>
       <el-button :disabled="backupRestoring" @click="closeRestoreDialog">{{ t('common.cancel') }}</el-button>
       <el-button type="danger" :loading="backupRestoring" :disabled="restoreConfirmation !== 'RESTORE INFRIX' || maintenanceBusy" @click="restoreBackup">{{ t('settings.restoreBackup') }}</el-button>
     </template>
-  </el-dialog>
+  </ActionDialogShell>
 
-  <el-dialog
+  <ActionDialogShell
     v-model="resetDialogVisible"
     :title="t('settings.systemReset')"
-    width="520px"
+    size="small"
+    :pending="systemResetSaving"
+    :error="resetError"
     :close-on-click-modal="false"
     :close-on-press-escape="false"
     :show-close="!systemResetSaving"
+    :close-disabled="systemResetSaving"
     @close="closeSystemResetDialog"
   >
-    <el-alert v-if="resetError" :title="resetError" type="error" show-icon :closable="false" />
     <div class="settings-maintenance__confirm">
       <p>{{ t('settings.resetWarning') }}</p>
-      <el-form @submit.prevent="resetSystem">
+      <el-form label-position="top" @submit.prevent="resetSystem">
         <el-form-item :label="t('settings.resetCommand')">
           <el-input
             v-model="resetConfirmation"
@@ -291,5 +304,5 @@ function changeMaintenanceTab(value: string) {
         {{ t('settings.systemReset') }}
       </el-button>
     </template>
-  </el-dialog>
+  </ActionDialogShell>
 </template>

@@ -104,7 +104,7 @@ async function save() {
 </template>
 
 <style scoped>
-.scope-rule { margin: 16px 0; padding: 16px; border: 1px solid var(--el-border-color); border-radius: 8px; }
+.scope-rule { margin: 16px 0; padding: 16px; border: 1px solid var(--el-border-color); border-radius: var(--radius-md); }
 .scope-rule__heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.scope-rule h3 { margin: 0 0 16px; font-size: 15px; }
+.scope-rule h3 { margin: 0 0 16px; font-size: var(--font-size-md); }
 </style>

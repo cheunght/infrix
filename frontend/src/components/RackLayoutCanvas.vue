@@ -250,10 +250,12 @@ function mountInFreeSpan(rack: Rack, span: RackFreeSpan) {
         <template #header>
           <div class="rack-u-head">
             <span class="rack-u-head__label">{{ t("rack.uPosition") }}</span>
-            <span class="rack-u-head__capacity">
-              {{ rackUsedU(rack) }} / {{ rack.total_u }} U ·
-              {{ rackUtilization(rack) }}%
-            </span>
+            <slot name="header-extra">
+              <span class="rack-u-head__capacity">
+                {{ rackUsedU(rack) }} / {{ rack.total_u }} U ·
+                {{ rackUtilization(rack) }}%
+              </span>
+            </slot>
           </div>
         </template>
         <p v-if="!cabinet && rack.reserved_u" class="rack-reservation-legend">

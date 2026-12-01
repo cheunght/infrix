@@ -107,7 +107,7 @@ header.page-header.page-header--compact {
 .page-header__description {
   margin: 0;
   color: var(--infrix-sidebar-muted, #7183a0);
-  font-size: var(--el-font-size-small, 13px);
+  font-size: var(--font-size-xs, 12px);
   line-height: 18px;
 }
 

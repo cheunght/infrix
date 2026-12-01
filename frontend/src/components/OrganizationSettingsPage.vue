@@ -396,10 +396,19 @@ const userDialogGuard = useUnsavedDialogGuard({
       <template #footer><el-button :disabled="userBatchSaving" @click="closeUserBatchResult">{{ t('common.close') }}</el-button></template>
     </ActionDialogShell>
 
-    <el-dialog v-model="showDepartmentModal" :title="editingDepartment ? t('common.edit') : t('settings.addDepartment')" width="520px" :close-on-click-modal="!departmentSaving" :close-on-press-escape="!departmentSaving" :show-close="!departmentSaving">
+    <FormDialogShell
+      v-model="showDepartmentModal"
+      :title="editingDepartment ? t('common.edit') : t('settings.addDepartment')"
+      size="small"
+      :saving="departmentSaving"
+      :show-close="!departmentSaving"
+      :close-on-click-modal="!departmentSaving"
+      :close-on-press-escape="!departmentSaving"
+      :close-disabled="departmentSaving"
+    >
       <el-form :model="departmentForm" label-position="top" @submit.prevent="saveDepartment"><el-form-item :label="t('settings.departmentName')" :error="departmentFormErrors.name" required><el-input v-model="departmentForm.name" :disabled="departmentSaving" maxlength="100" /></el-form-item><el-form-item :label="t('settings.code')" :error="departmentFormErrors.code" required><el-input v-model="departmentForm.code" :disabled="departmentSaving" maxlength="50" /></el-form-item><el-form-item :label="t('settings.parentDepartment')" :error="departmentFormErrors.parent"><SearchableSelect v-model="departmentForm.parent" :request="context.request" endpoint="/departments/" :map-option="mapDepartment" :base-query="{ is_active: true }" :selected-option="selectedDepartmentParentOption" clearable :disabled="departmentSaving" :placeholder="t('settings.parentDepartment')" /></el-form-item></el-form>
       <template #footer><el-button :disabled="departmentSaving" @click="showDepartmentModal = false">{{ t('common.cancel') }}</el-button><el-button type="primary" :loading="departmentSaving" :disabled="departmentSaving" @click="saveDepartment">{{ editingDepartment ? t('common.save') : t('common.create') }}</el-button></template>
-    </el-dialog>
+    </FormDialogShell>
 
     <DepartmentImportDialog
       v-model="showDepartmentImportModal"

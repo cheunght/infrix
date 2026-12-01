@@ -362,7 +362,7 @@ onBeforeUnmount(() => {
 
 .asset-attachments__state {
   padding: 16px 0;
-  font-size: 13px;
+  font-size: var(--font-size-xs);
 }
 
 .asset-attachments__list {

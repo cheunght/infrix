@@ -541,7 +541,7 @@ watch(() => props.active, (active) => {
 .account-security-setup__copy p {
   margin: 3px 0 0;
   color: var(--el-text-color-secondary);
-  font-size: var(--el-font-size-small);
+  font-size: var(--font-size-xs);
   line-height: 20px;
   overflow-wrap: anywhere;
 }
@@ -595,7 +595,7 @@ watch(() => props.active, (active) => {
   gap: 18px;
   padding: 14px;
   border: 1px solid var(--el-border-color-lighter);
-  border-radius: 8px;
+  border-radius: var(--radius-md);
 }
 
 .account-security-setup__qr {
@@ -619,7 +619,7 @@ watch(() => props.active, (active) => {
   max-width: 360px;
   margin-top: 10px;
   padding: 8px 10px;
-  border-radius: 6px;
+  border-radius: var(--radius-md);
   background: var(--el-fill-color-light);
 }
 

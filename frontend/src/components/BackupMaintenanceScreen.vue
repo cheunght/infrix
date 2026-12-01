@@ -59,6 +59,6 @@ const stage = computed(() => {
 .backup-maintenance-screen--inline :deep(.el-result__title),
 .backup-maintenance-screen--inline :deep(.el-result__subtitle),
 .backup-maintenance-screen--inline :deep(.el-result__extra) { margin-top: 8px; }
-.backup-maintenance-screen--inline :deep(.el-result__title p) { margin: 0; font-size: 15px; }
+.backup-maintenance-screen--inline :deep(.el-result__title p) { margin: 0; font-size: var(--font-size-md); }
 .backup-maintenance-screen--inline .backup-maintenance-actions { justify-content: flex-start; margin-top: 12px; }
 </style>

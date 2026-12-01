@@ -27,6 +27,7 @@ import type { DataCenter, Rack, RackStatus, ServerRoom } from "../types";
 import type { RackSharedContext } from "../page-context";
 import { rackStatusLabel, rackStatusTone, rackStatusValue } from "../business-enums";
 import { rackContiguousFreeSpans } from "../rack-free-slots";
+import { formatSystemDate } from "../system-settings";
 
 const props = defineProps<{ context: RackSharedContext }>();
 const { t } = useI18n();
@@ -154,6 +155,18 @@ function rackLocationLabel(rack: Rack | null) {
   return [rack?.data_center_name, rack?.server_room_name].filter(Boolean).join(" / ") || t("rack.unlinkedLocation");
 }
 
+const currentRackDisplayName = computed(() => {
+  const rack = currentRack.value;
+  const name = rack?.name?.trim();
+  if (!rack || !name || name === rack.code || name.includes(rack.code)) return "";
+  return name;
+});
+const currentRackFreeU = computed(() => {
+  const rack = currentRack.value;
+  if (!rack) return 0;
+  return rack.free_u ?? Math.max(rack.total_u - rackUsedU(rack), 0);
+});
+
 function optionId(value: SearchableSelectValue | SearchableSelectValue[] | null | undefined): number | null {
   const selected = Array.isArray(value) ? value[0] : value;
   if (selected === null || selected === undefined || selected === "") return null;
@@ -277,8 +290,53 @@ function deleteCurrentRack() {
               <div class="resource-detail-header">
                 <div class="resource-detail-title">
                   <div class="rack-workspace-identity">
-                    <div><strong :title="currentRack?.code">{{ currentRack?.code || t('rack.title') }}</strong><span v-if="currentRack?.name">{{ currentRack.name }}</span><StatusTag v-if="currentRack" size="small" :tone="rackStatusTone(currentRack.status, currentRack.is_active)" :label="rackStatusLabel(currentRack.status, currentRack.is_active)" /></div>
-                    <span v-if="currentRack">{{ rackLocationLabel(currentRack) }}</span>
+                    <div><strong :title="currentRack?.code">{{ currentRack?.code || t('rack.title') }}</strong><span v-if="currentRackDisplayName">{{ currentRackDisplayName }}</span><StatusTag v-if="currentRack" size="small" :tone="rackStatusTone(currentRack.status, currentRack.is_active)" :label="rackStatusLabel(currentRack.status, currentRack.is_active)" /></div>
+                    <div v-if="currentRack" class="rack-header-meta" :title="rackLocationLabel(currentRack)">
+                      <span class="rack-header-meta__total">{{ currentRack.total_u }}U</span>
+                      <template v-if="!currentRack.occupancy_restricted">
+                        <span class="rack-header-meta__bar" aria-hidden="true">
+                          <span :style="{ width: `${Math.min(100, rackUtilization(currentRack))}%`, backgroundColor: rackUtilizationColor(currentRack) }" />
+                        </span>
+                        <span class="rack-header-meta__usage">{{ rackUsedU(currentRack) }}/{{ currentRack.total_u }}U · {{ rackUtilization(currentRack) }}%</span>
+                      </template>
+                      <el-popover trigger="click" placement="bottom-start" :width="300">
+                        <template #reference>
+                          <el-button link type="primary" size="small" class="rack-header-meta__info">{{ t('rack.basicInfo') }}</el-button>
+                        </template>
+                        <dl class="rack-basic-info">
+                          <div><dt>{{ t('common.location') }}</dt><dd>{{ rackLocationLabel(currentRack) }}</dd></div>
+                          <div><dt>{{ t('rack.rackName') }}</dt><dd>{{ currentRack.name || t('common.notAvailable') }}</dd></div>
+                          <div><dt>{{ t('common.type') }}</dt><dd>{{ currentRack.rack_type || t('common.notAvailable') }}</dd></div>
+                          <div><dt>{{ t('rack.owner') }}</dt><dd>{{ currentRack.owner_name || t('common.notAvailable') }}</dd></div>
+                          <template v-if="!currentRack.occupancy_restricted">
+                            <div><dt>{{ t('rack.availableU') }}</dt><dd>{{ currentRackFreeU }} U</dd></div>
+                            <div><dt>{{ t('rackReserve.reservedU') }}</dt><dd>{{ currentRack.reserved_u ?? 0 }} U</dd></div>
+                          </template>
+                          <div v-if="currentRack.notes?.trim()"><dt>{{ t('common.notes') }}</dt><dd>{{ currentRack.notes }}</dd></div>
+                          <div><dt>{{ t('rack.createdAt') }}</dt><dd>{{ currentRack.created_at ? formatSystemDate(currentRack.created_at) : t('common.notAvailable') }}</dd></div>
+                        </dl>
+                      </el-popover>
+                      <span
+                        v-if="freeSlotTargetU && !currentRack.occupancy_restricted"
+                        class="rack-free-status"
+                        :class="currentRackFreeSpanCount > 0 ? 'rack-free-status--ok' : 'rack-free-status--empty'"
+                        role="status"
+                      >
+                        <span>
+                          {{
+                            currentRackFreeSpanCount > 0
+                              ? t('rack.freeSpaceMatchedSpans', { count: currentRackFreeSpanCount, u: freeSlotTargetU })
+                              : t('rack.freeSpaceNoneInRack', { u: freeSlotTargetU })
+                          }}
+                        </span>
+                        <button
+                          type="button"
+                          class="rack-free-status__clear"
+                          :aria-label="t('common.clearFilters')"
+                          @click="freeSlotTargetU = null"
+                        >×</button>
+                      </span>
+                    </div>
                   </div>
                   <span v-if="!currentRack">{{ t('rack.selectRackHint') }}</span>
                 </div>
@@ -317,32 +375,18 @@ function deleteCurrentRack() {
                 <el-empty :image-size="56" :description="selectedRoom ? t('rack.noRacksInRoom') : t('rack.selectRoomHint')" />
               </div>
               <template v-else>
-                <div class="rack-detail-grid">
+                <div class="rack-detail-grid" :class="{ 'rack-detail-grid--single': !can('assets.view') && !rackDetailOpen }">
                   <div class="rack-detail-grid__canvas">
                     <div class="rack-canvas-shell">
                       <el-alert v-if="currentRack.occupancy_restricted" :title="t('dataScope.occupancyHint')" type="info" :closable="false" />
-                      <template v-else>
-                        <div class="rack-canvas-controls">
-                          <div
-                            v-if="freeSlotTargetU"
-                            class="rack-free-status"
-                            :class="currentRackFreeSpanCount > 0 ? 'rack-free-status--ok' : 'rack-free-status--empty'"
-                            role="status"
-                          >
-                            <span>
-                              {{
-                                currentRackFreeSpanCount > 0
-                                  ? t('rack.freeSpaceMatchedSpans', { count: currentRackFreeSpanCount, u: freeSlotTargetU })
-                                  : t('rack.freeSpaceNoneInRack', { u: freeSlotTargetU })
-                              }}
-                            </span>
-                            <button
-                              type="button"
-                              class="rack-free-status__clear"
-                              :aria-label="t('common.clearFilters')"
-                              @click="freeSlotTargetU = null"
-                            >×</button>
-                          </div>
+                      <RackLayoutCanvas
+                        v-else
+                        :context="context"
+                        appearance="cabinet"
+                        :fit-to-height="canvasScale === 'fit'"
+                        :required-free-u="freeSlotTargetU"
+                      >
+                        <template #header-extra>
                           <div class="rack-scale-toggle" role="group" :aria-label="t('rack.canvasScale')">
                             <button
                               type="button"
@@ -359,17 +403,11 @@ function deleteCurrentRack() {
                               @click="setCanvasScale('comfort')"
                             >{{ t('rack.scaleComfort') }}</button>
                           </div>
-                        </div>
-                        <RackLayoutCanvas
-                          :context="context"
-                          appearance="cabinet"
-                          :fit-to-height="canvasScale === 'fit'"
-                          :required-free-u="freeSlotTargetU"
-                        />
-                      </template>
+                        </template>
+                      </RackLayoutCanvas>
                     </div>
                   </div>
-                  <div class="rack-detail-grid__side">
+                  <div v-if="can('assets.view') || rackDetailOpen" class="rack-detail-grid__side">
                     <RackAssetInspector :context="context" back-to-overview />
                     <RackDetailPanel
                       v-show="!rackDetailOpen"
@@ -377,9 +415,6 @@ function deleteCurrentRack() {
                       :can-view-assets="can('assets.view')"
                       :selected-asset-id="context.detailAsset.value?.id"
                       @select-asset="operations.locate"
-                      :used-u="rackUsedU(currentRack)"
-                      :utilization="rackUtilization(currentRack)"
-                      :utilization-color="rackUtilizationColor(currentRack)"
                     />
                   </div>
                 </div>

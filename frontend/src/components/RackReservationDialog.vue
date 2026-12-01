@@ -218,7 +218,7 @@ function consume(row: RackUnitReservation) {
   padding: 16px;
   background: var(--el-fill-color-light);
   border: 1px solid var(--el-border-color-lighter);
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   margin-bottom: 24px;
 }
 .rack-reservation-fields {

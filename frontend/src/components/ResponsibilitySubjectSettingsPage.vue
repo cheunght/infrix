@@ -2,6 +2,7 @@
 import { computed } from "vue";
 import { useI18n } from "vue-i18n";
 import { CircleCheck, CircleClose, Delete, Edit } from "@element-plus/icons-vue";
+import FormDialogShell from "./FormDialogShell.vue";
 import PagedTable from "./PagedTable.vue";
 import PeopleImportDialog from "./PeopleImportDialog.vue";
 import StatusTag from "./StatusTag.vue";
@@ -168,51 +169,55 @@ function clearFilters() {
       </el-table>
     </PagedTable>
 
-    <el-dialog v-model="showModal" class="form-dialog person-dialog" width="560px" :close-on-click-modal="!saving" :close-on-press-escape="!saving" :show-close="!saving">
-      <template #header>
-        <div class="form-dialog__header">
-          <div class="form-dialog__heading">
-            <span class="el-dialog__title">{{ modalTitle }}</span>
-            <p class="form-dialog__description">{{ t("settings.personFormHint") }}</p>
-          </div>
-        </div>
-      </template>
-      <el-form label-position="top" @submit.prevent="saveSubject">
-        <el-form-item :label="t('settings.personName')" required :error="formErrors.name">
-          <el-input v-model="form.name" maxlength="160" show-word-limit :disabled="saving" autocomplete="off" />
-        </el-form-item>
-        <el-form-item :label="t('settings.personEmployeeNo')" :error="formErrors.employee_no">
-          <el-input v-model="form.employee_no" maxlength="80" :disabled="saving" autocomplete="off" />
-        </el-form-item>
-        <el-form-item :label="t('settings.personDepartment')" :error="formErrors.department">
-          <SearchableSelect
-            v-model="form.department"
-            :request="props.context.request"
-            endpoint="/departments/"
-            :map-option="mapDepartment"
-            :selected-option="selectedDepartmentOption"
-            :disabled="saving"
-            :placeholder="t('settings.personDepartment')"
-          />
-        </el-form-item>
-        <el-form-item :label="t('settings.personEmail')" :error="formErrors.email">
-          <el-input v-model="form.email" type="email" maxlength="254" :disabled="saving" autocomplete="email" :placeholder="t('settings.personEmailPlaceholder')" />
-        </el-form-item>
-        <el-form-item :label="t('settings.personOrganization')" :error="formErrors.organization">
-          <el-input v-model="form.organization" maxlength="160" :disabled="saving" autocomplete="organization" />
-        </el-form-item>
-        <el-form-item :label="t('settings.personContact')" :error="formErrors.contact">
-          <el-input v-model="form.contact" maxlength="160" :disabled="saving" autocomplete="tel" />
-        </el-form-item>
-        <el-form-item :label="t('common.status')" :error="formErrors.is_active">
-          <el-switch v-model="form.is_active" :active-text="t('status.active')" :inactive-text="t('status.inactive')" :disabled="saving" />
-        </el-form-item>
-        <div class="form-dialog__actions">
-          <el-button :disabled="saving" @click="showModal = false">{{ t("common.cancel") }}</el-button>
-          <el-button type="primary" native-type="submit" :loading="saving" :disabled="saving">{{ editingSubject ? t("common.save") : t("common.create") }}</el-button>
+    <FormDialogShell
+      v-model="showModal"
+      :title="modalTitle"
+      :description="t('settings.personFormHint')"
+      size="medium"
+      :saving="saving"
+      :show-close="!saving"
+      :close-on-click-modal="!saving"
+      :close-on-press-escape="!saving"
+      :close-disabled="saving"
+    >
+      <el-form label-position="top" class="dialog-grid-form" @submit.prevent="saveSubject">
+        <div class="dialog-grid-form__grid">
+          <el-form-item :label="t('settings.personName')" required :error="formErrors.name">
+            <el-input v-model="form.name" maxlength="160" show-word-limit :disabled="saving" autocomplete="off" />
+          </el-form-item>
+          <el-form-item :label="t('settings.personEmployeeNo')" :error="formErrors.employee_no">
+            <el-input v-model="form.employee_no" maxlength="80" :disabled="saving" autocomplete="off" />
+          </el-form-item>
+          <el-form-item :label="t('settings.personDepartment')" :error="formErrors.department">
+            <SearchableSelect
+              v-model="form.department"
+              :request="props.context.request"
+              endpoint="/departments/"
+              :map-option="mapDepartment"
+              :selected-option="selectedDepartmentOption"
+              :disabled="saving"
+              :placeholder="t('settings.personDepartment')"
+            />
+          </el-form-item>
+          <el-form-item :label="t('settings.personEmail')" :error="formErrors.email">
+            <el-input v-model="form.email" type="email" maxlength="254" :disabled="saving" autocomplete="email" :placeholder="t('settings.personEmailPlaceholder')" />
+          </el-form-item>
+          <el-form-item :label="t('settings.personOrganization')" :error="formErrors.organization">
+            <el-input v-model="form.organization" maxlength="160" :disabled="saving" autocomplete="organization" />
+          </el-form-item>
+          <el-form-item :label="t('settings.personContact')" :error="formErrors.contact">
+            <el-input v-model="form.contact" maxlength="160" :disabled="saving" autocomplete="tel" />
+          </el-form-item>
+          <el-form-item :label="t('common.status')" :error="formErrors.is_active" class="dialog-grid-form__full">
+            <el-switch v-model="form.is_active" :active-text="t('status.active')" :inactive-text="t('status.inactive')" :disabled="saving" />
+          </el-form-item>
         </div>
       </el-form>
-    </el-dialog>
+      <template #footer>
+        <el-button :disabled="saving" @click="showModal = false">{{ t("common.cancel") }}</el-button>
+        <el-button type="primary" :loading="saving" :disabled="saving" @click="saveSubject">{{ editingSubject ? t("common.save") : t("common.create") }}</el-button>
+      </template>
+    </FormDialogShell>
 
     <PeopleImportDialog
       v-model="showPeopleImport"
@@ -242,21 +247,5 @@ function clearFilters() {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.person-dialog :deep(.el-dialog__body) {
-  padding-top: 8px;
-}
-
-.person-dialog :deep(.el-select),
-.person-dialog :deep(.el-input) {
-  width: 100%;
-}
-
-.form-dialog__actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 10px;
-  margin-top: 20px;
 }
 </style>
