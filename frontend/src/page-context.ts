@@ -651,6 +651,7 @@ export interface SettingsContext extends CustomFieldContext, TagContext {
   actionMessage: Ref<string>;
   actionMessageType: Ref<ActionMessageType | null>;
   confirmAction: (message: string) => Promise<boolean>;
+  openAssetDetail: (assetId: number) => void | Promise<void>;
   loading: Ref<boolean>;
   settingsSection: Ref<SettingsSection>;
   organizationTab: Ref<OrganizationTab>;

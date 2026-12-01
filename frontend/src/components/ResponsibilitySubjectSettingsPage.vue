@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { CircleCheck, CircleClose, Delete, Edit } from "@element-plus/icons-vue";
 import FormDialogShell from "./FormDialogShell.vue";
 import PagedTable from "./PagedTable.vue";
 import PeopleImportDialog from "./PeopleImportDialog.vue";
+import PersonAssetsDrawer from "./PersonAssetsDrawer.vue";
 import StatusTag from "./StatusTag.vue";
 import TableIconButton from "./TableIconButton.vue";
 import SearchableSelect, { type SearchableSelectOption } from "./SearchableSelect.vue";
@@ -53,10 +54,34 @@ const {
 } = props.organization;
 
 const canManage = computed(() => props.context.canManageReferences());
+const canViewAssets = computed(() => props.context.can("assets.view"));
 const hasFilters = computed(() => Boolean(search.value.trim() || departmentFilter.value || activeFilter.value !== "true"));
 const modalTitle = computed(() =>
   editingSubject.value ? t("settings.editPerson") : t("settings.addPerson"),
 );
+
+const assetsDrawerOpen = ref(false);
+const assetsDrawerPerson = ref<Person | null>(null);
+const assetsDrawerOffboarding = ref(false);
+
+function openPersonAssets(person: Person, offboarding = false) {
+  if (!canViewAssets.value) return;
+  assetsDrawerPerson.value = person;
+  assetsDrawerOffboarding.value = offboarding;
+  assetsDrawerOpen.value = true;
+}
+
+function handleTogglePerson(person: Person) {
+  if (person.is_active && (person.asset_count || 0) > 0 && canViewAssets.value) {
+    openPersonAssets(person, true);
+    return;
+  }
+  void toggleSubject(person);
+}
+
+function handlePersonAssetsUpdated() {
+  void retryDirectory();
+}
 
 function mapDepartment(item: Record<string, unknown>): SearchableSelectOption {
   const department = item as unknown as Department;
@@ -127,7 +152,16 @@ function clearFilters() {
         <el-table-column :label="t('settings.personName')" min-width="180" show-overflow-tooltip>
           <template #default="{ row }">
             <div class="person-name-cell">
-              <strong>{{ displayName(row) }}</strong>
+              <el-button
+                v-if="canViewAssets"
+                link
+                type="primary"
+                class="person-name-cell__link"
+                @click="openPersonAssets(row, false)"
+              >
+                {{ displayName(row) }}
+              </el-button>
+              <strong v-else>{{ displayName(row) }}</strong>
               <span v-if="row.employee_no" class="form-hint">{{ row.employee_no }}</span>
             </div>
           </template>
@@ -147,8 +181,19 @@ function clearFilters() {
         <el-table-column :label="t('settings.personAccount')" min-width="150" show-overflow-tooltip>
           <template #default="{ row }">{{ accountLabel(row) }}</template>
         </el-table-column>
-        <el-table-column prop="asset_count" :label="t('settings.personAssets')" width="90">
-          <template #default="{ row }">{{ row.asset_count || 0 }}</template>
+        <el-table-column prop="asset_count" :label="t('settings.personAssets')" width="96">
+          <template #default="{ row }">
+            <el-button
+              v-if="canViewAssets"
+              link
+              :type="(row.asset_count || 0) > 0 ? 'primary' : 'info'"
+              :aria-label="t('personHandoff.viewAssets')"
+              @click="openPersonAssets(row, false)"
+            >
+              {{ row.asset_count || 0 }}
+            </el-button>
+            <span v-else>{{ row.asset_count || 0 }}</span>
+          </template>
         </el-table-column>
         <el-table-column :label="t('common.status')" width="112">
           <template #default="{ row }">
@@ -159,8 +204,8 @@ function clearFilters() {
           <template #default="{ row }">
             <div class="ep-table-actions">
               <el-button-group>
-              <TableIconButton :icon="Edit" :label="t('common.edit')" type="primary" :disabled="actionId === row.id || saving" @click="openModal(row)" />
-                <TableIconButton :icon="row.is_active ? CircleClose : CircleCheck" :label="row.is_active ? t('settings.personDisable') : t('settings.personEnable')" :disabled="actionId === row.id || saving" @click="toggleSubject(row)" />
+                <TableIconButton :icon="Edit" :label="t('common.edit')" type="primary" :disabled="actionId === row.id || saving" @click="openModal(row)" />
+                <TableIconButton :icon="row.is_active ? CircleClose : CircleCheck" :label="row.is_active ? t('settings.personDisable') : t('settings.personEnable')" :disabled="actionId === row.id || saving" @click="handleTogglePerson(row)" />
                 <TableIconButton :icon="Delete" :label="deleteLabel(row)" type="danger" :disabled="actionId === row.id || saving || Boolean(row.asset_count)" @click="deleteSubject(row)" />
               </el-button-group>
             </div>
@@ -219,6 +264,15 @@ function clearFilters() {
       </template>
     </FormDialogShell>
 
+    <PersonAssetsDrawer
+      v-model="assetsDrawerOpen"
+      :person="assetsDrawerPerson"
+      :context="props.context"
+      :offboarding-mode="assetsDrawerOffboarding"
+      @updated="handlePersonAssetsUpdated"
+      @request-disable="toggleSubject"
+    />
+
     <PeopleImportDialog
       v-model="showPeopleImport"
       :file="importFile"
@@ -247,5 +301,12 @@ function clearFilters() {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.person-name-cell__link {
+  justify-content: flex-start;
+  height: auto;
+  padding: 0;
+  font-weight: 600;
 }
 </style>

@@ -5,10 +5,11 @@ from django.core.exceptions import ObjectDoesNotExist, ValidationError as Django
 from django.db import DatabaseError, transaction
 from rest_framework.exceptions import APIException, PermissionDenied, ValidationError as DRFValidationError
 
-from .asset_writes import _require_manager, archive_asset, assign_asset, transfer_asset
-from .audit import asset_audit_snapshot, write_audit_log
+from .asset_writes import _require_manager, archive_asset, assign_asset, return_asset, transfer_asset
+from .audit import asset_audit_snapshot, model_snapshot, write_audit_log
 from .data_scope import scoped
-from .models import Asset, AssetTag, DataCenter, Rack, ServerRoom, Tag
+from .models import Asset, AssetTag, DataCenter, Person, Rack, ServerRoom, Tag
+from .organization_access import can
 from .physical_location import clear_asset_placement, lock_asset_location, place_asset
 
 
@@ -193,13 +194,14 @@ def batch_archive_assets(request, asset_ids):
     }
     return response_data
 
-def batch_assign_assets(request, validated):
+def batch_assign_assets(request, validated, *, expected_from_person_id=None, batch_operation_id=None):
     _require_manager(request.user)
     asset_ids = validated["ids"]
     action = validated["action"]
-    target_person_id = validated["target_person"].pk
+    target_person = validated.get("target_person")
+    target_person_id = target_person.pk if target_person is not None else None
     reason = validated.get("reason", "")
-    batch_operation_id = uuid4()
+    batch_operation_id = batch_operation_id or uuid4()
     results = []
     succeeded = 0
     actor = request.user if request.user.is_authenticated else None
@@ -213,10 +215,20 @@ def batch_assign_assets(request, validated):
                 lock_asset_location(asset_id=asset_id)
                 instance = Asset.objects.select_for_update().get(pk=asset_id)
                 asset_no = instance.asset_no
+                if expected_from_person_id is not None and instance.assigned_person_id != expected_from_person_id:
+                    raise DRFValidationError({"code": "ASSIGNEE_CHANGED", "detail": "该资产已不再当前人员名下"})
                 if action == "assign":
                     assign_asset(
                         asset_id=asset_id,
                         target_person_id=target_person_id,
+                        actor=actor,
+                        request=request,
+                        reason=reason,
+                        batch_operation_id=batch_operation_id,
+                    )
+                elif action == "return":
+                    return_asset(
+                        asset_id=asset_id,
                         actor=actor,
                         request=request,
                         reason=reason,
@@ -272,6 +284,77 @@ def batch_assign_assets(request, validated):
         "results": results,
     }
     return response_data
+
+
+def handoff_person_assets(request, person, validated):
+    _require_manager(request.user)
+    disable_person = bool(validated.get("disable_person"))
+    if disable_person and not (can(request.user, "settings.manage") or can(request.user, "organization.manage")):
+        raise PermissionDenied("当前角色没有停用人员的权限")
+
+    explicit_ids = validated.get("asset_ids")
+    if explicit_ids is not None:
+        asset_ids = list(explicit_ids)
+    else:
+        asset_ids = list(
+            scoped(
+                Asset.objects.filter(assigned_person_id=person.pk).order_by("asset_no", "id"),
+                user=request.user,
+                write=True,
+            ).values_list("id", flat=True)[:100]
+        )
+
+    batch_operation_id = uuid4()
+    if asset_ids:
+        batch_result = batch_assign_assets(
+            request,
+            {
+                "ids": asset_ids,
+                "action": validated["action"],
+                "target_person": validated.get("target_person"),
+                "reason": validated.get("reason", ""),
+            },
+            expected_from_person_id=person.pk,
+            batch_operation_id=batch_operation_id,
+        )
+    else:
+        batch_result = {"requested": 0, "succeeded": 0, "failed": 0, "results": []}
+
+    person_disabled = False
+    disable_blocked_reason = ""
+    with transaction.atomic():
+        locked_person = Person.objects.select_for_update().get(pk=person.pk)
+        remaining_asset_count = Asset.objects.filter(assigned_person_id=locked_person.pk).count()
+        if disable_person:
+            if not locked_person.is_active:
+                person_disabled = True
+            elif remaining_asset_count > 0:
+                disable_blocked_reason = f"该人员名下仍有 {remaining_asset_count} 项未处理资产，暂未停用"
+            else:
+                before = model_snapshot(locked_person)
+                locked_person.is_active = False
+                locked_person.save(update_fields=["is_active", "updated_at", "revision"])
+                write_audit_log(
+                    request,
+                    action="update",
+                    resource_type="person",
+                    resource_id=locked_person.pk,
+                    before=before,
+                    after=model_snapshot(locked_person),
+                    extra={
+                        "source": "person_handoff",
+                        "batch_operation_id": str(batch_operation_id),
+                        "reason": str(validated.get("reason", "") or "").strip(),
+                    },
+                )
+                person_disabled = True
+
+    return {
+        **batch_result,
+        "remaining_asset_count": remaining_asset_count,
+        "person_disabled": person_disabled,
+        "disable_blocked_reason": disable_blocked_reason,
+    }
 
 def bulk_edit_assets(request, validated):
     _require_manager(request.user)

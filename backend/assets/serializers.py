@@ -602,14 +602,24 @@ class AssetBatchAssignmentSerializer(PersonTargetScopeMixin, serializers.Seriali
         child=serializers.IntegerField(min_value=1),
         allow_empty=False,
     )
-    action = serializers.ChoiceField(choices=("assign", "transfer"), required=True)
-    target_person = serializers.PrimaryKeyRelatedField(queryset=Person.objects.all(), required=True)
+    action = serializers.ChoiceField(choices=("assign", "transfer", "return"), required=True)
+    target_person = serializers.PrimaryKeyRelatedField(
+        queryset=Person.objects.all(),
+        required=False,
+        allow_null=True,
+    )
     reason = serializers.CharField(required=False, allow_blank=True, max_length=2000)
 
     def validate(self, attrs):
         unknown = sorted(set(self.initial_data.keys()) - set(self.fields))
         if unknown:
             raise serializers.ValidationError({key: "该批量操作字段不受支持" for key in unknown})
+        action = attrs.get("action")
+        target_person = attrs.get("target_person")
+        if action in {"assign", "transfer"} and target_person is None:
+            raise serializers.ValidationError({"target_person": "请选择目标使用人"})
+        if action == "return" and target_person is not None:
+            raise serializers.ValidationError({"target_person": "批量归还不能指定目标使用人"})
         return attrs
 
     def validate_ids(self, value):
@@ -620,8 +630,52 @@ class AssetBatchAssignmentSerializer(PersonTargetScopeMixin, serializers.Seriali
         return value
 
     def validate_target_person(self, value):
-        if not value.is_active:
+        if value is not None and not value.is_active:
             raise serializers.ValidationError("停用人员不能被指定为使用人")
+        return value
+
+
+class PersonHandoffSerializer(PersonTargetScopeMixin, serializers.Serializer):
+    action = serializers.ChoiceField(choices=("return", "transfer"), required=True)
+    asset_ids = serializers.ListField(
+        child=serializers.IntegerField(min_value=1),
+        required=False,
+        allow_empty=False,
+    )
+    target_person = serializers.PrimaryKeyRelatedField(
+        queryset=Person.objects.all(),
+        required=False,
+        allow_null=True,
+    )
+    reason = serializers.CharField(required=False, allow_blank=True, max_length=2000)
+    disable_person = serializers.BooleanField(required=False, default=False)
+
+    def validate(self, attrs):
+        unknown = sorted(set(self.initial_data.keys()) - set(self.fields))
+        if unknown:
+            raise serializers.ValidationError({key: "该交接字段不受支持" for key in unknown})
+        action = attrs.get("action")
+        target_person = attrs.get("target_person")
+        source_person = self.context.get("source_person")
+        if action == "transfer":
+            if target_person is None:
+                raise serializers.ValidationError({"target_person": "请选择接任使用人"})
+            if source_person is not None and target_person.pk == source_person.pk:
+                raise serializers.ValidationError({"target_person": "接任使用人不能与当前人员相同"})
+        elif target_person is not None:
+            raise serializers.ValidationError({"target_person": "批量退库不能指定接任使用人"})
+        return attrs
+
+    def validate_asset_ids(self, value):
+        if len(value) != len(set(value)):
+            raise serializers.ValidationError("资产 ID 不能重复")
+        if len(value) > 100:
+            raise serializers.ValidationError("一次最多交接 100 项资产")
+        return value
+
+    def validate_target_person(self, value):
+        if value is not None and not value.is_active:
+            raise serializers.ValidationError("停用人员不能被指定为接任使用人")
         return value
 
 
@@ -638,6 +692,12 @@ class AssetBatchAssignmentResponseSerializer(serializers.Serializer):
     succeeded = serializers.IntegerField()
     failed = serializers.IntegerField()
     results = AssetBatchAssignmentResultSerializer(many=True)
+
+
+class PersonHandoffResponseSerializer(AssetBatchAssignmentResponseSerializer):
+    remaining_asset_count = serializers.IntegerField()
+    person_disabled = serializers.BooleanField()
+    disable_blocked_reason = serializers.CharField(allow_blank=True)
 
 
 class AssetBulkEditSerializer(serializers.Serializer):

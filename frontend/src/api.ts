@@ -203,6 +203,9 @@ export async function apiRequest<T>(
   retryCsrf = true,
 ): Promise<T> {
   const headers = new Headers(options.headers || {});
+  if (typeof options.body === "string" && !headers.has("Content-Type")) {
+    headers.set("Content-Type", "application/json");
+  }
   const csrfToken = getCsrfToken();
   if (options.method && options.method !== "GET" && csrfToken)
     headers.set("X-CSRFToken", csrfToken);

@@ -6,7 +6,7 @@ from .identity_writes import update_own_profile, change_own_password
 from .reference_writes import SharedReferenceWriteMixin, edit_fieldset_items
 from .identity_writes import (_user_audit_snapshot, _security_profile, _locked_security_profile, edit_account, reset_account_password, delete_account, batch_account_status, account_scope_snapshot, replace_account_scope)
 from .asset_writes import archive_asset, restore_asset
-from .asset_batches import batch_archive_assets, batch_assign_assets, bulk_edit_assets
+from .asset_batches import batch_archive_assets, batch_assign_assets, bulk_edit_assets, handoff_person_assets
 from .repair_writes import create_fault, update_fault, delete_fault, create_repair, update_repair, delete_repair, reopen_repair
 from .data_scope import require_queryset, ScopedModelViewSet, ScopedReadOnlyModelViewSet, scoped, require_object, global_endpoint, scope_endpoint, admit, scope_for, lock_creation_locations
 import json
@@ -514,6 +514,10 @@ class PersonViewSet(SharedReferenceWriteMixin, AuditedModelViewSetMixin, ScopedM
     ordering = ["name", "employee_no", "id"]
 
     def get_permissions(self):
+        if self.action == "assets":
+            return [CanViewPeopleRuntime(), CanViewAssetCustomFieldSchema()]
+        if self.action == "handoff":
+            return [IsAuthenticated()]
         if self.request.method in {"GET", "HEAD", "OPTIONS"} or self.action in {"list", "retrieve"}:
             return [CanViewPeopleRuntime()]
         return super().get_permissions()
@@ -557,7 +561,7 @@ class PersonViewSet(SharedReferenceWriteMixin, AuditedModelViewSetMixin, ScopedM
             )
         else:
             queryset = super().get_queryset()
-        if self.action in {"retrieve", "update", "partial_update", "destroy"}:
+        if self.action in {"retrieve", "update", "partial_update", "destroy", "assets", "handoff"}:
             return queryset
         active = self.request.query_params.get("is_active", "true").strip().lower()
         if active in {"true", "false"}:
@@ -578,6 +582,102 @@ class PersonViewSet(SharedReferenceWriteMixin, AuditedModelViewSetMixin, ScopedM
         if self.request.query_params.get("search", "").strip():
             queryset = queryset.distinct()
         return queryset
+
+    @action(detail=True, methods=["get"], url_path="assets")
+    def assets(self, request, pk=None):
+        person = self.get_object()
+        base_qs = Asset.objects.filter(assigned_person_id=person.pk)
+        total_assigned_count = base_qs.count()
+        visible_qs = visible_assets(
+            request,
+            base_qs.select_related(
+                "standalone_manufacturer",
+                "standalone_device_type",
+                "asset_model__manufacturer",
+                "asset_model__device_type",
+                "asset_data_center",
+                "rack_allocation__rack__room__data_center",
+            ).annotate(
+                has_open_fault=Exists(
+                    FaultEvent.objects.filter(asset_id=OuterRef("pk"), is_closed=False)
+                ),
+            ),
+        ).order_by("asset_no", "id")
+        visible_count = visible_qs.count()
+        restricted_count = max(0, total_assigned_count - visible_count)
+
+        search = request.query_params.get("search", "").strip()
+        if search:
+            visible_qs = visible_qs.filter(
+                Q(asset_no__icontains=search)
+                | Q(name__icontains=search)
+                | Q(serial_number__icontains=search)
+                | Q(asset_model__name__icontains=search)
+                | Q(model_text__icontains=search)
+            )
+
+        rows = []
+        for asset in visible_qs[:200]:
+            allocation = getattr(asset, "rack_allocation", None)
+            if allocation is not None and allocation.rack_id:
+                rack = allocation.rack
+                room = rack.room
+                dc = room.data_center
+                location_label = f"{dc.name} / {room.name} / {rack.code} (U{allocation.start_u}-U{allocation.end_u})"
+            elif asset.asset_data_center_id:
+                location_label = asset.asset_data_center.name
+            else:
+                location_label = ""
+            device_type_name = (
+                asset.asset_model.device_type.name
+                if asset.asset_model_id and asset.asset_model.device_type_id
+                else (asset.standalone_device_type.name if asset.standalone_device_type_id else "")
+            )
+            manufacturer_name = (
+                asset.asset_model.manufacturer.name
+                if asset.asset_model_id and asset.asset_model.manufacturer_id
+                else (asset.standalone_manufacturer.name if asset.standalone_manufacturer_id else "")
+            )
+            model_name = asset.asset_model.name if asset.asset_model_id else (asset.model_text or "")
+            block_reason = ""
+            if asset.status == "repair":
+                block_reason = "维修中资产由故障维修流程维护"
+            elif asset.has_open_fault:
+                block_reason = "存在未关闭故障，由维修流程维护"
+            rows.append({
+                "id": asset.pk,
+                "asset_no": asset.asset_no,
+                "name": asset.name,
+                "status": asset.status,
+                "serial_number": asset.serial_number or "",
+                "device_type_name": device_type_name,
+                "manufacturer_name": manufacturer_name,
+                "model_name": model_name,
+                "location_label": location_label,
+                "has_open_fault": bool(asset.has_open_fault),
+                "can_handoff": not bool(block_reason),
+                "block_reason": block_reason,
+            })
+
+        return Response({
+            "person": PersonSerializer(person, context=self.get_serializer_context()).data,
+            "total_assigned_count": total_assigned_count,
+            "visible_count": visible_count,
+            "restricted_count": restricted_count,
+            "results": rows,
+        })
+
+    @action(detail=True, methods=["post"], url_path="handoff")
+    def handoff(self, request, pk=None):
+        from .serializers import PersonHandoffSerializer
+        person = self.get_object()
+        serializer = PersonHandoffSerializer(
+            data=request.data,
+            context={**self.get_serializer_context(), "source_person": person},
+        )
+        serializer.is_valid(raise_exception=True)
+        result = handoff_person_assets(request, person, serializer.validated_data)
+        return Response(result)
 
 
 class AssetViewSet(AuditedModelViewSetMixin, ScopedModelViewSet):

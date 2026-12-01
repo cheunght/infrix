@@ -613,6 +613,43 @@ export type PersonOption = Pick<
   Person,
   "id" | "name" | "display_name" | "employee_no" | "department" | "department_name" | "email" | "account_email" | "notification_email" | "is_active"
 >;
+export type PersonAssetItem = {
+  id: number;
+  asset_no: string;
+  name: string;
+  status: AssetStatus;
+  serial_number: string;
+  device_type_name: string;
+  manufacturer_name: string;
+  model_name: string;
+  location_label: string;
+  has_open_fault: boolean;
+  can_handoff: boolean;
+  block_reason: string;
+};
+export type PersonAssetsResponse = {
+  person: Person;
+  total_assigned_count: number;
+  visible_count: number;
+  restricted_count: number;
+  results: PersonAssetItem[];
+};
+export type PersonHandoffResultItem = {
+  id: number;
+  asset_no: string;
+  success: boolean;
+  code: string;
+  reason: string;
+};
+export type PersonHandoffResponse = {
+  requested: number;
+  succeeded: number;
+  failed: number;
+  results: PersonHandoffResultItem[];
+  remaining_asset_count: number;
+  person_disabled: boolean;
+  disable_blocked_reason: string;
+};
 export type PeopleImportRowError = {
   field: string;
   label: string;
