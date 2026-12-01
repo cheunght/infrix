@@ -18,6 +18,7 @@ import RackDetailPanel from "./RackDetailPanel.vue";
 import RackFormDialog from "./RackFormDialog.vue";
 import RackLayoutCanvas from "./RackLayoutCanvas.vue";
 import RackListPanel from "./RackListPanel.vue";
+import RackRoomOverviewMatrix from "./RackRoomOverviewMatrix.vue";
 import SearchField from "./SearchField.vue";
 import PageContainer from "./page/PageContainer.vue";
 import PageContent from "./page/PageContent.vue";
@@ -112,6 +113,24 @@ function setCanvasScale(mode: "fit" | "comfort") {
 
 const freeSlotTargetU = ref<number | null>(null);
 const freeSlotOptions = [1, 2, 4, 6, 8];
+const viewMode = ref<"single" | "matrix">("single");
+
+watch(() => comparison.selecting.value, (selecting) => {
+  if (selecting) viewMode.value = "single";
+});
+watch(() => context.rackDetailOpen.value, (open) => {
+  if (open) viewMode.value = "single";
+});
+
+function setViewMode(mode: "single" | "matrix") {
+  viewMode.value = mode;
+}
+
+function inspectRackFromMatrix(rack: Rack) {
+  viewMode.value = "single";
+  context.focusRackDetail(rack);
+  context.selectRack(rack);
+}
 
 const currentRackFreeSpanCount = computed(() =>
   currentRack.value && freeSlotTargetU.value
@@ -244,6 +263,27 @@ function deleteCurrentRack() {
             </div>
           </template>
           <template v-if="can('racks.view') || comparison.selecting.value || can('assets.view') || can('racks.export')" #actions>
+            <div
+              v-if="can('racks.view') && !comparison.selecting.value"
+              class="rack-mode-toggle"
+              role="group"
+              :aria-label="t('rackOverview.modeAria')"
+            >
+              <button
+                type="button"
+                class="rack-mode-toggle__btn"
+                :class="{ 'is-active': viewMode === 'single' }"
+                :aria-pressed="viewMode === 'single'"
+                @click="setViewMode('single')"
+              >{{ t('rackOverview.modeSingle') }}</button>
+              <button
+                type="button"
+                class="rack-mode-toggle__btn"
+                :class="{ 'is-active': viewMode === 'matrix' }"
+                :aria-pressed="viewMode === 'matrix'"
+                @click="setViewMode('matrix')"
+              >{{ t('rackOverview.modeMatrix') }}</button>
+            </div>
             <el-button v-if="comparison.selecting.value" :disabled="comparison.leaving.value || comparison.coolingDown.value" @click="comparison.exit">{{ t('rackCompare.exit') }}</el-button>
             <el-button v-if="can('assets.view')" @click="operations.openSearch">{{ t('rackOps.findAsset') }}</el-button>
             <el-dropdown trigger="click">
@@ -267,9 +307,21 @@ function deleteCurrentRack() {
         </el-alert>
         <section
           class="resource-workspace resource-workspace--rack"
-          :class="{ 'resource-workspace--compare': comparison.active.value }"
+          :class="{
+            'resource-workspace--compare': comparison.active.value,
+            'resource-workspace--overview': !comparison.active.value && viewMode === 'matrix',
+          }"
           :aria-label="t('rack.locationWorkspace')"
         >
+          <RackRoomOverviewMatrix
+            v-if="!comparison.active.value && viewMode === 'matrix'"
+            :context="context"
+            :required-free-u="freeSlotTargetU"
+            :placement-revision="operations.placementRevision.value"
+            @select-rack="inspectRackFromMatrix"
+          />
+
+          <template v-else>
           <RackListPanel :context="context" :required-free-u="freeSlotTargetU" :comparison-ids="comparison.selecting.value ? comparison.ids.value : undefined" :comparison-limit="RACK_COMPARE_LIMIT" @compare="comparison.toggle">
             <template v-if="can('racks.manage')" #actions>
               <el-button size="small" @click="context.openRackModal()">+ {{ t('rack.addRack') }}</el-button>
@@ -421,6 +473,7 @@ function deleteCurrentRack() {
               </template>
             </div>
           </el-card>
+          </template>
         </section>
       </PageContent>
     </PageContainer>
