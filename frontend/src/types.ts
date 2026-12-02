@@ -438,6 +438,7 @@ export type DashboardExpiration = {
   label: string;
 };
 export type DashboardTypeDistribution = {
+  device_type_id?: number | null;
   type: string;
   label: string;
   count: number;

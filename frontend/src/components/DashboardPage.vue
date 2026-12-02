@@ -1,10 +1,8 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import {
-  ArrowDown,
   ArrowRight,
-  CircleCheck,
   Clock,
   DataAnalysis,
   DocumentChecked,
@@ -20,6 +18,7 @@ import DashboardDonut from "./DashboardDonut.vue";
 import "../dashboard.css";
 import type {
   DashboardAlert,
+  DashboardExpiration,
   DashboardInventorySummary,
   DashboardLicenseSummary,
   DashboardRecentChange,
@@ -49,6 +48,7 @@ const {
   openNewAssetModal,
   openRackSection,
   can,
+  dashboardDate,
   dashboardDateTime,
 } = props.context;
 
@@ -62,10 +62,13 @@ const typeItems = computed<DashboardTypeDistribution[]>(
   () => (dashboard.value?.type_distribution || []).slice(0, 6),
 );
 const recentChangeItems = computed<DashboardRecentChange[]>(
-  () => (dashboard.value?.recent_changes || []).slice(0, 5),
+  () => (dashboard.value?.recent_changes || []).slice(0, 6),
 );
 const recentFaultItems = computed<DashboardAlert[]>(
   () => (dashboard.value?.recent_alerts || []).slice(0, 5),
+);
+const upcomingExpirations = computed<DashboardExpiration[]>(
+  () => (dashboard.value?.upcoming_expirations || []).slice(0, 5),
 );
 const licenseSummary = computed<DashboardLicenseSummary | null>(
   () => dashboard.value?.licenses || null,
@@ -73,6 +76,7 @@ const licenseSummary = computed<DashboardLicenseSummary | null>(
 const inventorySummary = computed<DashboardInventorySummary | null>(
   () => dashboard.value?.inventory_summary || null,
 );
+const openFaultCount = computed(() => dashboard.value?.alerts?.open_faults ?? 0);
 const licenseRiskTotal = computed(() => {
   const summary = licenseSummary.value;
   return summary ? summary.expiring + summary.expired : 0;
@@ -81,6 +85,33 @@ const maintenanceRiskTotal = computed(() => {
   const expiring = dashboard.value?.expiring;
   return expiring ? (expiring.within_30_days || 0) + (expiring.expired || 0) : 0;
 });
+const inventoryAttentionTotal = computed(() => {
+  const summary = inventorySummary.value;
+  return summary ? summary.pending + summary.abnormal : 0;
+});
+const nonFaultRiskTotal = computed(() => (
+  (can("assets.view") && dashboardData.value ? maintenanceRiskTotal.value : 0) +
+  (can("licenses.view") && licenseSummary.value ? licenseRiskTotal.value : 0) +
+  (inventorySummary.value ? inventoryAttentionTotal.value : 0)
+));
+const totalAttentionCount = computed(() => (
+  (can("faults.view") && dashboardData.value?.alerts ? openFaultCount.value : 0) +
+  nonFaultRiskTotal.value
+));
+const riskBreakdownParts = computed(() => {
+  const parts: string[] = [];
+  if (can("assets.view") && dashboardData.value && maintenanceRiskTotal.value > 0) {
+    parts.push(t("dashboard.warrantySummaryShort", { count: maintenanceRiskTotal.value }));
+  }
+  if (can("licenses.view") && licenseSummary.value && licenseRiskTotal.value > 0) {
+    parts.push(t("dashboard.licenseSummaryShort", { count: licenseRiskTotal.value }));
+  }
+  if (inventorySummary.value && inventoryAttentionTotal.value > 0) {
+    parts.push(t("dashboard.inventorySummaryShort", { count: inventoryAttentionTotal.value }));
+  }
+  return parts;
+});
+
 const rackTotalU = computed(() => {
   const racks = dashboard.value?.racks;
   return racks ? (racks.used_u ?? 0) + (racks.free_u ?? 0) : 0;
@@ -89,6 +120,11 @@ const rackUtilization = computed(() => ratio(
   dashboard.value?.racks.used_u ?? 0,
   rackTotalU.value,
 ));
+const rackUtilizationTone = computed(() => {
+  if (rackUtilization.value >= 85) return "danger";
+  if (rackUtilization.value >= 70) return "warning";
+  return "primary";
+});
 const inUseRate = computed(() => ratio(
   dashboard.value?.assets.in_use ?? 0,
   dashboard.value?.assets.total ?? 0,
@@ -96,12 +132,50 @@ const inUseRate = computed(() => ratio(
 const dashboardLoadedAt = computed(() => dashboardUpdatedAt.value
   ? dashboardDateTime(dashboardUpdatedAt.value)
   : "");
-const hasQuickActions = computed(() => (
-  can("assets.manage") ||
-  can("assets.view") ||
-  can("racks.view") ||
-  can("inventory.view")
+
+const showFaultQueueTab = computed(() => can("faults.view"));
+const showWarrantyQueueTab = computed(() => can("assets.view"));
+const showQueuePanel = computed(() => showFaultQueueTab.value || showWarrantyQueueTab.value);
+const showAttentionSection = computed(() => (
+  Boolean(can("faults.view") && dashboardData.value?.alerts) ||
+  Boolean(can("assets.view") && dashboardData.value) ||
+  Boolean(can("licenses.view") && licenseSummary.value) ||
+  Boolean(inventorySummary.value)
 ));
+const hasAsideColumn = computed(() => showAttentionSection.value || showQueuePanel.value);
+
+const activeQueueTab = ref<"faults" | "expirations">("faults");
+const queueTabPinnedByUser = ref(false);
+
+watch(
+  [showFaultQueueTab, showWarrantyQueueTab, recentFaultItems, upcomingExpirations],
+  ([canFaults, canWarranty, faults, expirations]) => {
+    if (activeQueueTab.value === "faults" && !canFaults && canWarranty) {
+      activeQueueTab.value = "expirations";
+      return;
+    }
+    if (activeQueueTab.value === "expirations" && !canWarranty && canFaults) {
+      activeQueueTab.value = "faults";
+      return;
+    }
+    if (queueTabPinnedByUser.value) return;
+    if (canFaults && faults.length > 0) {
+      activeQueueTab.value = "faults";
+    } else if (canWarranty && expirations.length > 0) {
+      activeQueueTab.value = "expirations";
+    } else if (canFaults) {
+      activeQueueTab.value = "faults";
+    } else if (canWarranty) {
+      activeQueueTab.value = "expirations";
+    }
+  },
+  { immediate: true },
+);
+
+function selectQueueTab(tab: "faults" | "expirations") {
+  queueTabPinnedByUser.value = true;
+  activeQueueTab.value = tab;
+}
 
 function ratio(value: number, total: number) {
   if (!total) return 0;
@@ -126,11 +200,54 @@ function openStatusDrilldown(item: { status?: string }) {
   goToAssets(status ? { status } : {});
 }
 
+function openTypeDrilldown(item: DashboardTypeDistribution) {
+  if (!can("assets.view")) return;
+  if (item.device_type_id && item.device_type_id > 0) {
+    goToAssets({ device_type: String(item.device_type_id) });
+  } else {
+    goToAssets();
+  }
+}
+
+function openTopRisk() {
+  if (can("assets.view") && maintenanceRiskTotal.value > 0) {
+    const warranty = (dashboardData.value?.expiring.expired || 0) > 0
+      ? "expired"
+      : "within_30_days";
+    goToRepairs({ tab: "warranty", warranty });
+    return;
+  }
+  if (can("licenses.view") && licenseRiskTotal.value > 0) {
+    goToLicenses();
+    return;
+  }
+  if (can("inventory.view") && inventoryAttentionTotal.value > 0) {
+    openInventory();
+    return;
+  }
+  if (can("assets.view")) {
+    goToRepairs({ tab: "warranty" });
+  }
+}
+
 function openRecentFault(row: DashboardAlert) {
   if (!can("faults.view")) return;
   const query: Record<string, string> = { is_closed: "false" };
   if (row.asset_no) query.search = row.asset_no;
   goToRepairs(query);
+}
+
+function openExpirationAsset(row: DashboardExpiration) {
+  if (!can("assets.view")) return;
+  void openAssetDetail(row.asset_id);
+}
+
+function openQueueViewAll() {
+  if (activeQueueTab.value === "faults") {
+    goToRepairs({ is_closed: "false" });
+  } else {
+    goToRepairs({ tab: "warranty", warranty: "within_90_days" });
+  }
 }
 
 function openResourceLocations() {
@@ -141,6 +258,17 @@ function openResourceLocations() {
 function openInventory() {
   if (!can("inventory.view")) return;
   handleMenuSelect("inventory");
+}
+
+function expirationTone(daysRemaining: number): StatusTagType {
+  if (daysRemaining <= 7) return "danger";
+  if (daysRemaining <= 30) return "warning";
+  return "info";
+}
+
+function expirationDaysLabel(daysRemaining: number): string {
+  if (daysRemaining <= 0) return t("dashboard.warrantyDueToday");
+  return t("dashboard.warrantyDaysLeft", { days: daysRemaining });
 }
 
 function recentChangeTagType(action: string): StatusTagType {
@@ -172,9 +300,7 @@ function recentChangeLabel(action: string): string {
 <template>
   <PageContainer class="infrix-page dashboard-shell">
     <template #header>
-      <PageHeader
-        :description="t('dataScope.reportHint')"
-      >
+      <PageHeader :description="t('dataScope.reportHint')">
         <template #actions>
           <div class="dashboard-header-actions">
             <span v-if="dashboardLoadedAt" class="dashboard-loaded-at">
@@ -190,28 +316,13 @@ function recentChangeLabel(action: string): string {
             >
               <el-icon aria-hidden="true"><Refresh /></el-icon>{{ t('dashboard.refresh') }}
             </el-button>
-            <el-dropdown v-if="hasQuickActions" class="dashboard-quick-actions" trigger="click">
-              <el-button text type="primary">
-                <el-icon aria-hidden="true"><Plus /></el-icon>{{ t('dashboard.quickActions') }}
-                <el-icon aria-hidden="true"><ArrowDown /></el-icon>
-              </el-button>
-              <template #dropdown>
-                <el-dropdown-menu>
-                  <el-dropdown-item v-if="can('assets.manage')" @click="openNewAssetModal">
-                    <el-icon><Plus /></el-icon>{{ t('dashboard.newAsset') }}
-                  </el-dropdown-item>
-                  <el-dropdown-item v-if="can('assets.view')" @click="goToAssets">
-                    <el-icon><Monitor /></el-icon>{{ t('dashboard.viewAssets') }}
-                  </el-dropdown-item>
-                  <el-dropdown-item v-if="can('racks.view')" @click="openResourceLocations">
-                    <el-icon><OfficeBuilding /></el-icon>{{ t('dashboard.viewLocations') }}
-                  </el-dropdown-item>
-                  <el-dropdown-item v-if="can('inventory.view')" @click="openInventory">
-                    <el-icon><DocumentChecked /></el-icon>{{ t('dashboard.viewInventory') }}
-                  </el-dropdown-item>
-                </el-dropdown-menu>
-              </template>
-            </el-dropdown>
+            <el-button
+              v-if="can('assets.manage')"
+              type="primary"
+              @click="openNewAssetModal"
+            >
+              <el-icon aria-hidden="true"><Plus /></el-icon>{{ t('dashboard.newAsset') }}
+            </el-button>
           </div>
         </template>
       </PageHeader>
@@ -232,204 +343,197 @@ function recentChangeLabel(action: string): string {
         </template>
       </el-alert>
 
-        <section class="dashboard-kpi-grid" :aria-label="t('dashboard.assetCoreMetrics')">
-          <el-card
-            shadow="never"
-            class="dashboard-kpi-card dashboard-kpi-card--assets"
-            :class="{ 'is-interactive': can('assets.view') }"
-            :role="can('assets.view') ? 'button' : undefined"
-            :tabindex="can('assets.view') ? 0 : undefined"
-            @click="can('assets.view') && goToAssets()"
-            @keydown.enter="can('assets.view') && goToAssets()"
-            @keydown.space.prevent="can('assets.view') && goToAssets()"
-          >
-            <div class="dashboard-kpi-card__label">
-              <span class="dashboard-kpi-card__icon" aria-hidden="true"><Monitor /></span>
-              <span>{{ t('dashboard.totalAssets') }}</span>
-            </div>
-            <strong class="dashboard-kpi-card__value">{{ dashboardData?.assets.total ?? '—' }}</strong>
-            <div class="dashboard-kpi-breakdown">
-              <span>{{ dashboardData?.assets.in_use ?? '—' }} {{ t('dashboard.assetsInUse') }}</span>
-              <span>{{ dashboardData?.assets.in_stock ?? '—' }} {{ t('dashboard.assetsInStock') }}</span>
-              <span>{{ dashboardData?.assets.repair ?? '—' }} {{ t('dashboard.assetsInRepair') }}</span>
-            </div>
-          </el-card>
+      <section class="dashboard-kpi-strip" :aria-label="t('dashboard.assetCoreMetrics')">
+        <button
+          type="button"
+          class="dashboard-kpi-cell"
+          :class="{ 'is-interactive': can('assets.view') }"
+          :disabled="!can('assets.view')"
+          @click="can('assets.view') && goToAssets()"
+        >
+          <span class="dashboard-kpi-cell__label">
+            <span class="dashboard-kpi-cell__icon dashboard-kpi-cell__icon--assets" aria-hidden="true"><Monitor /></span>
+            <span>{{ t('dashboard.totalAssets') }}</span>
+          </span>
+          <span class="dashboard-kpi-cell__value-row">
+            <strong class="dashboard-kpi-cell__value">{{ dashboardData?.assets.total ?? '—' }}</strong>
+            <span v-if="dashboardData" class="dashboard-kpi-cell__badge">
+              {{ t('dashboard.assetsInUse') }} {{ inUseRate.toFixed(1) }}%
+            </span>
+          </span>
+          <span class="dashboard-kpi-cell__support">
+            {{ dashboardData?.assets.in_use ?? '—' }} {{ t('dashboard.assetsInUse') }}
+            · {{ dashboardData?.assets.in_stock ?? '—' }} {{ t('dashboard.assetsInStock') }}
+            · {{ dashboardData?.assets.repair ?? '—' }} {{ t('dashboard.assetsInRepair') }}
+          </span>
+        </button>
 
-          <el-card
-            shadow="never"
-            class="dashboard-kpi-card dashboard-kpi-card--usage"
-            :class="{ 'is-interactive': can('assets.view') }"
-            :role="can('assets.view') ? 'button' : undefined"
-            :tabindex="can('assets.view') ? 0 : undefined"
-            @click="can('assets.view') && goToAssets({ status: 'in_use' })"
-            @keydown.enter="can('assets.view') && goToAssets({ status: 'in_use' })"
-            @keydown.space.prevent="can('assets.view') && goToAssets({ status: 'in_use' })"
-          >
-            <div class="dashboard-kpi-card__label">
-              <span class="dashboard-kpi-card__icon" aria-hidden="true"><CircleCheck /></span>
-              <span>{{ t('dashboard.inUseRate') }}</span>
-            </div>
-            <strong class="dashboard-kpi-card__value">{{ dashboardData ? `${inUseRate.toFixed(1)}%` : '—' }}</strong>
-            <div class="dashboard-kpi-card__support">{{ dashboardData?.assets.in_use ?? '—' }} {{ t('dashboard.assets') }} · {{ t('dashboard.currentlyInUse') }}</div>
-          </el-card>
+        <button
+          type="button"
+          class="dashboard-kpi-cell"
+          :class="{ 'is-interactive': can('racks.view') }"
+          :disabled="!can('racks.view')"
+          @click="can('racks.view') && openResourceLocations()"
+        >
+          <span class="dashboard-kpi-cell__label">
+            <span class="dashboard-kpi-cell__icon dashboard-kpi-cell__icon--capacity" aria-hidden="true"><DataAnalysis /></span>
+            <span>{{ t('dashboard.rackCapacity') }}</span>
+          </span>
+          <span class="dashboard-kpi-cell__value-row">
+            <strong class="dashboard-kpi-cell__value">
+              {{ dashboardData?.capacity_restricted ? t('dataScope.notAuthorized') : dashboardData ? `${rackUtilization.toFixed(1)}%` : '—' }}
+            </strong>
+          </span>
+          <span v-if="dashboardData && !dashboardData.capacity_restricted" class="dashboard-kpi-bar" aria-hidden="true">
+            <span
+              class="dashboard-kpi-bar__fill"
+              :class="`is-${rackUtilizationTone}`"
+              :style="{ width: `${utilization(rackUtilization)}%` }"
+            />
+          </span>
+          <span v-if="!dashboardData?.capacity_restricted" class="dashboard-kpi-cell__support">
+            {{ dashboardData?.racks.used_u ?? '—' }}/{{ dashboardData ? rackTotalU : '—' }} U
+            · {{ dashboardData?.data_centers?.total ?? '—' }} {{ t('dashboard.dataCenter') }} / {{ dashboardData?.racks.total ?? '—' }} {{ t('dashboard.racks') }}
+          </span>
+        </button>
 
-          <el-card
-            shadow="never"
-            class="dashboard-kpi-card dashboard-kpi-card--capacity"
-            :class="{ 'is-interactive': can('racks.view') }"
-            :role="can('racks.view') ? 'button' : undefined"
-            :tabindex="can('racks.view') ? 0 : undefined"
-            @click="can('racks.view') && openResourceLocations()"
-            @keydown.enter="can('racks.view') && openResourceLocations()"
-            @keydown.space.prevent="can('racks.view') && openResourceLocations()"
-          >
-            <div class="dashboard-kpi-card__label">
-              <span class="dashboard-kpi-card__icon" aria-hidden="true"><DataAnalysis /></span>
-              <span>{{ t('dashboard.rackCapacity') }}</span>
-            </div>
-            <strong class="dashboard-kpi-card__value">{{ dashboardData?.capacity_restricted ? t('dataScope.notAuthorized') : dashboardData ? `${rackUtilization.toFixed(1)}%` : '—' }}</strong>
-            <div v-if="!dashboardData?.capacity_restricted" class="dashboard-kpi-card__support">{{ dashboardData?.racks.used_u ?? '—' }} / {{ dashboardData ? rackTotalU : '—' }} U · {{ dashboardData?.racks.free_u ?? '—' }} {{ t('dashboard.freeCapacity') }}</div>
-          </el-card>
+        <button
+          v-if="can('faults.view')"
+          type="button"
+          class="dashboard-kpi-cell is-interactive"
+          @click="goToRepairs({ is_closed: 'false' })"
+        >
+          <span class="dashboard-kpi-cell__label">
+            <span
+              class="dashboard-kpi-cell__icon"
+              :class="openFaultCount > 0 ? 'dashboard-kpi-cell__icon--danger' : 'dashboard-kpi-cell__icon--muted'"
+              aria-hidden="true"
+            ><Warning /></span>
+            <span>{{ t('dashboard.openFaults') }}</span>
+          </span>
+          <span class="dashboard-kpi-cell__value-row">
+            <strong
+              class="dashboard-kpi-cell__value"
+              :class="{ 'is-danger': openFaultCount > 0, 'is-muted': dashboardData && openFaultCount === 0 }"
+            >{{ dashboardData?.alerts?.open_faults ?? '—' }}</strong>
+          </span>
+          <span class="dashboard-kpi-cell__support">
+            {{ openFaultCount > 0 ? t('dashboard.needsFollowUp') : t('dashboard.noOpenFaults') }}
+          </span>
+        </button>
 
-          <el-card
-            shadow="never"
-            class="dashboard-kpi-card dashboard-kpi-card--locations"
-            :class="{ 'is-interactive': can('racks.view') }"
-            :role="can('racks.view') ? 'button' : undefined"
-            :tabindex="can('racks.view') ? 0 : undefined"
-            @click="can('racks.view') && openResourceLocations()"
-            @keydown.enter="can('racks.view') && openResourceLocations()"
-            @keydown.space.prevent="can('racks.view') && openResourceLocations()"
-          >
-            <div class="dashboard-kpi-card__label">
-              <span class="dashboard-kpi-card__icon" aria-hidden="true"><OfficeBuilding /></span>
-              <span>{{ t('dashboard.locations') }}</span>
-            </div>
-            <strong class="dashboard-kpi-card__value">{{ dashboardData?.data_centers?.total ?? (dashboardData ? 0 : '—') }}</strong>
-            <div class="dashboard-kpi-card__support">{{ dashboardData?.racks.total ?? '—' }} {{ t('dashboard.racks') }} · {{ t('dashboard.activeInfrastructure') }}</div>
-          </el-card>
-        </section>
+        <button
+          v-else
+          type="button"
+          class="dashboard-kpi-cell"
+          :class="{ 'is-interactive': can('racks.view') }"
+          :disabled="!can('racks.view')"
+          @click="can('racks.view') && openResourceLocations()"
+        >
+          <span class="dashboard-kpi-cell__label">
+            <span class="dashboard-kpi-cell__icon dashboard-kpi-cell__icon--locations" aria-hidden="true"><OfficeBuilding /></span>
+            <span>{{ t('dashboard.locations') }}</span>
+          </span>
+          <span class="dashboard-kpi-cell__value-row">
+            <strong class="dashboard-kpi-cell__value">{{ dashboardData?.data_centers?.total ?? (dashboardData ? 0 : '—') }}</strong>
+          </span>
+          <span class="dashboard-kpi-cell__support">
+            {{ dashboardData?.racks.total ?? '—' }} {{ t('dashboard.racks') }} · {{ t('dashboard.activeInfrastructure') }}
+          </span>
+        </button>
 
-        <section class="dashboard-risk-section" aria-labelledby="dashboard-risk-title">
-          <div class="dashboard-section-heading">
-            <strong id="dashboard-risk-title">{{ t('dashboard.riskSummaryTitle') }}</strong>
-          </div>
-          <div class="dashboard-risk-grid">
-            <button
-              v-if="can('faults.view') && dashboardData?.alerts"
-              type="button"
-              class="dashboard-risk-item dashboard-risk-item--fault"
-              @click="goToRepairs({ is_closed: 'false' })"
-            >
-              <span class="dashboard-risk-item__icon" aria-hidden="true"><Warning /></span>
-              <span class="dashboard-risk-item__copy">
-                <small>{{ t('dashboard.openFaults') }}</small>
-                <strong>{{ dashboardData?.alerts.open_faults }}</strong>
-                <span>{{ dashboardData?.alerts.open_faults ? t('dashboard.needsFollowUp') : t('dashboard.noOpenFaults') }}</span>
-              </span>
-              <el-icon aria-hidden="true"><ArrowRight /></el-icon>
-            </button>
-            <button
-              v-if="can('licenses.view') && licenseSummary"
-              type="button"
-              class="dashboard-risk-item dashboard-risk-item--license"
-              @click="goToLicenses()"
-            >
-              <span class="dashboard-risk-item__icon" aria-hidden="true"><Key /></span>
-              <span class="dashboard-risk-item__copy">
-                <small>{{ t('dashboard.licenseRisk') }}</small>
-                <strong>{{ licenseRiskTotal }}</strong>
-                <span>{{ t('dashboard.expiredItems', { count: licenseSummary.expired }) }} · {{ t('dashboard.expiringItems', { count: licenseSummary.expiring }) }}</span>
-              </span>
-              <el-icon aria-hidden="true"><ArrowRight /></el-icon>
-            </button>
-            <div v-if="can('assets.view') && dashboardData" class="dashboard-risk-item dashboard-risk-item--maintenance">
-              <span class="dashboard-risk-item__icon" aria-hidden="true"><Timer /></span>
-              <div class="dashboard-risk-item__copy">
-                <small>{{ t('dashboard.warrantyRisk') }}</small>
-                <strong>{{ maintenanceRiskTotal }}</strong>
-                <div class="dashboard-maintenance-links">
-                  <button
-                    type="button"
-                    :title="t('dashboard.warrantyExpiredItems', { count: dashboardData.expiring.expired || 0 })"
-                    @click="goToRepairs({ tab: 'warranty', warranty: 'expired' })"
-                  >
-                    {{ t('dashboard.expiredItems', { count: dashboardData.expiring.expired || 0 }) }}
-                  </button>
-                  <span class="dashboard-maintenance-links__sep" aria-hidden="true">·</span>
-                  <button
-                    type="button"
-                    :title="t('dashboard.warrantyExpiring')"
-                    @click="goToRepairs({ tab: 'warranty', warranty: 'within_30_days' })"
-                  >
-                    {{ t('dashboard.warrantyWithin30Days', { count: dashboardData.expiring.within_30_days || 0 }) }}
-                  </button>
-                </div>
-              </div>
-            </div>
-            <button
-              v-if="inventorySummary"
-              type="button"
-              class="dashboard-risk-item dashboard-risk-item--inventory"
-              :class="{ 'is-static': !can('inventory.view') }"
-              :disabled="!can('inventory.view')"
-              @click="openInventory"
-            >
-              <span class="dashboard-risk-item__icon" aria-hidden="true"><DocumentChecked /></span>
-              <span class="dashboard-risk-item__copy">
-                <small>{{ t('dashboard.inventoryAttention') }}</small>
-                <strong>{{ inventorySummary.pending + inventorySummary.abnormal }}</strong>
-                <span>{{ t('dashboard.inventoryAttentionDetail', { pending: inventorySummary.pending, abnormal: inventorySummary.abnormal }) }}</span>
-              </span>
-              <el-icon v-if="can('inventory.view')" aria-hidden="true"><ArrowRight /></el-icon>
-            </button>
-          </div>
-        </section>
+        <button
+          type="button"
+          class="dashboard-kpi-cell"
+          :class="{ 'is-interactive': can('assets.view') || can('licenses.view') || can('inventory.view') }"
+          :disabled="!can('assets.view') && !can('licenses.view') && !can('inventory.view')"
+          @click="openTopRisk"
+        >
+          <span class="dashboard-kpi-cell__label">
+            <span
+              class="dashboard-kpi-cell__icon"
+              :class="nonFaultRiskTotal > 0 ? 'dashboard-kpi-cell__icon--warning' : 'dashboard-kpi-cell__icon--muted'"
+              aria-hidden="true"
+            ><Timer /></span>
+            <span>{{ t('dashboard.riskAttentionTotal') }}</span>
+          </span>
+          <span class="dashboard-kpi-cell__value-row">
+            <strong
+              class="dashboard-kpi-cell__value"
+              :class="{ 'is-warning': nonFaultRiskTotal > 0, 'is-muted': dashboardData && nonFaultRiskTotal === 0 }"
+            >{{ dashboardData ? nonFaultRiskTotal : '—' }}</strong>
+          </span>
+          <span class="dashboard-kpi-cell__support">
+            {{ riskBreakdownParts.length ? riskBreakdownParts.join(' · ') : t('dashboard.noRiskItems') }}
+          </span>
+        </button>
+      </section>
 
-        <section class="dashboard-analysis-grid">
-          <el-card shadow="never" class="dashboard-panel dashboard-panel--status">
+      <div class="dashboard-workbench" :class="{ 'dashboard-workbench--single': !hasAsideColumn }">
+        <div class="dashboard-workbench__main">
+          <el-card shadow="never" class="dashboard-panel dashboard-panel--structure">
             <template #header>
               <div class="dashboard-card-heading">
-                <strong>{{ t('dashboard.portfolioHealthTitle') }}</strong>
+                <strong>{{ t('dashboard.assetStructureTitle') }}</strong>
                 <el-button v-if="can('assets.view')" text type="primary" @click="goToAssets()">
-                  {{ t('common.details') }} <el-icon><ArrowRight /></el-icon>
+                  {{ t('dashboard.viewAssets') }} <el-icon><ArrowRight /></el-icon>
                 </el-button>
               </div>
             </template>
-            <DashboardDonut
-              v-if="dashboard"
-              :items="statusItems"
-              :total="statusTotal"
-              :center-label="t('dashboard.totalAssets')"
-              :selectable="can('assets.view')"
-              @select="openStatusDrilldown"
-            />
-            <div v-else class="dashboard-state" role="status">{{ dashboardError ? t('dashboard.dataLoadFailed') : t('common.loadingData') }}</div>
-          </el-card>
 
-          <el-card shadow="never" class="dashboard-panel dashboard-panel--types">
-            <template #header>
-              <div class="dashboard-card-heading">
-                <strong>{{ t('dashboard.assetMixTitle') }}</strong>
-              </div>
-            </template>
-            <ResourceState :loading="!dashboard && !dashboardError" :empty="Boolean(dashboard) && !typeItems.length" :empty-text="t('dashboard.noTypeData')">
-              <div class="dashboard-type-list">
-                <div v-for="item in typeItems" :key="item.type || item.label" class="dashboard-type-row">
-                  <div class="dashboard-type-row__label">
-                    <span>{{ item.label || item.type }}</span>
-                    <strong>{{ item.count }}</strong>
-                  </div>
-                  <div class="dashboard-type-row__track" role="progressbar" :aria-valuenow="item.count" aria-valuemin="0" :aria-valuemax="statusTotal">
-                    <span :style="{ width: `${typePercent(item)}%`, backgroundColor: item.color }"></span>
-                  </div>
+            <div class="dashboard-structure-grid">
+              <div class="dashboard-structure-col dashboard-structure-col--status">
+                <div class="dashboard-subhead">{{ t('dashboard.statusDistribution') }}</div>
+                <DashboardDonut
+                  v-if="dashboard"
+                  :items="statusItems"
+                  :total="statusTotal"
+                  :center-label="t('dashboard.totalAssets')"
+                  :selectable="can('assets.view')"
+                  @select="openStatusDrilldown"
+                />
+                <div v-else class="dashboard-state" role="status">
+                  {{ dashboardError ? t('dashboard.dataLoadFailed') : t('common.loadingData') }}
                 </div>
               </div>
-            </ResourceState>
-          </el-card>
-        </section>
 
-        <section class="dashboard-summary-grid">
+              <div class="dashboard-structure-col dashboard-structure-col--types">
+                <div class="dashboard-subhead">{{ t('dashboard.assetMixTitle') }}</div>
+                <ResourceState
+                  :loading="!dashboard && !dashboardError"
+                  :empty="Boolean(dashboard) && !typeItems.length"
+                  :empty-text="t('dashboard.noTypeData')"
+                >
+                  <div class="dashboard-type-list">
+                    <component
+                      :is="can('assets.view') ? 'button' : 'div'"
+                      v-for="item in typeItems"
+                      :key="item.device_type_id ?? item.type ?? item.label"
+                      :type="can('assets.view') ? 'button' : undefined"
+                      class="dashboard-type-row"
+                      :class="{ 'is-selectable': can('assets.view') }"
+                      @click="can('assets.view') && openTypeDrilldown(item)"
+                    >
+                      <div class="dashboard-type-row__label">
+                        <span>{{ item.label || item.type }}</span>
+                        <strong>{{ item.count }}</strong>
+                      </div>
+                      <div
+                        class="dashboard-type-row__track"
+                        role="progressbar"
+                        :aria-valuenow="item.count"
+                        aria-valuemin="0"
+                        :aria-valuemax="statusTotal"
+                      >
+                        <span :style="{ width: `${typePercent(item)}%`, backgroundColor: item.color }"></span>
+                      </div>
+                    </component>
+                  </div>
+                </ResourceState>
+              </div>
+            </div>
+          </el-card>
+
           <el-card shadow="never" class="dashboard-panel dashboard-panel--activity" :class="{ 'is-empty': !recentChangeItems.length }">
             <template #header>
               <div class="dashboard-card-heading">
@@ -439,7 +543,11 @@ function recentChangeLabel(action: string): string {
                 </el-button>
               </div>
             </template>
-            <ResourceState :loading="!dashboard && !dashboardError" :empty="Boolean(dashboard) && !recentChangeItems.length" :empty-text="t('dashboard.noAssetChanges')">
+            <ResourceState
+              :loading="!dashboard && !dashboardError"
+              :empty="Boolean(dashboard) && !recentChangeItems.length"
+              :empty-text="t('dashboard.noAssetChanges')"
+            >
               <div class="dashboard-activity-list">
                 <el-button
                   v-for="row in recentChangeItems"
@@ -454,27 +562,160 @@ function recentChangeLabel(action: string): string {
                   <time class="dashboard-activity-time">{{ dashboardDateTime(row.created_at) }}</time>
                   <span class="dashboard-activity-main">
                     <strong>{{ row.asset_no }} / {{ row.asset_name }}</strong>
-                    <small>{{ recentChangeLabel(row.action) }} · {{ row.location || t('dashboard.notMounted') }}</small>
+                    <small>{{ row.location || t('dashboard.notMounted') }} · {{ row.actor_name || t('dashboard.systemActor') }}</small>
                   </span>
                   <span class="dashboard-activity-meta">
-                    <span>{{ row.actor_name || t('dashboard.systemActor') }}</span>
                     <StatusTag :tone="recentChangeTagType(row.action)" :label="recentChangeLabel(row.action)" />
                   </span>
                 </el-button>
               </div>
             </ResourceState>
           </el-card>
+        </div>
 
-          <el-card v-if="can('faults.view')" shadow="never" class="dashboard-panel dashboard-panel--faults" :class="{ 'is-empty': !recentFaultItems.length }">
+        <aside v-if="hasAsideColumn" class="dashboard-workbench__aside">
+          <el-card v-if="showAttentionSection" shadow="never" class="dashboard-panel dashboard-panel--attention">
             <template #header>
               <div class="dashboard-card-heading">
-                <strong>{{ t('dashboard.faultActivityTitle') }}</strong>
-                <el-button text type="primary" @click="goToRepairs({ is_closed: 'false' })">
+                <strong>{{ t('dashboard.riskSummaryTitle') }}</strong>
+                <StatusTag
+                  v-if="dashboardData"
+                  :tone="totalAttentionCount > 0 ? 'warning' : 'success'"
+                  :label="totalAttentionCount > 0 ? t('dashboard.pendingItemsCount', { count: totalAttentionCount }) : t('dashboard.allClear')"
+                />
+              </div>
+            </template>
+
+            <div class="dashboard-attention-list">
+              <button
+                v-if="can('faults.view') && dashboardData?.alerts"
+                type="button"
+                class="dashboard-attention-row"
+                :class="openFaultCount > 0 ? 'is-danger' : 'is-clear'"
+                @click="goToRepairs({ is_closed: 'false' })"
+              >
+                <span class="dashboard-attention-row__icon" aria-hidden="true"><Warning /></span>
+                <span class="dashboard-attention-row__copy">
+                  <strong>{{ t('dashboard.openFaults') }}</strong>
+                  <small>{{ openFaultCount > 0 ? t('dashboard.needsFollowUp') : t('dashboard.noOpenFaults') }}</small>
+                </span>
+                <span class="dashboard-attention-row__count">{{ openFaultCount }}</span>
+                <el-icon class="dashboard-attention-row__arrow" aria-hidden="true"><ArrowRight /></el-icon>
+              </button>
+
+              <div
+                v-if="can('assets.view') && dashboardData"
+                class="dashboard-attention-row dashboard-attention-row--maintenance"
+                :class="maintenanceRiskTotal > 0 ? 'is-warning' : 'is-clear'"
+              >
+                <span class="dashboard-attention-row__icon" aria-hidden="true"><Timer /></span>
+                <div class="dashboard-attention-row__copy">
+                  <strong>{{ t('dashboard.warrantyRisk') }}</strong>
+                  <div class="dashboard-maintenance-links">
+                    <button
+                      type="button"
+                      :title="t('dashboard.warrantyExpiredItems', { count: dashboardData.expiring.expired || 0 })"
+                      @click="goToRepairs({ tab: 'warranty', warranty: 'expired' })"
+                    >
+                      {{ t('dashboard.expiredItems', { count: dashboardData.expiring.expired || 0 }) }}
+                    </button>
+                    <span class="dashboard-maintenance-links__sep" aria-hidden="true">·</span>
+                    <button
+                      type="button"
+                      :title="t('dashboard.warrantyExpiring')"
+                      @click="goToRepairs({ tab: 'warranty', warranty: 'within_30_days' })"
+                    >
+                      {{ t('dashboard.warrantyWithin30Days', { count: dashboardData.expiring.within_30_days || 0 }) }}
+                    </button>
+                  </div>
+                </div>
+                <span class="dashboard-attention-row__count">{{ maintenanceRiskTotal }}</span>
+                <button
+                  type="button"
+                  class="dashboard-attention-row__jump"
+                  :aria-label="t('dashboard.warrantyRisk')"
+                  @click="goToRepairs({ tab: 'warranty' })"
+                >
+                  <el-icon aria-hidden="true"><ArrowRight /></el-icon>
+                </button>
+              </div>
+
+              <button
+                v-if="can('licenses.view') && licenseSummary"
+                type="button"
+                class="dashboard-attention-row"
+                :class="licenseRiskTotal > 0 ? 'is-license' : 'is-clear'"
+                @click="goToLicenses()"
+              >
+                <span class="dashboard-attention-row__icon" aria-hidden="true"><Key /></span>
+                <span class="dashboard-attention-row__copy">
+                  <strong>{{ t('dashboard.licenseRisk') }}</strong>
+                  <small>{{ licenseRiskTotal > 0 ? `${t('dashboard.expiredItems', { count: licenseSummary.expired })} · ${t('dashboard.expiringItems', { count: licenseSummary.expiring })}` : t('dashboard.noLicenseRisk') }}</small>
+                </span>
+                <span class="dashboard-attention-row__count">{{ licenseRiskTotal }}</span>
+                <el-icon class="dashboard-attention-row__arrow" aria-hidden="true"><ArrowRight /></el-icon>
+              </button>
+
+              <button
+                v-if="inventorySummary"
+                type="button"
+                class="dashboard-attention-row"
+                :class="[inventoryAttentionTotal > 0 ? 'is-info' : 'is-clear', { 'is-static': !can('inventory.view') }]"
+                :disabled="!can('inventory.view')"
+                @click="openInventory"
+              >
+                <span class="dashboard-attention-row__icon" aria-hidden="true"><DocumentChecked /></span>
+                <span class="dashboard-attention-row__copy">
+                  <strong>{{ t('dashboard.inventoryAttention') }}</strong>
+                  <small>{{ t('dashboard.inventoryAttentionDetail', { pending: inventorySummary.pending, abnormal: inventorySummary.abnormal }) }}</small>
+                </span>
+                <span class="dashboard-attention-row__count">{{ inventoryAttentionTotal }}</span>
+                <el-icon v-if="can('inventory.view')" class="dashboard-attention-row__arrow" aria-hidden="true"><ArrowRight /></el-icon>
+              </button>
+            </div>
+          </el-card>
+
+          <el-card v-if="showQueuePanel" shadow="never" class="dashboard-panel dashboard-panel--queue">
+            <template #header>
+              <div class="dashboard-card-heading dashboard-card-heading--queue">
+                <div class="dashboard-queue-tabs" role="tablist">
+                  <button
+                    v-if="showFaultQueueTab"
+                    type="button"
+                    role="tab"
+                    class="dashboard-queue-tab"
+                    :class="{ 'is-active': activeQueueTab === 'faults' }"
+                    :aria-selected="activeQueueTab === 'faults'"
+                    @click="selectQueueTab('faults')"
+                  >
+                    <span>{{ t('dashboard.openFaults') }}</span>
+                    <em v-if="dashboardData">{{ recentFaultItems.length }}</em>
+                  </button>
+                  <button
+                    v-if="showWarrantyQueueTab"
+                    type="button"
+                    role="tab"
+                    class="dashboard-queue-tab"
+                    :class="{ 'is-active': activeQueueTab === 'expirations' }"
+                    :aria-selected="activeQueueTab === 'expirations'"
+                    @click="selectQueueTab('expirations')"
+                  >
+                    <span>{{ t('dashboard.upcomingWarrantyTab') }}</span>
+                    <em v-if="dashboardData">{{ upcomingExpirations.length }}</em>
+                  </button>
+                </div>
+                <el-button text type="primary" @click="openQueueViewAll">
                   {{ t('dashboard.viewAll') }} <el-icon><ArrowRight /></el-icon>
                 </el-button>
               </div>
             </template>
-            <ResourceState :loading="!dashboard && !dashboardError" :empty="Boolean(dashboard) && !recentFaultItems.length" :empty-text="t('dashboard.noOpenFaultList')">
+
+            <ResourceState
+              v-if="activeQueueTab === 'faults'"
+              :loading="!dashboard && !dashboardError"
+              :empty="Boolean(dashboard) && !recentFaultItems.length"
+              :empty-text="t('dashboard.noOpenFaultList')"
+            >
               <div class="dashboard-fault-list">
                 <el-button
                   v-for="row in recentFaultItems"
@@ -484,17 +725,45 @@ function recentChangeLabel(action: string): string {
                   class="dashboard-fault-item"
                   @click="openRecentFault(row)"
                 >
-                  <time class="dashboard-fault-time">{{ dashboardDateTime(row.occurred_at) }}</time>
                   <span class="dashboard-fault-main">
                     <strong>{{ row.asset_no }} / {{ row.asset_name }}</strong>
                     <small>{{ row.title }}</small>
+                    <time class="dashboard-fault-time">{{ dashboardDateTime(row.occurred_at) }}</time>
                   </span>
                   <StatusTag tone="warning" :label="t('status.open')" />
                 </el-button>
               </div>
             </ResourceState>
+
+            <ResourceState
+              v-else
+              :loading="!dashboard && !dashboardError"
+              :empty="Boolean(dashboard) && !upcomingExpirations.length"
+              :empty-text="t('dashboard.noUpcomingWarranty')"
+            >
+              <div class="dashboard-fault-list">
+                <el-button
+                  v-for="row in upcomingExpirations"
+                  :key="`${row.asset_id}-${row.expiry_date}`"
+                  text
+                  native-type="button"
+                  class="dashboard-fault-item"
+                  @click="openExpirationAsset(row)"
+                >
+                  <span class="dashboard-fault-main">
+                    <strong>{{ row.asset_no }} / {{ row.asset_name }}</strong>
+                    <small>{{ dashboardDate(row.expiry_date) }}</small>
+                  </span>
+                  <StatusTag
+                    :tone="expirationTone(row.days_remaining)"
+                    :label="expirationDaysLabel(row.days_remaining)"
+                  />
+                </el-button>
+              </div>
+            </ResourceState>
           </el-card>
-        </section>
+        </aside>
+      </div>
     </div>
   </PageContainer>
 </template>

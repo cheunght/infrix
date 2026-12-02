@@ -88,17 +88,19 @@ def _build_asset_distributions(scope):
     ]
 
     type_counts = assets.values(
-        type_name=Coalesce("asset_model__device_type__name", "standalone_device_type__name", Value("其他设备"))
-    ).annotate(count=Count("pk", distinct=True)).values_list("type_name", "count")
+        type_id=Coalesce("asset_model__device_type_id", "standalone_device_type_id"),
+        type_name=Coalesce("asset_model__device_type__name", "standalone_device_type__name", Value("其他设备")),
+    ).annotate(count=Count("pk", distinct=True)).values_list("type_id", "type_name", "count")
     type_distribution = [
         {
+            "device_type_id": type_id,
             "type": name,
             "label": name,
             "count": count,
             "color": TYPE_PALETTE[index % len(TYPE_PALETTE)],
         }
-        for index, (name, count) in enumerate(
-            sorted(type_counts, key=lambda item: (-item[1], item[0]))
+        for index, (type_id, name, count) in enumerate(
+            sorted(type_counts, key=lambda item: (-item[2], item[1]))
         )
     ]
     return {
