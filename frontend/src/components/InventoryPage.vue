@@ -1,19 +1,20 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute } from "vue-router";
 import {
   ArrowDown,
+  ArrowLeft,
   CircleCheck,
   Download,
   Edit,
-  Filter,
   Grid,
   MoreFilled,
   Tools,
   View,
 } from "@element-plus/icons-vue";
 import { ElMessageBox } from "element-plus/es/components/message-box/index.mjs";
+import ActiveFilterBar, { type ActiveFilterChip } from "./ActiveFilterBar.vue";
 import AssetQrScanner from "./AssetQrScanner.vue";
 import InventoryFieldworkPanel from "./InventoryFieldworkPanel.vue";
 import InventoryActionDialogs from "./inventory/InventoryActionDialogs.vue";
@@ -29,7 +30,6 @@ import PageContent from "./page/PageContent.vue";
 import PageHeader from "./page/PageHeader.vue";
 import PageSection from "./page/PageSection.vue";
 import PageToolbar from "./page/PageToolbar.vue";
-import ToolbarIconButton from "./page/ToolbarIconButton.vue";
 import { businessOptionLabel, INVENTORY_ITEM_STATUS_OPTIONS } from "../business-enums";
 import { useInventory } from "../composables/useInventory";
 import { useInventoryFieldwork } from "../composables/useInventoryFieldwork";
@@ -58,8 +58,6 @@ const actionDialogsRef = ref<{
 const scanPopoverVisible = ref(false);
 const scanReadyForNext = ref(false);
 const selectionSyncing = ref(false);
-const showItemFilters = ref(false);
-const itemFilterDraft = reactive({ status: "", resolutionStatus: "" });
 
 const inventory = useInventory(context);
 const fieldwork = useInventoryFieldwork(context, inventory, useRoute());
@@ -158,27 +156,65 @@ const scannedItemHint = computed(() => {
     : t("inventory.scanAlreadyCheckedHint");
 });
 
-const activeItemFilterCount = computed(() =>
-  Number(Boolean(itemStatus.value)) + Number(Boolean(itemResolutionStatus.value)),
-);
+const activeItemFilterChips = computed<ActiveFilterChip[]>(() => {
+  const chips: ActiveFilterChip[] = [];
+  if (itemStatus.value) {
+    chips.push({
+      key: "status",
+      label: `${t("inventory.result")}: ${businessOptionLabel(INVENTORY_ITEM_STATUS_OPTIONS, itemStatus.value)}`,
+    });
+  }
+  if (itemResolutionStatus.value) {
+    chips.push({
+      key: "resolutionStatus",
+      label: `${t("inventory.processStatus")}: ${resolutionStatusLabel(itemResolutionStatus.value)}`,
+    });
+  }
+  return chips;
+});
 
-function openItemFilters() {
-  itemFilterDraft.status = itemStatus.value;
-  itemFilterDraft.resolutionStatus = itemResolutionStatus.value;
-  showItemFilters.value = true;
-}
-
-function clearItemFilterDraft() {
-  itemFilterDraft.status = "";
-  itemFilterDraft.resolutionStatus = "";
-}
-
-function applyItemFilters() {
-  itemStatus.value = itemFilterDraft.status as typeof itemStatus.value;
-  itemResolutionStatus.value = itemFilterDraft.resolutionStatus as typeof itemResolutionStatus.value;
+function handleInlineItemFilterChange() {
   itemPage.value = 1;
   void loadItems();
-  showItemFilters.value = false;
+}
+
+function removeItemFilterChip(key: string) {
+  if (key === "status") itemStatus.value = "";
+  else if (key === "resolutionStatus") itemResolutionStatus.value = "";
+  itemPage.value = 1;
+  void loadItems();
+}
+
+const activeSummaryFilter = computed<"all" | "normal" | "exception" | "pending" | null>(() => {
+  if (!itemStatus.value && !itemResolutionStatus.value) return "all";
+  if (itemStatus.value === "normal" && !itemResolutionStatus.value) return "normal";
+  if (itemStatus.value === "pending" && !itemResolutionStatus.value) return "pending";
+  if (!itemStatus.value && itemResolutionStatus.value) return "exception";
+  return null;
+});
+
+function applySummaryFilter(preset: "all" | "normal" | "exception" | "pending") {
+  if (preset === "all") {
+    itemStatus.value = "";
+    itemResolutionStatus.value = "";
+  } else if (preset === "normal") {
+    itemStatus.value = activeSummaryFilter.value === "normal" ? "" : "normal";
+    itemResolutionStatus.value = "";
+  } else if (preset === "pending") {
+    itemStatus.value = activeSummaryFilter.value === "pending" ? "" : "pending";
+    itemResolutionStatus.value = "";
+  } else if (preset === "exception") {
+    if (activeSummaryFilter.value === "exception") {
+      itemStatus.value = "";
+      itemResolutionStatus.value = "";
+    } else {
+      itemStatus.value = "";
+      itemResolutionStatus.value =
+        (activeTask.value?.summary.resolution_pending ?? 0) > 0 ? "pending" : "resolved";
+    }
+  }
+  itemPage.value = 1;
+  void loadItems();
 }
 
 const showBatchSelectionColumn = computed(() => Boolean(
@@ -335,10 +371,6 @@ async function focusFieldworkSelected() {
   await fieldworkPanelRef.value?.focusSelected();
 }
 
-watch([() => activeTask.value?.id, fieldMode], () => {
-  showItemFilters.value = false;
-});
-
 watch(items, () => {
   itemTableRef.value?.clearSelection();
   clearBatchSelection();
@@ -360,7 +392,7 @@ onMounted(async () => {
           :description="taskScope(activeTask) + ' · ' + t('inventory.inspector') + ': ' + activeTask.inspector_name + (activeTask.completed_at ? ' · ' + t('inventory.completedAt') + ' ' + formatDateTime(activeTask.completed_at) : '')"
         >
           <template #leading>
-            <el-button link @click="closeTask">{{ t('common.back') }}</el-button>
+            <el-button link :icon="ArrowLeft" @click="closeTask">{{ t('common.back') }}</el-button>
           </template>
           <template #actions>
             <el-button :disabled="fieldwork.busy.value" :type="fieldMode ? 'primary' : 'default'" :plain="fieldMode" @click="fieldwork.setMode(!fieldMode)">{{ t(fieldMode ? 'inventory.tableMode' : 'inventory.fieldMode') }}</el-button>
@@ -373,16 +405,23 @@ onMounted(async () => {
               :disabled="exportingTaskId !== null"
               @click="exportTask()"
             >{{ t('common.export') }}</el-button>
-            <el-button
+            <el-tooltip
               v-if="can('inventory.manage') && activeTask.status === 'in_progress'"
-              type="primary"
-              :loading="taskCompleting"
-              :disabled="taskCompleting || activeTask.summary.pending > 0"
-              :title="activeTask.summary.pending > 0 ? t('inventory.pendingCannotComplete', { count: activeTask.summary.pending }) : undefined"
-              @click="completeTask"
+              :disabled="activeTask.summary.pending === 0"
+              :content="t('inventory.pendingCannotComplete', { count: activeTask.summary.pending })"
+              placement="bottom"
             >
-              {{ t('inventory.completeTask') }}
-            </el-button>
+              <span class="inventory-complete-wrap">
+                <el-button
+                  type="primary"
+                  :loading="taskCompleting"
+                  :disabled="taskCompleting || activeTask.summary.pending > 0"
+                  @click="completeTask"
+                >
+                  {{ t('inventory.completeTask') }}
+                </el-button>
+              </span>
+            </el-tooltip>
             <el-dropdown
               v-if="can('inventory.manage') && activeTask.status === 'completed'"
               trigger="click"
@@ -407,33 +446,58 @@ onMounted(async () => {
         </div>
         <PageSection v-if="!fieldMode" :title="t('inventory.taskSummary')">
           <section class="inventory-summary-strip" :aria-label="t('inventory.taskSummary')">
-            <div class="inventory-summary-metric">
+            <button
+              type="button"
+              class="inventory-summary-metric inventory-summary-metric--interactive"
+              :class="{ 'is-active': activeSummaryFilter === 'all' }"
+              @click="applySummaryFilter('all')"
+            >
               <span>{{ t('inventory.totalAssets') }}</span>
               <strong>{{ activeTask.summary.total }}</strong>
-            </div>
+            </button>
             <div class="inventory-summary-metric">
               <span>{{ t('inventory.checked') }}</span>
               <strong>{{ activeTask.summary.checked }}</strong>
             </div>
-            <div class="inventory-summary-metric">
+            <button
+              type="button"
+              class="inventory-summary-metric inventory-summary-metric--interactive"
+              :class="{ 'is-active': activeSummaryFilter === 'normal' }"
+              @click="applySummaryFilter('normal')"
+            >
               <span>{{ t('status.normal') }}</span>
               <strong>{{ activeTask.summary.normal }}</strong>
-            </div>
-            <div class="inventory-summary-metric inventory-summary-metric--warning">
+            </button>
+            <button
+              type="button"
+              class="inventory-summary-metric inventory-summary-metric--interactive inventory-summary-metric--warning"
+              :class="{ 'is-active': activeSummaryFilter === 'exception' }"
+              @click="applySummaryFilter('exception')"
+            >
               <span>{{ t('inventory.exception') }}</span>
               <strong>{{ activeTask.summary.exceptions }}</strong>
-            </div>
-            <div class="inventory-summary-metric">
+            </button>
+            <button
+              type="button"
+              class="inventory-summary-metric inventory-summary-metric--interactive"
+              :class="{ 'is-active': activeSummaryFilter === 'pending' }"
+              @click="applySummaryFilter('pending')"
+            >
               <span>{{ t('inventory.notCheckedShort') }}</span>
               <strong>{{ activeTask.summary.pending }}</strong>
-            </div>
+            </button>
             <div class="inventory-summary-progress">
               <div class="inventory-summary-progress__header">
                 <span>{{ t('inventory.completion') }}</span>
-                <strong>{{ activeTask.summary.checked }} / {{ activeTask.summary.total }}</strong>
+                <strong>{{ activeTask.summary.checked }} / {{ activeTask.summary.total }} ({{ Math.round(activeTask.summary.completion_rate) }}%)</strong>
               </div>
               <small>{{ t('inventory.unresolvedExceptions', { count: activeTask.summary.resolution_pending }) }}</small>
-              <el-progress :percentage="activeTask.summary.completion_rate" :stroke-width="6" :show-text="false" />
+              <el-progress
+                :percentage="activeTask.summary.completion_rate"
+                :status="activeTask.summary.completion_rate >= 100 ? 'success' : undefined"
+                :stroke-width="6"
+                :show-text="false"
+              />
             </div>
           </section>
         </PageSection>
@@ -451,7 +515,28 @@ onMounted(async () => {
               <SearchField v-model="itemSearch" :placeholder="t('inventory.taskAssetSearchPlaceholder')" :aria-label="t('inventory.taskAssetSearchPlaceholder')" @search="() => { itemPage = 1; loadItems(); }" />
             </template>
             <template #filters>
-              <ToolbarIconButton :icon="Filter" :label="t('asset.moreFilters')" :badge="activeItemFilterCount" @click="openItemFilters" />
+              <div class="page-toolbar__filter-group">
+                <el-select
+                  v-model="itemStatus"
+                  clearable
+                  class="toolbar-filter--sm"
+                  :placeholder="t('inventory.allInventoryResults')"
+                  :aria-label="t('inventory.result')"
+                  @change="handleInlineItemFilterChange"
+                >
+                  <el-option v-for="item in itemStatusOptions" :key="item.value" :label="item.label" :value="item.value" />
+                </el-select>
+                <el-select
+                  v-model="itemResolutionStatus"
+                  clearable
+                  class="toolbar-filter--sm"
+                  :placeholder="t('inventory.allResolutionStatuses')"
+                  :aria-label="t('inventory.processStatus')"
+                  @change="handleInlineItemFilterChange"
+                >
+                  <el-option v-for="item in itemResolutionStatusOptions" :key="item.value" :label="item.label" :value="item.value" />
+                </el-select>
+              </div>
             </template>
             <template v-if="activeTask.status === 'in_progress'" #actions>
               <el-popover v-if="activeTask.status === 'in_progress'" v-model:visible="scanPopoverVisible" placement="bottom-end" :width="380" trigger="click" @show="focusAssetScanner">
@@ -508,27 +593,12 @@ onMounted(async () => {
               </el-popover>
             </template>
           </PageToolbar>
-          <el-drawer v-model="showItemFilters" :title="t('asset.moreFilters')" size="360px" append-to-body>
-            <el-form label-position="top">
-              <el-form-item :label="t('inventory.allInventoryResults')">
-                <el-select v-model="itemFilterDraft.status" clearable :placeholder="t('inventory.allInventoryResults')">
-                  <el-option v-for="item in itemStatusOptions" :key="item.value" :label="item.label" :value="item.value" />
-                </el-select>
-              </el-form-item>
-              <el-form-item :label="t('inventory.allResolutionStatuses')">
-                <el-select v-model="itemFilterDraft.resolutionStatus" clearable :placeholder="t('inventory.allResolutionStatuses')">
-                  <el-option v-for="item in itemResolutionStatusOptions" :key="item.value" :label="item.label" :value="item.value" />
-                </el-select>
-              </el-form-item>
-            </el-form>
-            <template #footer>
-              <div class="page-filter-drawer__footer">
-                <el-button @click="clearItemFilterDraft">{{ t('common.clearFilters') }}</el-button>
-                <el-button @click="showItemFilters = false">{{ t('common.cancel') }}</el-button>
-                <el-button type="primary" @click="applyItemFilters">{{ t('asset.applyFilters') }}</el-button>
-              </div>
-            </template>
-          </el-drawer>
+          <ActiveFilterBar
+            class="inventory-active-filters"
+            :chips="activeItemFilterChips"
+            @remove="removeItemFilterChip"
+            @clear="resetItemFilters"
+          />
           <div v-if="selectedBatchItems.length" class="inventory-batch-bar" role="status" aria-live="polite">
             <span>{{ t('common.selectedItems', { count: selectedBatchItems.length }) }}</span>
             <el-button
@@ -582,20 +652,23 @@ onMounted(async () => {
                     </el-empty>
                   </template>
                   <el-table-column v-if="showBatchSelectionColumn" type="selection" width="48" :selectable="isBatchSelectable" />
-                  <el-table-column :label="t('asset.title')" min-width="240">
+                  <el-table-column :label="t('asset.title')" min-width="230">
                     <template #default="{ row }">
-                      <el-button link type="primary" class="inventory-asset-cell" @click.stop="openAssetDetail(row.asset)">
-                        {{ row.asset_no }} · {{ row.asset_name }}
-                      </el-button>
+                      <div class="inventory-asset-identity">
+                        <el-button link type="primary" class="inventory-asset-cell" @click.stop="openAssetDetail(row.asset)">
+                          {{ row.asset_name }}
+                        </el-button>
+                        <code class="inventory-asset-code">{{ row.asset_no }}</code>
+                      </div>
                     </template>
                   </el-table-column>
-                  <el-table-column :label="t('inventory.accountLocation')" min-width="250">
+                  <el-table-column :label="t('inventory.accountLocation')" min-width="220" show-overflow-tooltip>
                     <template #default="{ row }">{{ locationText(row) }}</template>
                   </el-table-column>
-                  <el-table-column :label="t('inventory.result')" width="130">
+                  <el-table-column :label="t('inventory.result')" width="124">
                     <template #default="{ row }"><StatusTag :tone="statusTagType(row.status)" :label="businessOptionLabel(INVENTORY_ITEM_STATUS_OPTIONS, row.status)" /></template>
                   </el-table-column>
-                  <el-table-column :label="t('inventory.exception')" width="105">
+                  <el-table-column :label="t('inventory.exception')" width="104">
                     <template #default="{ row }">
                       <StatusTag
                         v-if="isExceptionStatus(row.status)"
@@ -605,12 +678,12 @@ onMounted(async () => {
                       <span v-else>—</span>
                     </template>
                   </el-table-column>
-                  <el-table-column :label="t('inventory.processResult')" width="140">
+                  <el-table-column :label="t('inventory.processResult')" width="136" show-overflow-tooltip>
                     <template #default="{ row }">
                       {{ row.resolution_status === 'resolved' ? resolutionActionLabel(row.resolution_action) : '—' }}
                     </template>
                   </el-table-column>
-                  <el-table-column :label="t('common.operation')" fixed="right" width="84">
+                  <el-table-column :label="t('common.operation')" fixed="right" width="104">
                     <template #default="{ row }">
                       <div class="ep-table-actions">
                         <el-button-group>
@@ -622,14 +695,7 @@ onMounted(async () => {
                             @click="openPrimaryItemAction(row)"
                           />
                           <TableIconButton
-                            v-if="itemCanEditException(row) && !itemPrimaryAction(row)"
-                            :icon="Edit"
-                            :label="t('inventory.editResult')"
-                            type="primary"
-                            @click="openItem(row)"
-                          />
-                          <TableIconButton
-                            v-if="itemCanEditException(row) && itemPrimaryAction(row)"
+                            v-if="itemCanEditException(row)"
                             :icon="Edit"
                             :label="t('inventory.editResult')"
                             type="primary"
@@ -660,6 +726,29 @@ onMounted(async () => {
 </template>
 
 <style scoped>
+.inventory-complete-wrap { display: inline-flex; }
+.inventory-summary-metric--interactive {
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  background: transparent;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+.inventory-summary-metric--interactive:hover,
+.inventory-summary-metric--interactive:focus-visible {
+  border-color: var(--el-border-color-light);
+  background: var(--el-fill-color-light);
+  outline: none;
+}
+.inventory-summary-metric--interactive.is-active {
+  border-color: var(--el-color-primary-light-5);
+  background: var(--el-color-primary-light-9);
+}
+.inventory-active-filters { margin-top: var(--space-sm); margin-bottom: 0; }
+.inventory-asset-identity { display: grid; gap: 2px; min-width: 0; }
+.inventory-asset-code { display: inline-block; width: fit-content; padding: 0 5px; border-radius: var(--radius-sm); background: var(--el-fill-color-light); color: var(--el-text-color-secondary); font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 11px; line-height: 17px; }
 .inventory-field-task-progress { display: grid; grid-template-columns: 1fr auto; gap: 8px 12px; font-size: 12px; padding: 12px 0; }
 .inventory-field-task-progress > span { color: var(--el-text-color-secondary); }
 .inventory-field-task-progress > .el-progress { grid-column: 1 / -1; }

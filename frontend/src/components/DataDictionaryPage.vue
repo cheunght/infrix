@@ -16,6 +16,8 @@ import FormDialogShell from "./FormDialogShell.vue";
 import FieldHelp from "./FieldHelp.vue";
 import type { SettingsContext } from "../page-context";
 import { useDataDictionary } from "../composables/useDataDictionary";
+import { useUnsavedDialogGuard } from "../composables/useUnsavedDialogGuard";
+import { validateFormAndScroll } from "../form-validation";
 
 const props = defineProps<{ context: SettingsContext }>();
 const { t } = useI18n();
@@ -128,10 +130,16 @@ function clearDictionarySearch() {
 }
 
 async function submitDictionary() {
-  const valid = await formRef.value?.validate().catch(() => false);
-  if (valid !== true) return;
+  if (!(await validateFormAndScroll(formRef.value))) return;
   await saveDictionary();
 }
+
+const dictionaryDialogGuard = useUnsavedDialogGuard({
+  visible: showDictionaryModal,
+  saving: dictionarySaving,
+  snapshot: () => JSON.stringify(dictionaryForm.value),
+  resetOn: [() => editingDictionary.value?.id, dictionarySection],
+});
 
 const panelId = useId();
 watch(() => route.query.tab, syncRouteSection, { immediate: true });
@@ -212,29 +220,46 @@ onMounted(() => {
               </el-button>
             </el-empty>
           </template>
-          <el-table-column prop="name" :label="localizedDictionaryLabel" min-width="220" />
-          <el-table-column :label="dictionaryAttributeLabel" width="160">
-            <template #default="{ row }">{{ row.code || "—" }}</template>
+          <el-table-column prop="name" :label="localizedDictionaryLabel" min-width="220" show-overflow-tooltip />
+          <el-table-column :label="dictionaryAttributeLabel" width="168" show-overflow-tooltip>
+            <template #default="{ row }">
+              <code v-if="row.code" class="dict-code-pill">{{ row.code }}</code>
+              <span v-else class="dict-empty-cell">—</span>
+            </template>
           </el-table-column>
           <el-table-column :label="t('common.status')" width="100">
             <template #default="{ row }">
               <StatusTag :tone="row.is_active ? 'success' : 'info'" :label="row.is_active ? t('status.active') : t('status.inactive')" />
             </template>
           </el-table-column>
-          <el-table-column :label="dictionaryCountLabel" width="110">
+          <el-table-column :label="dictionaryCountLabel" width="110" align="center">
             <template #default="{ row }">
-              {{ dictionarySection === "manufacturers" ? (row.assets_count || 0) : (row.spare_parts_count || 0) }}
+              <span class="dict-count-cell">{{ dictionarySection === "manufacturers" ? (row.assets_count || 0) : (row.spare_parts_count || 0) }}</span>
             </template>
           </el-table-column>
-          <el-table-column v-if="dictionarySection === 'manufacturers'" prop="licenses_count" :label="t('settings.licenseCount')" width="110" />
-          <el-table-column v-if="dictionarySection === 'manufacturers'" prop="spare_parts_count" :label="t('settings.spareCount')" width="110" />
+          <el-table-column v-if="dictionarySection === 'manufacturers'" prop="licenses_count" :label="t('settings.licenseCount')" width="110" align="center">
+            <template #default="{ row }">
+              <span class="dict-count-cell">{{ row.licenses_count || 0 }}</span>
+            </template>
+          </el-table-column>
+          <el-table-column v-if="dictionarySection === 'manufacturers'" prop="spare_parts_count" :label="t('settings.spareCount')" width="110" align="center">
+            <template #default="{ row }">
+              <span class="dict-count-cell">{{ row.spare_parts_count || 0 }}</span>
+            </template>
+          </el-table-column>
           <el-table-column v-if="canManage()" :label="t('common.operation')" width="116" fixed="right">
             <template #default="{ row }">
               <div class="ep-table-actions">
                 <el-button-group>
                   <TableIconButton :icon="Edit" :label="t('common.edit')" type="primary" :disabled="dictionaryActionId === row.id" @click="openDictionaryModal(row)" />
                   <TableIconButton :icon="row.is_active ? CircleClose : CircleCheck" :label="row.is_active ? t('status.inactive') : t('status.active')" :disabled="dictionaryActionId === row.id" @click="toggleDictionary(row)" />
-                  <TableIconButton :icon="Delete" :label="t('common.delete')" type="danger" :disabled="dictionaryActionId === row.id || dictionaryItemUsed(row)" @click="deleteDictionary(row)" />
+                  <TableIconButton
+                    :icon="Delete"
+                    :label="dictionaryItemUsed(row) ? t('customFieldSet.deleteBlocked') : t('common.delete')"
+                    type="danger"
+                    :disabled="dictionaryActionId === row.id || dictionaryItemUsed(row)"
+                    @click="deleteDictionary(row)"
+                  />
                 </el-button-group>
               </div>
             </template>
@@ -253,6 +278,7 @@ onMounted(() => {
     :close-on-click-modal="false"
     :close-on-press-escape="!dictionarySaving"
     :close-disabled="dictionarySaving"
+    :confirm-close="dictionaryDialogGuard.confirmClose"
   >
     <el-form ref="formRef" class="horizontal-form" :model="dictionaryForm" :rules="dictionaryFormRules" label-position="right" :validate-on-rule-change="false" @submit.prevent="submitDictionary">
       <section class="form-dialog__section">
@@ -275,10 +301,36 @@ onMounted(() => {
       </section>
     </el-form>
     <template #footer>
-      <el-button :disabled="dictionarySaving" @click="closeDictionaryModal">{{ t("common.cancel") }}</el-button>
+      <el-button :disabled="dictionarySaving" @click="dictionaryDialogGuard.requestClose()">{{ t("common.cancel") }}</el-button>
       <el-button type="primary" :loading="dictionarySaving" :disabled="dictionarySaving" @click="submitDictionary">
         {{ editingDictionary ? t("common.save") : t("common.create") }}
       </el-button>
     </template>
   </FormDialogShell>
 </template>
+
+<style scoped>
+.dict-code-pill {
+  display: inline-block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--el-fill-color-light);
+  border: 1px solid var(--el-border-color-lighter);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 12px;
+  color: var(--el-text-color-regular);
+  vertical-align: middle;
+}
+
+.dict-empty-cell {
+  color: var(--el-text-color-placeholder);
+}
+
+.dict-count-cell {
+  font-variant-numeric: tabular-nums;
+}
+</style>

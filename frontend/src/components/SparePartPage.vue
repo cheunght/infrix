@@ -2,8 +2,8 @@
 import { computed, nextTick, reactive, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { formatSystemDateTime, systemDatePickerFormat } from "../system-settings";
-import type { FormInstance, FormRules } from "element-plus";
-import { Delete, Download, Edit, Filter, MoreFilled, Operation, Switch, Tickets, TopRight, Upload } from "@element-plus/icons-vue";
+import { ElMessage, type FormInstance, type FormRules } from "element-plus";
+import { CopyDocument, Delete, Download, Edit, Filter, MoreFilled, Operation, Switch, Tickets, TopRight, Upload } from "@element-plus/icons-vue";
 import PagedTable from "./PagedTable.vue";
 import SearchField from "./SearchField.vue";
 import PageContainer from "./page/PageContainer.vue";
@@ -104,35 +104,89 @@ const activeSpareFilterCount = computed(() =>
   Number(Boolean(spareListDataCenter.value)) +
   Number(Boolean(spareListRoom.value)),
 );
+const filterLabelMap = reactive({ category: "", manufacturer: "", dataCenter: "", room: "" });
+const filterDraftLabelMap = reactive({ category: "", manufacturer: "", dataCenter: "", room: "" });
 const activeSpareFilterChips = computed<ActiveFilterChip[]>(() => {
   const chips: ActiveFilterChip[] = [];
   if (spareCategory.value) {
     const item = (spareCategories.value as SparePartCategory[]).find((row) => String(row.id) === spareCategory.value);
-    chips.push({ key: "category", label: `${t("spare.spareType")}: ${item?.name || spareCategory.value}` });
+    chips.push({ key: "category", label: `${t("spare.spareType")}: ${filterLabelMap.category || item?.name || spareCategory.value}` });
   }
   if (spareManufacturer.value) {
     const item = (manufacturers.value as DictionaryItem[]).find((row) => String(row.id) === spareManufacturer.value);
-    chips.push({ key: "manufacturer", label: `${t("asset.manufacturer")}: ${item?.name || spareManufacturer.value}` });
+    chips.push({ key: "manufacturer", label: `${t("asset.manufacturer")}: ${filterLabelMap.manufacturer || item?.name || spareManufacturer.value}` });
   }
   if (spareListDataCenter.value) {
     const item = (dataCenters.value as DataCenter[]).find((row) => String(row.id) === spareListDataCenter.value);
-    chips.push({ key: "dataCenter", label: `${t("common.dataCenter")}: ${item?.name || spareListDataCenter.value}` });
+    chips.push({ key: "dataCenter", label: `${t("common.dataCenter")}: ${filterLabelMap.dataCenter || item?.name || spareListDataCenter.value}` });
   }
   if (spareListRoom.value) {
     const item = (spareRooms.value as ServerRoom[]).find((row) => String(row.id) === spareListRoom.value);
-    chips.push({ key: "room", label: `${t("common.room")}: ${item?.name || spareListRoom.value}` });
+    chips.push({ key: "room", label: `${t("common.room")}: ${filterLabelMap.room || item?.name || spareListRoom.value}` });
   }
   return chips;
 });
 
+function pickSpareFilterOption(
+  field: "category" | "manufacturer" | "dataCenter" | "room",
+  option: SearchableSelectOption | SearchableSelectOption[] | null,
+) {
+  const selected = Array.isArray(option) ? option[0] : option;
+  filterDraftLabelMap[field] = selected?.label || "";
+  if (field === "dataCenter") {
+    spareFilterDraft.room = "";
+    filterDraftLabelMap.room = "";
+  }
+}
+
 function removeSpareFilterChip(key: string) {
-  if (key === "category") spareCategory.value = "";
-  else if (key === "manufacturer") spareManufacturer.value = "";
-  else if (key === "dataCenter") {
+  if (key === "category") {
+    spareCategory.value = "";
+    filterLabelMap.category = "";
+  } else if (key === "manufacturer") {
+    spareManufacturer.value = "";
+    filterLabelMap.manufacturer = "";
+  } else if (key === "dataCenter") {
     spareListDataCenter.value = "";
     spareListRoom.value = "";
-  } else if (key === "room") spareListRoom.value = "";
+    filterLabelMap.dataCenter = "";
+    filterLabelMap.room = "";
+  } else if (key === "room") {
+    spareListRoom.value = "";
+    filterLabelMap.room = "";
+  }
   searchSpareParts();
+}
+
+function handleResetSpareFilters() {
+  filterLabelMap.category = "";
+  filterLabelMap.manufacturer = "";
+  filterLabelMap.dataCenter = "";
+  filterLabelMap.room = "";
+  resetSpareFilters();
+}
+
+function spareSecondaryMeta(row: SparePart): string {
+  return [row.category_name, row.model].filter(Boolean).join(" · ");
+}
+
+async function copySpareCode(code: string) {
+  const value = String(code || "").trim();
+  if (!value) return;
+  try {
+    await navigator.clipboard.writeText(value);
+    ElMessage.success(t("common.copied"));
+  } catch {
+    ElMessage.error(t("common.copyFailed"));
+  }
+}
+
+function handleSpareRowCommand(row: SparePart, command: string) {
+  if (command === "edit") openSparePartModal(row);
+  else if (command === "transfer") openSpareOperation(row, "transfer");
+  else if (command === "adjustment") openSpareOperation(row, "adjustment");
+  else if (command === "scrap") openSpareOperation(row, "scrap");
+  else if (command === "delete") deleteSparePart(row);
 }
 const selectedFilterCategoryOption = computed(() => optionFrom(spareCategories.value as SparePartCategory[], spareFilterDraft.category, mapCategory));
 const selectedFilterManufacturerOption = computed(() => optionFrom(manufacturers.value as DictionaryItem[], spareFilterDraft.manufacturer, mapDictionary));
@@ -296,6 +350,10 @@ function openSpareFilters() {
   spareFilterDraft.manufacturer = spareManufacturer.value;
   spareFilterDraft.dataCenter = spareListDataCenter.value;
   spareFilterDraft.room = spareListRoom.value;
+  filterDraftLabelMap.category = filterLabelMap.category;
+  filterDraftLabelMap.manufacturer = filterLabelMap.manufacturer;
+  filterDraftLabelMap.dataCenter = filterLabelMap.dataCenter;
+  filterDraftLabelMap.room = filterLabelMap.room;
   showSpareFilters.value = true;
 }
 function clearSpareFilterDraft() {
@@ -303,11 +361,18 @@ function clearSpareFilterDraft() {
   spareFilterDraft.manufacturer = "";
   spareFilterDraft.dataCenter = "";
   spareFilterDraft.room = "";
+  filterDraftLabelMap.category = "";
+  filterDraftLabelMap.manufacturer = "";
+  filterDraftLabelMap.dataCenter = "";
+  filterDraftLabelMap.room = "";
 }
 function clearSpareFilterRoomIfNeeded() {
   if (!spareFilterDraft.dataCenter || !spareFilterDraft.room) return;
   const room = (spareRooms.value as ServerRoom[]).find((item) => String(item.id) === spareFilterDraft.room);
-  if (room && String(room.data_center) !== spareFilterDraft.dataCenter) spareFilterDraft.room = "";
+  if (room && String(room.data_center) !== spareFilterDraft.dataCenter) {
+    spareFilterDraft.room = "";
+    filterDraftLabelMap.room = "";
+  }
 }
 function applySpareFilters() {
   clearSpareFilterRoomIfNeeded();
@@ -315,6 +380,10 @@ function applySpareFilters() {
   spareManufacturer.value = spareFilterDraft.manufacturer;
   spareListDataCenter.value = spareFilterDraft.dataCenter;
   spareListRoom.value = spareFilterDraft.room;
+  filterLabelMap.category = spareFilterDraft.category ? filterDraftLabelMap.category : "";
+  filterLabelMap.manufacturer = spareFilterDraft.manufacturer ? filterDraftLabelMap.manufacturer : "";
+  filterLabelMap.dataCenter = spareFilterDraft.dataCenter ? filterDraftLabelMap.dataCenter : "";
+  filterLabelMap.room = spareFilterDraft.room ? filterDraftLabelMap.room : "";
   searchSpareParts();
   showSpareFilters.value = false;
 }
@@ -385,7 +454,7 @@ watch(showSpareOperationModal, (open, wasOpen) => { if (!open && wasOpen) refres
         <ActiveFilterBar
           :chips="activeSpareFilterChips"
           @remove="removeSpareFilterChip"
-          @clear="resetSpareFilters"
+          @clear="handleResetSpareFilters"
         />
         <ResourceState :error="spareListError" @retry="retrySpareList">
           <template #error="{ error }">
@@ -397,7 +466,7 @@ watch(showSpareOperationModal, (open, wasOpen) => { if (!open && wasOpen) refres
             <template #empty>
               <span v-if="spareListLoading">{{ t('common.loadingData') }}</span>
               <el-empty v-else :image-size="56" :description="hasSpareFilters ? t('spare.noMatchingSpares') : t('spare.noSpares')">
-                <el-button v-if="hasSpareFilters" link type="primary" @click="resetSpareFilters">{{ t('common.clearFilters') }}</el-button>
+                <el-button v-if="hasSpareFilters" link type="primary" @click="handleResetSpareFilters">{{ t('common.clearFilters') }}</el-button>
                 <el-button v-else-if="can('spares.manage')" type="primary" size="small" @click="openSparePartModal()">{{ t('spare.addSpare') }}</el-button>
               </el-empty>
             </template>
@@ -433,34 +502,80 @@ watch(showSpareOperationModal, (open, wasOpen) => { if (!open && wasOpen) refres
                 </div>
               </template>
             </el-table-column>
-            <el-table-column prop="name" :label="t('spare.listName')" min-width="220" />
-            <el-table-column :label="t('spare.manufacturer')" min-width="135">
-              <template #default="{ row }">{{ row.manufacturer_name || t('common.notAvailable') }}</template>
-            </el-table-column>
-            <el-table-column :label="t('spare.storageLocation')" min-width="210">
-              <template #default="{ row }">{{ row.storage_location || t('common.notAvailable') }}</template>
-            </el-table-column>
-            <el-table-column :label="t('spare.globalStockQuantity')" width="126" align="center">
+            <el-table-column :label="t('spare.listName')" min-width="240">
               <template #default="{ row }">
-                <div class="spare-stock-cell">
-                  <span>{{ row.total_quantity == null ? t('dataScope.notAuthorized') : `${row.total_quantity} ${spareUnitLabel(row.unit)}` }}</span>
-                  <StatusTag v-if="row.is_low_stock" size="small" tone="warning" :label="t('spare.lowStock')" />
+                <div class="spare-identity-cell">
+                  <el-button link type="primary" class="spare-identity-cell__name" @click="openTransactionDrawer(row)">
+                    {{ row.name }}
+                  </el-button>
+                  <div class="spare-identity-cell__meta">
+                    <code v-if="row.code" class="spare-code-pill">{{ row.code }}</code>
+                    <span v-if="spareSecondaryMeta(row)">{{ spareSecondaryMeta(row) }}</span>
+                  </div>
                 </div>
               </template>
             </el-table-column>
-            <el-table-column :label="t('spare.outbound')" width="88">
+            <el-table-column :label="t('spare.manufacturer')" min-width="130" show-overflow-tooltip>
+              <template #default="{ row }">{{ row.manufacturer_name || t('common.notAvailable') }}</template>
+            </el-table-column>
+            <el-table-column :label="t('spare.storageLocation')" min-width="180" show-overflow-tooltip>
+              <template #default="{ row }">{{ row.storage_location || t('common.notAvailable') }}</template>
+            </el-table-column>
+            <el-table-column :label="t('spare.globalStockQuantity')" width="150" align="center">
               <template #default="{ row }">
-                <TableIconButton v-if="can('spares.manage')" :icon="TopRight" :label="t('spare.outbound')" type="primary" :disabled="deletingSparePartId === row.id" @click="openSpareOperation(row, 'outbound')" />
+                <div class="spare-stock-cell">
+                  <div class="spare-stock-cell__top">
+                    <strong>{{ row.total_quantity == null ? t('dataScope.notAuthorized') : `${row.total_quantity} ${spareUnitLabel(row.unit)}` }}</strong>
+                    <StatusTag v-if="row.is_low_stock" size="small" tone="warning" :label="t('spare.lowStock')" />
+                  </div>
+                  <span v-if="row.safety_stock > 0" class="spare-stock-cell__safety">
+                    {{ t('spare.safetyStock') }} {{ row.safety_stock }}
+                  </span>
+                </div>
               </template>
             </el-table-column>
-            <el-table-column :label="t('common.operation')" fixed="right" width="116">
+            <el-table-column :label="t('common.operation')" fixed="right" width="148">
               <template #default="{ row }">
-                <div v-if="can('spares.manage')" class="ep-table-actions">
+                <div class="ep-table-actions">
                   <el-button-group>
-                    <TableIconButton :icon="Edit" :label="t('common.edit')" type="primary" :disabled="deletingSparePartId === row.id" @click="openSparePartModal(row)" />
-                    <TableIconButton :icon="Operation" :label="t('spare.adjustStock')" :disabled="deletingSparePartId === row.id" @click="openSpareOperation(row, 'adjustment')" />
-                    <TableIconButton :icon="Delete" :label="t('common.delete')" type="danger" :loading="deletingSparePartId === row.id" :disabled="deletingSparePartId === row.id" @click="deleteSparePart(row)" />
+                    <TableIconButton
+                      v-if="can('spares.manage')"
+                      :icon="Upload"
+                      :label="t('spare.inbound')"
+                      type="primary"
+                      :disabled="deletingSparePartId === row.id"
+                      @click="openSpareOperation(row, 'inbound')"
+                    />
+                    <TableIconButton
+                      v-if="can('spares.manage')"
+                      :icon="TopRight"
+                      :label="(row.total_quantity ?? 0) <= 0 ? t('spare.outOfStock') : t('spare.outbound')"
+                      :disabled="deletingSparePartId === row.id || (row.total_quantity ?? 0) <= 0"
+                      @click="openSpareOperation(row, 'outbound')"
+                    />
+                    <TableIconButton
+                      :icon="Tickets"
+                      :label="t('spare.viewTransactions')"
+                      @click="openTransactionDrawer(row)"
+                    />
                   </el-button-group>
+                  <el-dropdown
+                    v-if="can('spares.manage')"
+                    trigger="click"
+                    placement="bottom-end"
+                    @command="handleSpareRowCommand(row, $event)"
+                  >
+                    <el-button link :icon="MoreFilled" :aria-label="t('common.more')" :title="t('common.more')" :disabled="deletingSparePartId === row.id" @click.stop />
+                    <template #dropdown>
+                      <el-dropdown-menu>
+                        <el-dropdown-item command="edit" :icon="Edit">{{ t('common.edit') }}</el-dropdown-item>
+                        <el-dropdown-item command="transfer" :icon="Switch">{{ t('spare.transfer') }}</el-dropdown-item>
+                        <el-dropdown-item command="adjustment" :icon="Operation">{{ t('spare.adjustStock') }}</el-dropdown-item>
+                        <el-dropdown-item command="scrap" :disabled="(row.total_quantity ?? 0) <= 0" class="infrix-dropdown-item--danger">{{ t('spare.scrap') }}</el-dropdown-item>
+                        <el-dropdown-item command="delete" :icon="Delete" divided class="infrix-dropdown-item--danger">{{ t('common.delete') }}</el-dropdown-item>
+                      </el-dropdown-menu>
+                    </template>
+                  </el-dropdown>
                 </div>
               </template>
             </el-table-column>
@@ -482,6 +597,7 @@ watch(showSpareOperationModal, (open, wasOpen) => { if (!open && wasOpen) refres
             :base-query="{ is_active: 'all' }"
             :placeholder="t('spare.spareType')"
             clearable
+            @select="pickSpareFilterOption('category', $event)"
           />
         </el-form-item>
         <el-form-item :label="t('spare.manufacturer')">
@@ -494,9 +610,10 @@ watch(showSpareOperationModal, (open, wasOpen) => { if (!open && wasOpen) refres
             :base-query="{ is_active: 'all' }"
             :placeholder="t('spare.manufacturer')"
             clearable
+            @select="pickSpareFilterOption('manufacturer', $event)"
           />
         </el-form-item>
-        <el-form-item :label="t('spare.initialDataCenter')">
+        <el-form-item :label="t('common.dataCenter')">
           <SearchableSelect
             v-model="spareFilterDraft.dataCenter"
             :request="context.request"
@@ -504,12 +621,12 @@ watch(showSpareOperationModal, (open, wasOpen) => { if (!open && wasOpen) refres
             :map-option="mapDataCenter"
             :selected-option="selectedFilterDataCenterOption"
             :base-query="{ is_active: 'all' }"
-            :placeholder="t('spare.initialDataCenter')"
+            :placeholder="t('common.dataCenter')"
             clearable
-            @select="spareFilterDraft.room = ''"
+            @select="pickSpareFilterOption('dataCenter', $event)"
           />
         </el-form-item>
-        <el-form-item :label="t('spare.initialRoom')">
+        <el-form-item :label="t('common.room')">
           <SearchableSelect
             v-model="spareFilterDraft.room"
             :request="context.request"
@@ -517,8 +634,9 @@ watch(showSpareOperationModal, (open, wasOpen) => { if (!open && wasOpen) refres
             :map-option="mapRoom"
             :selected-option="selectedFilterRoomOption"
             :base-query="{ data_center: spareFilterDraft.dataCenter, is_active: 'all' }"
-            :placeholder="t('spare.initialRoom')"
+            :placeholder="t('common.room')"
             clearable
+            @select="pickSpareFilterOption('room', $event)"
           />
         </el-form-item>
       </el-form>
@@ -630,8 +748,30 @@ watch(showSpareOperationModal, (open, wasOpen) => { if (!open && wasOpen) refres
       <template #footer><el-button :disabled="spareOperationSaving" @click="showSpareOperationModal = false">{{ t('common.cancel') }}</el-button><el-button type="primary" :disabled="operationCannotOperate || spareOperationSaving" :loading="spareOperationSaving" @click="saveSpareOperation">{{ t('spare.saveTransaction') }}</el-button></template>
     </ActionDialogShell>
 
-    <el-drawer v-model="transactionDrawerOpen" :title="t('spare.transactionTitle')" size="620px" destroy-on-close>
-      <div v-if="selectedPart" class="spare-transaction-drawer-title"><div><strong>{{ selectedPart.name }}</strong><span class="form-hint">{{ selectedPart.category_name }} · {{ spareUnitLabel(selectedPart.unit) }}</span></div><el-button v-if="can('spares.export')" class="toolbar-secondary-action" :icon="Download" :loading="exportingSpares" :disabled="exportingSpares" @click="exportSpareTransactions(selectedPart.id)">{{ t('spare.exportTransactions') }}</el-button></div>
+    <el-drawer v-model="transactionDrawerOpen" :title="t('spare.transactionTitle')" size="min(720px, 94vw)" append-to-body destroy-on-close>
+      <div v-if="selectedPart" class="spare-transaction-drawer-title">
+        <div class="spare-transaction-drawer-identity">
+          <strong>{{ selectedPart.name }}</strong>
+          <div class="spare-transaction-drawer-meta">
+            <button
+              v-if="selectedPart.code"
+              type="button"
+              class="spare-copy-chip"
+              :title="t('common.copyValue', { value: selectedPart.code })"
+              @click="copySpareCode(selectedPart.code)"
+            >
+              <span>{{ selectedPart.code }}</span>
+              <el-icon aria-hidden="true"><CopyDocument /></el-icon>
+            </button>
+            <span class="form-hint">{{ selectedPart.category_name }} · {{ spareUnitLabel(selectedPart.unit) }}</span>
+          </div>
+        </div>
+        <div class="spare-transaction-drawer-actions">
+          <el-button v-if="can('spares.manage')" size="small" type="primary" plain :icon="Upload" @click="openSpareOperation(selectedPart, 'inbound')">{{ t('spare.inbound') }}</el-button>
+          <el-button v-if="can('spares.manage')" size="small" :icon="TopRight" :disabled="(selectedPart.total_quantity ?? 0) <= 0" @click="openSpareOperation(selectedPart, 'outbound')">{{ t('spare.outbound') }}</el-button>
+          <el-button v-if="can('spares.export')" size="small" :icon="Download" :loading="exportingSpares" :disabled="exportingSpares" @click="exportSpareTransactions(selectedPart.id)">{{ t('spare.exportTransactions') }}</el-button>
+        </div>
+      </div>
       <div v-if="selectedPart" class="spare-detail-summary">
         <div><span>{{ t('spare.spareCode') }}</span><strong>{{ selectedPart.code }}</strong></div>
         <div><span>{{ t('spare.spareType') }}</span><strong>{{ selectedPart.category_name }}</strong></div>
@@ -661,10 +801,10 @@ watch(showSpareOperationModal, (open, wasOpen) => { if (!open && wasOpen) refres
           <el-table-column :label="t('spare.changeQuantity')" width="92" align="right"><template #default="{ row }"><span class="spare-ledger-delta" :class="{ 'is-positive': row.quantity_delta > 0, 'is-negative': row.quantity_delta < 0 }">{{ transactionQuantityLabel(row) }}</span></template></el-table-column>
           <el-table-column :label="t('spare.changedBefore')" width="82" align="right"><template #default="{ row }">{{ row.before_quantity }} {{ spareUnitLabel(row.unit) }}</template></el-table-column>
           <el-table-column :label="t('spare.changedAfter')" width="82" align="right"><template #default="{ row }">{{ row.after_quantity }} {{ spareUnitLabel(row.unit) }}</template></el-table-column>
-          <el-table-column prop="operator_name" :label="t('spare.operator')" width="100" />
-          <el-table-column :label="t('common.reason')" min-width="140">
+          <el-table-column prop="operator_name" :label="t('spare.operator')" width="100" show-overflow-tooltip />
+          <el-table-column :label="t('common.reason')" min-width="140" show-overflow-tooltip>
             <template #default="{ row }">
-              <span class="spare-ledger-reason">{{ row.reference || (row.notes ? t('spare.transactionReason') : t('common.notAvailable')) }}</span>
+              <span class="spare-ledger-reason">{{ row.reference || row.notes || t('common.notAvailable') }}</span>
             </template>
           </el-table-column>
         </el-table>
@@ -676,24 +816,37 @@ watch(showSpareOperationModal, (open, wasOpen) => { if (!open && wasOpen) refres
 
 <style scoped>
 .spare-list-content { min-width: 0; }
+.spare-identity-cell { display: grid; gap: 3px; min-width: 0; }
+.spare-identity-cell__name { justify-content: flex-start; padding: 0; height: auto; font-weight: 600; text-align: left; }
+.spare-identity-cell__name :deep(span) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.spare-identity-cell__meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; color: var(--el-text-color-secondary); font-size: var(--font-size-xs); line-height: 18px; }
+.spare-code-pill { display: inline-block; padding: 0 5px; border-radius: var(--radius-sm); background: var(--el-fill-color-light); color: var(--el-text-color-secondary); font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 11px; }
+.spare-stock-cell { display: inline-flex; flex-direction: column; align-items: center; gap: 2px; font-variant-numeric: tabular-nums; }
+.spare-stock-cell__top { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.spare-stock-cell__safety { color: var(--el-text-color-secondary); font-size: 11px; line-height: 16px; }
+.spare-location-total-hint { padding-top: 2px; color: var(--el-text-color-secondary); font-size: var(--font-size-xs); }
 .spare-inline-error {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-start;
   gap: 12px;
-  margin-bottom: 12px;
-  padding: 10px 12px;
+  margin: 8px 0 0;
+  padding: 8px 10px;
   border: 1px solid var(--el-color-danger-light-5);
   border-radius: var(--el-border-radius-base);
   background: var(--el-color-danger-light-9);
   color: var(--el-color-danger);
   font-size: var(--font-size-xs);
 }
-.spare-stock-cell { display: inline-flex; align-items: center; justify-content: center; gap: 6px; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.spare-location-total-hint { padding-top: 2px; color: var(--el-text-color-secondary); font-size: 12px; }
-.spare-inline-error { justify-content: flex-start; margin: 8px 0 0; padding: 8px 10px; }
 .spare-inline-error .el-button { margin-left: auto; }
 .spare-transaction-error { margin-bottom: 12px; }
+.spare-transaction-drawer-title { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 14px; }
+.spare-transaction-drawer-identity { display: grid; gap: 4px; min-width: 0; }
+.spare-transaction-drawer-identity strong { font-size: 16px; line-height: 22px; color: var(--el-text-color-primary); }
+.spare-transaction-drawer-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.spare-copy-chip { display: inline-flex; align-items: center; gap: 4px; padding: 1px 6px; border: 1px solid var(--el-border-color-light); border-radius: var(--radius-sm); background: var(--el-fill-color-light); color: var(--el-text-color-primary); font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: var(--font-size-xs); cursor: pointer; transition: border-color 0.14s ease, color 0.14s ease; }
+.spare-copy-chip:hover { border-color: var(--el-color-primary-light-5); color: var(--el-color-primary); }
+.spare-transaction-drawer-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .spare-transaction-filters { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 14px 0 12px; }
 .spare-transaction-type-filter { width: 128px; }
 .spare-transaction-date-filter { width: 252px; }
@@ -701,8 +854,6 @@ watch(showSpareOperationModal, (open, wasOpen) => { if (!open && wasOpen) refres
 .spare-ledger-delta.is-positive { color: var(--el-color-success); }
 .spare-ledger-delta.is-negative { color: var(--el-color-warning); }
 .spare-ledger-reason { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.spare-transaction-drawer-title > div { display: grid; min-width: 0; gap: 2px; }
-.spare-transaction-drawer-title > .el-button { margin-left: auto; }
 .spare-detail-summary {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -714,7 +865,7 @@ watch(showSpareOperationModal, (open, wasOpen) => { if (!open && wasOpen) refres
   background: var(--el-fill-color-extra-light);
 }
 .spare-detail-summary > div { display: grid; gap: 2px; min-width: 0; }
-.spare-detail-summary span { color: var(--el-text-color-secondary); font-size: 12px; }
+.spare-detail-summary span { color: var(--el-text-color-secondary); font-size: var(--font-size-xs); }
 .spare-detail-summary strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .spare-detail-summary__notes { grid-column: 1 / -1; }
 .spare-detail-summary__notes strong { white-space: normal; overflow-wrap: anywhere; }

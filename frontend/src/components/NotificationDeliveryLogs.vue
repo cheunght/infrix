@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import PagedTable from "./PagedTable.vue";
+import StatusTag from "./StatusTag.vue";
 import type { SettingsContext } from "../page-context";
 import { isAbortError, pageItems, pageTotal, type PageResult } from "../api";
 import { formatSystemDate } from "../system-settings";
@@ -75,8 +76,21 @@ async function load(allowPageClamp = true) {
   }
 }
 
+const hasStatusFilter = computed(() => Boolean(statusFilter.value));
+
 function state(value: string | undefined) {
   return t(`operations.${value || "unavailable"}`);
+}
+
+function deliveryStatusTone(value: string | undefined): "success" | "danger" | "warning" | "info" {
+  if (value === "sent") return "success";
+  if (value === "failed") return "danger";
+  if (value === "sending" || value === "pending" || value === "unknown") return "warning";
+  return "info";
+}
+
+function clearStatusFilter() {
+  changeStatus("");
 }
 
 function deliveryFailure(value: string | undefined) {
@@ -117,22 +131,52 @@ defineExpose({ busy, statusFilter, load, changeStatus });
     <div class="settings-maintenance__intro">
       <p>{{ t("settings.mailDeliveryDescription") }}</p>
     </div>
-    <el-alert v-if="error" :title="error" type="error" :closable="false" />
-    <el-table class="notification-delivery__table" v-loading="busy" :data="rows" :empty-text="t('common.noData')">
-      <el-table-column :label="t('operations.deliveryType')">
+    <el-alert v-if="error" :title="t('common.dataLoadFailed')" type="error" show-icon :closable="false">
+      <template #default>
+        <span>{{ error }}</span>
+        <el-button link type="danger" :loading="busy" @click="load()">{{ t("common.retry") }}</el-button>
+      </template>
+    </el-alert>
+    <el-table v-else class="notification-delivery__table" v-loading="busy" :data="rows" table-layout="fixed">
+      <template #empty>
+        <span v-if="busy">{{ t("common.loadingData") }}</span>
+        <el-empty
+          v-else
+          :image-size="56"
+          :description="hasStatusFilter ? t('operations.noMatchingDeliveries') : t('operations.noDeliveries')"
+        >
+          <el-button v-if="hasStatusFilter" link type="primary" @click="clearStatusFilter">{{ t("common.clearFilters") }}</el-button>
+        </el-empty>
+      </template>
+      <el-table-column :label="t('operations.deliveryType')" min-width="140" show-overflow-tooltip>
         <template #default="{ row }">{{ row.delivery_type === "daily_digest" ? t("operations.dailyDigest") : row.delivery_type }}</template>
       </el-table-column>
-      <el-table-column prop="window_date" :label="t('operations.deliveryDate')">
-        <template #default="{ row }">{{ windowDate(row.window_date) }}</template>
+      <el-table-column prop="window_date" :label="t('operations.deliveryDate')" width="128">
+        <template #default="{ row }"><span class="delivery-tabular">{{ windowDate(row.window_date) }}</span></template>
       </el-table-column>
-      <el-table-column :label="t('common.status')"><template #default="{ row }">{{ state(row.status) }}</template></el-table-column>
-      <el-table-column prop="attempts" :label="t('operations.attempts')" width="100" />
-      <el-table-column prop="recipient_count" :label="t('operations.recipientCount')" width="100" />
-      <el-table-column :label="t('operations.failureReason')"><template #default="{ row }">{{ deliveryFailure(row.error_code) }}</template></el-table-column>
-      <el-table-column :label="t('operations.attemptedAt')" min-width="180"><template #default="{ row }">{{ props.context.formatDateTime(row.attempted_at) }}</template></el-table-column>
-      <el-table-column :label="t('operations.sentAt')" min-width="180"><template #default="{ row }">{{ props.context.formatDateTime(row.sent_at) }}</template></el-table-column>
+      <el-table-column :label="t('common.status')" width="144">
+        <template #default="{ row }">
+          <StatusTag :tone="deliveryStatusTone(row.status)" :label="state(row.status)" />
+        </template>
+      </el-table-column>
+      <el-table-column prop="attempts" :label="t('operations.attempts')" width="96" align="center">
+        <template #default="{ row }"><span class="delivery-tabular">{{ row.attempts }}</span></template>
+      </el-table-column>
+      <el-table-column prop="recipient_count" :label="t('operations.recipientCount')" width="96" align="center">
+        <template #default="{ row }"><span class="delivery-tabular">{{ row.recipient_count }}</span></template>
+      </el-table-column>
+      <el-table-column :label="t('operations.failureReason')" min-width="180" show-overflow-tooltip>
+        <template #default="{ row }">{{ deliveryFailure(row.error_code) }}</template>
+      </el-table-column>
+      <el-table-column :label="t('operations.attemptedAt')" min-width="172">
+        <template #default="{ row }"><span class="delivery-tabular">{{ props.context.formatDateTime(row.attempted_at) }}</span></template>
+      </el-table-column>
+      <el-table-column :label="t('operations.sentAt')" min-width="172">
+        <template #default="{ row }"><span class="delivery-tabular">{{ props.context.formatDateTime(row.sent_at) }}</span></template>
+      </el-table-column>
     </el-table>
     <PagedTable
+      v-if="!error"
       v-model:current-page="page"
       v-model:page-size="pageSize"
       :total="total"
@@ -142,3 +186,9 @@ defineExpose({ busy, statusFilter, load, changeStatus });
     />
   </div>
 </template>
+
+<style scoped>
+.delivery-tabular {
+  font-variant-numeric: tabular-nums;
+}
+</style>

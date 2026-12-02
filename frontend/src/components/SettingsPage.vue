@@ -118,9 +118,11 @@ const activeAuditFilterChips = computed<ActiveFilterChip[]>(() => {
     });
   }
   if (auditFilters.value.action) {
+    const matchedAction = auditActionOptions.find((item) => item.value === auditFilters.value.action);
+    const actionText = matchedAction ? t(matchedAction.labelKey) : auditFilters.value.action;
     chips.push({
       key: "action",
-      label: `${t("settings.action")}: ${auditFilters.value.action}`,
+      label: `${t("settings.action")}: ${actionText}`,
     });
   }
   if (auditFilters.value.start || auditFilters.value.end) {
@@ -243,6 +245,20 @@ function openAuditDetail(log: AuditLog) {
   auditDetailVisible.value = true;
 }
 
+function auditActionTagType(action: string | undefined): "success" | "warning" | "danger" | "info" {
+  const normalized = String(action || "").toLowerCase();
+  if (normalized.includes("delete") || normalized.includes("remove") || normalized.includes("reset") || normalized.includes("restore")) {
+    return "danger";
+  }
+  if (normalized.includes("create") || normalized.includes("add") || normalized.includes("import")) {
+    return "success";
+  }
+  if (normalized.includes("update") || normalized.includes("edit") || normalized.includes("change") || normalized.includes("disable") || normalized.includes("assign")) {
+    return "warning";
+  }
+  return "info";
+}
+
 </script>
 
 <template>
@@ -321,13 +337,19 @@ function openAuditDetail(log: AuditLog) {
                 </el-empty>
               </template>
               <el-table-column prop="created_at" :label="t('common.time')" width="178"><template #default="{ row }">{{ formatAuditDateTime(row.created_at) }}</template></el-table-column>
-              <el-table-column prop="actor_display_name" :label="t('settings.actor')" width="138" />
-              <el-table-column :label="t('settings.resource')" width="108"><template #default="{ row }">{{ resourceLabel(row.resource_type) }}</template></el-table-column>
-              <el-table-column :label="t('settings.action')" width="108"><template #default="{ row }">{{ auditLogActionLabel(row) }}</template></el-table-column>
-              <el-table-column :label="t('settings.object')" min-width="180">
-                <template #default="{ row }">{{ auditObjectLabel(row) }}</template>
+              <el-table-column prop="actor_display_name" :label="t('settings.actor')" width="138" show-overflow-tooltip />
+              <el-table-column :label="t('settings.resource')" width="112" show-overflow-tooltip><template #default="{ row }">{{ resourceLabel(row.resource_type) }}</template></el-table-column>
+              <el-table-column :label="t('settings.action')" width="112">
+                <template #default="{ row }">
+                  <el-tag size="small" effect="plain" :type="auditActionTagType(row.action)">{{ auditLogActionLabel(row) }}</el-tag>
+                </template>
               </el-table-column>
-              <el-table-column :label="t('settings.changeSummary')" min-width="320">
+              <el-table-column :label="t('settings.object')" min-width="180" show-overflow-tooltip>
+                <template #default="{ row }">
+                  <el-button link type="primary" class="audit-object-link" @click="openAuditDetail(row)">{{ auditObjectLabel(row) }}</el-button>
+                </template>
+              </el-table-column>
+              <el-table-column :label="t('settings.changeSummary')" min-width="320" show-overflow-tooltip>
                 <template #default="{ row }">
                   <span class="audit-change-summary">{{ auditChangeSummary(row) }}</span>
                 </template>
@@ -393,7 +415,7 @@ function openAuditDetail(log: AuditLog) {
 
     <SystemMaintenancePage v-else-if="settingsSection === 'maintenance' && can('settings.view')" :context="context.systemMaintenance" />
 
-    <el-drawer v-model="auditDetailVisible" class="audit-detail-drawer" :title="t('settings.auditDetail')" size="680px" destroy-on-close>
+    <el-drawer v-model="auditDetailVisible" class="audit-detail-drawer" :title="t('settings.auditDetail')" size="min(680px, 94vw)" append-to-body destroy-on-close>
       <template v-if="selectedAuditLog && selectedAuditDetail">
         <div class="audit-detail-intro">
           <strong>{{ selectedAuditDetail.summary }}</strong>
@@ -449,3 +471,19 @@ function openAuditDetail(log: AuditLog) {
 
   </div>
 </template>
+
+<style scoped>
+.audit-object-link {
+  max-width: 100%;
+  justify-content: flex-start;
+  height: auto;
+  padding: 0;
+  font-weight: 500;
+}
+
+.audit-object-link :deep(span) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+</style>

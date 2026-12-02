@@ -33,10 +33,15 @@ const smtpTestRecipientError = computed(() => {
         :label="systemSettingLabel('smtp_enabled', t)"
         :error="errors.smtp_enabled"
       >
-        <el-switch
-          v-model="form.smtp_enabled"
-          :disabled="!context.can('settings.manage') || systemSettingsSaving"
-        />
+        <div class="settings-system__switch-row">
+          <el-switch
+            v-model="form.smtp_enabled"
+            :disabled="!context.can('settings.manage') || systemSettingsSaving"
+          />
+          <span class="settings-system__switch-label">
+            {{ form.smtp_enabled ? t("status.enabled") : t("status.disabled") }}
+          </span>
+        </div>
       </el-form-item>
       <el-form-item
         :label="systemSettingLabel('smtp_security_mode', t)"
@@ -173,7 +178,7 @@ const smtpTestRecipientError = computed(() => {
               type="primary"
               plain
               :loading="systemSmtpTesting"
-              :disabled="systemSmtpTesting"
+              :disabled="systemSmtpTesting || Boolean(smtpTestRecipientError)"
               @click="context.testSystemSmtp"
               >{{ t("settings.smtpTest") }}</el-button
             >
@@ -186,3 +191,16 @@ const smtpTestRecipientError = computed(() => {
     </div>
   </section>
 </template>
+
+<style scoped>
+.settings-system__switch-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.settings-system__switch-label {
+  font-size: 13px;
+  color: var(--el-text-color-secondary);
+}
+</style>

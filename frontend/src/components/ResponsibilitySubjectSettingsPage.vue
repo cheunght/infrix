@@ -2,6 +2,7 @@
 import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { CircleCheck, CircleClose, Delete, Edit } from "@element-plus/icons-vue";
+import type { FormInstance, FormRules } from "element-plus";
 import FormDialogShell from "./FormDialogShell.vue";
 import PagedTable from "./PagedTable.vue";
 import PeopleImportDialog from "./PeopleImportDialog.vue";
@@ -11,6 +12,8 @@ import TableIconButton from "./TableIconButton.vue";
 import SearchableSelect, { type SearchableSelectOption } from "./SearchableSelect.vue";
 import type { SettingsContext } from "../page-context";
 import type { OrganizationSettingsState } from "../composables/useOrganizationSettings";
+import { useUnsavedDialogGuard } from "../composables/useUnsavedDialogGuard";
+import { validateFormAndScroll } from "../form-validation";
 import type { Department, Person } from "../types";
 
 const props = defineProps<{ context: SettingsContext; organization: OrganizationSettingsState }>();
@@ -63,6 +66,26 @@ const modalTitle = computed(() =>
 const assetsDrawerOpen = ref(false);
 const assetsDrawerPerson = ref<Person | null>(null);
 const assetsDrawerOffboarding = ref(false);
+const personFormRef = ref<FormInstance>();
+
+const personFormRules = computed<FormRules>(() => ({
+  name: [
+    { required: true, whitespace: true, message: t("overlay.enterName"), trigger: "blur" },
+    { max: 160, message: t("overlay.nameMax"), trigger: "blur" },
+  ],
+}));
+
+const personDialogGuard = useUnsavedDialogGuard({
+  visible: showModal,
+  saving,
+  snapshot: () => JSON.stringify(form.value),
+  resetOn: [() => editingSubject.value?.id],
+});
+
+async function submitPerson() {
+  if (!(await validateFormAndScroll(personFormRef.value))) return;
+  await saveSubject();
+}
 
 function openPersonAssets(person: Person, offboarding = false) {
   if (!canViewAssets.value) return;
@@ -181,7 +204,7 @@ function clearFilters() {
         <el-table-column :label="t('settings.personAccount')" min-width="150" show-overflow-tooltip>
           <template #default="{ row }">{{ accountLabel(row) }}</template>
         </el-table-column>
-        <el-table-column prop="asset_count" :label="t('settings.personAssets')" width="96">
+        <el-table-column prop="asset_count" :label="t('settings.personAssets')" width="96" align="center">
           <template #default="{ row }">
             <el-button
               v-if="canViewAssets"
@@ -224,10 +247,19 @@ function clearFilters() {
       :close-on-click-modal="false"
       :close-on-press-escape="!saving"
       :close-disabled="saving"
+      :confirm-close="personDialogGuard.confirmClose"
     >
-      <el-form label-position="top" class="dialog-grid-form" @submit.prevent="saveSubject">
+      <el-form
+        ref="personFormRef"
+        :model="form"
+        :rules="personFormRules"
+        :validate-on-rule-change="false"
+        label-position="top"
+        class="dialog-grid-form"
+        @submit.prevent="submitPerson"
+      >
         <div class="dialog-grid-form__grid">
-          <el-form-item :label="t('settings.personName')" required :error="formErrors.name">
+          <el-form-item :label="t('settings.personName')" prop="name" required :error="formErrors.name">
             <el-input v-model="form.name" maxlength="160" show-word-limit :disabled="saving" autocomplete="off" />
           </el-form-item>
           <el-form-item :label="t('settings.personEmployeeNo')" :error="formErrors.employee_no">
@@ -259,8 +291,8 @@ function clearFilters() {
         </div>
       </el-form>
       <template #footer>
-        <el-button :disabled="saving" @click="showModal = false">{{ t("common.cancel") }}</el-button>
-        <el-button type="primary" :loading="saving" :disabled="saving" @click="saveSubject">{{ editingSubject ? t("common.save") : t("common.create") }}</el-button>
+        <el-button :disabled="saving" @click="personDialogGuard.requestClose()">{{ t("common.cancel") }}</el-button>
+        <el-button type="primary" :loading="saving" :disabled="saving" @click="submitPerson">{{ editingSubject ? t("common.save") : t("common.create") }}</el-button>
       </template>
     </FormDialogShell>
 

@@ -2,7 +2,16 @@
 import { computed, ref } from "vue";
 import type { TableInstance, TableColumnCtx } from "element-plus";
 import { useI18n } from "vue-i18n";
-import { CircleCheck, CircleClose, Delete, Edit, FolderAdd, Grid } from "@element-plus/icons-vue";
+import {
+  CircleCheck,
+  CircleClose,
+  Delete,
+  Edit,
+  FolderAdd,
+  Grid,
+  OfficeBuilding,
+} from "@element-plus/icons-vue";
+import ActiveFilterBar, { type ActiveFilterChip } from "./ActiveFilterBar.vue";
 import ResourceState from "./ResourceState.vue";
 import SearchField from "./SearchField.vue";
 import SearchableSelect, { type SearchableSelectOption } from "./SearchableSelect.vue";
@@ -60,6 +69,7 @@ type LocationTreeRow = {
 
 const treeProps = { children: "children" };
 const locationTable = ref<TableInstance>();
+const allExpanded = ref(true);
 
 function toggleLocationRow(row: LocationTreeRow, column: TableColumnCtx<LocationTreeRow>, event: MouseEvent) {
   if (!row.children?.length || column?.columnKey === "actions") return;
@@ -68,7 +78,9 @@ function toggleLocationRow(row: LocationTreeRow, column: TableColumnCtx<Location
 }
 
 function locationRowClass({ row }: { row: LocationTreeRow }) {
-  return row.children?.length ? "location-row--expandable" : "";
+  const classes = [row.nodeType === "data-center" ? "location-row--center" : "location-row--room"];
+  if (row.children?.length) classes.push("location-row--expandable");
+  return classes.join(" ");
 }
 
 const roomCapacityById = computed(() => new Map(
@@ -140,12 +152,58 @@ const locationRows = computed<LocationTreeRow[]>(() => {
   });
 });
 
-  const hasLocationFilters = computed(() => Boolean(
-    locationSearch.value.trim() ||
-    locationType.value ||
-    locationStatus.value ||
-    locationDataCenter.value,
-  ));
+const hasExpandableCenters = computed(() =>
+  locationRows.value.some((row) => Boolean(row.children?.length)),
+);
+
+function toggleAllExpansion() {
+  const next = !allExpanded.value;
+  allExpanded.value = next;
+  for (const row of locationRows.value) {
+    if (row.children?.length) {
+      locationTable.value?.toggleRowExpansion(row, next);
+    }
+  }
+}
+
+const hasLocationFilters = computed(() => Boolean(
+  locationSearch.value.trim() ||
+  locationType.value ||
+  locationStatus.value ||
+  locationDataCenter.value,
+));
+
+const activeLocationFilterChips = computed<ActiveFilterChip[]>(() => {
+  const chips: ActiveFilterChip[] = [];
+  if (locationType.value) {
+    chips.push({
+      key: "type",
+      label: `${t("common.type")}: ${locationType.value === "data-center" ? t("location.dataCenter") : t("location.room")}`,
+    });
+  }
+  if (locationDataCenter.value) {
+    chips.push({
+      key: "dataCenter",
+      label: `${t("location.dataCenter")}: ${selectedLocationDataCenterOption.value?.label || locationDataCenter.value}`,
+    });
+  }
+  if (locationStatus.value) {
+    chips.push({
+      key: "status",
+      label: `${t("common.status")}: ${locationStatus.value === "active" ? t("status.active") : t("status.inactive")}`,
+    });
+  }
+  return chips;
+});
+
+function removeLocationFilterChip(key: string) {
+  if (key === "type") void context.changeLocationType("");
+  else if (key === "dataCenter") {
+    locationDataCenter.value = "";
+    void context.changeLocationDataCenter();
+  } else if (key === "status") void context.changeLocationStatus("");
+}
+
 const emptyDescription = computed(() =>
   hasLocationFilters.value ? t("location.noMatchingLocations") : t("location.noLocations"),
 );
@@ -154,11 +212,25 @@ function locationAssetCount(row: LocationTreeRow) {
   return row.assets_count == null ? t("dataScope.notAuthorized") : row.assets_count;
 }
 
+function roomUtilizationPercent(row: LocationTreeRow): number | null {
+  if (row.nodeType !== "room" || facilitySummary.value?.capacity_restricted) return null;
+  if (!row.is_active || !row.total_u || row.used_u == null) return null;
+  return Math.min(100, Math.max(0, Math.round((row.used_u / row.total_u) * 1000) / 10));
+}
+
+function roomUtilizationTone(pct: number): "danger" | "warning" | "primary" {
+  if (pct >= 85) return "danger";
+  if (pct >= 70) return "warning";
+  return "primary";
+}
+
 function locationCapacity(row: LocationTreeRow) {
   if (row.nodeType === "data-center") return t("location.roomsCount", { count: row.rooms_count ?? 0 });
   if (facilitySummary.value?.capacity_restricted) return t("dataScope.notAuthorized");
-  if (!row.is_active || row.total_u == null || row.used_u == null) return "—";
-  return `${row.used_u} / ${row.total_u} U`;
+  if (!row.is_active || row.total_u == null || row.used_u == null) {
+    return row.racks_count != null ? t("location.racksCount", { count: row.racks_count }) : "—";
+  }
+  return `${row.used_u}/${row.total_u} U`;
 }
 
 function roomHasAssociations(row: LocationTreeRow) {
@@ -260,6 +332,18 @@ function handleRoomCommand(row: LocationTreeRow, command: string) {
               </el-select>
             </div>
           </template>
+          <template #actions>
+            <el-button v-if="hasExpandableCenters" text @click="toggleAllExpansion">
+              {{ allExpanded ? t('location.collapseAll') : t('location.expandAll') }}
+            </el-button>
+            <el-button
+              v-if="can('racks.manage') && dataCenters.length > 0"
+              :icon="FolderAdd"
+              @click="context.openRoomModal()"
+            >
+              {{ t('location.createRoom') }}
+            </el-button>
+          </template>
           <template v-if="can('racks.manage')" #primary>
             <el-button class="page-primary-action" type="primary" @click="context.openDataCenterModal()">
               {{ t('location.createDataCenter') }}
@@ -270,93 +354,226 @@ function handleRoomCommand(row: LocationTreeRow, command: string) {
 
       <PageContent surface>
         <section class="location-management-workspace" :aria-label="t('location.title')">
-    <ResourceState
-      :error="locationManagementError"
-      @retry="context.retryLocationManagement"
-    >
-      <el-table
-        ref="locationTable"
-        class="location-management-table"
-        v-loading="locationManagementLoading"
-        :data="locationRows"
-        row-key="key"
-        :tree-props="treeProps"
-        :row-class-name="locationRowClass"
-        @row-click="toggleLocationRow"
-      >
-        <template #empty>
-          <span v-if="locationManagementLoading">{{ t('common.loadingData') }}</span>
-          <el-empty v-else :image-size="56" :description="emptyDescription">
-            <el-button v-if="hasLocationFilters" link type="primary" @click="context.resetLocationFilters">{{ t('common.clearFilters') }}</el-button>
-            <el-button v-else-if="can('racks.manage')" type="primary" size="small" @click="context.openDataCenterModal()">{{ t('location.createDataCenter') }}</el-button>
-          </el-empty>
-        </template>
-        <el-table-column :label="t('common.name')" min-width="210">
-          <template #default="{ row }">
-            <span :class="row.nodeType === 'data-center' ? 'location-name location-name--parent' : 'location-name'">
-              {{ row.name }}
-            </span>
-          </template>
-        </el-table-column>
-        <el-table-column :label="t('common.type')" width="112">
-          <template #default="{ row }">
-            <span class="location-management-type">
-              {{ row.nodeType === "data-center" ? t('location.dataCenter') : t('location.room') }}
-            </span>
-          </template>
-        </el-table-column>
-        <el-table-column :label="`${t('common.location')} / ${t('common.address')}`" min-width="200">
-          <template #default="{ row }">
-            <span
-              class="location-management-location"
-              :title="row.nodeType === 'data-center' ? (row.address || '—') : (row.data_center_name || '—')"
+          <ActiveFilterBar
+            :chips="activeLocationFilterChips"
+            @remove="removeLocationFilterChip"
+            @clear="context.resetLocationFilters()"
+          />
+          <ResourceState
+            :error="locationManagementError"
+            @retry="context.retryLocationManagement"
+          >
+            <el-table
+              ref="locationTable"
+              class="location-management-table"
+              v-loading="locationManagementLoading"
+              :data="locationRows"
+              row-key="key"
+              :tree-props="treeProps"
+              default-expand-all
+              :row-class-name="locationRowClass"
+              @row-click="toggleLocationRow"
             >
-              {{ row.nodeType === "data-center" ? (row.address || "—") : (row.data_center_name || "—") }}
-            </span>
-          </template>
-        </el-table-column>
-        <el-table-column :label="t('location.capacityOverview')" width="150">
-          <template #default="{ row }">{{ locationCapacity(row) }}</template>
-        </el-table-column>
-        <el-table-column :label="t('location.assetCount')" width="84" align="right">
-          <template #default="{ row }">{{ locationAssetCount(row) }}</template>
-        </el-table-column>
-        <el-table-column :label="t('common.status')" width="96" align="center">
-          <template #default="{ row }">
-            <StatusTag size="small" :tone="row.is_active ? 'success' : 'info'" :label="row.is_active ? t('status.active') : t('status.inactive')" />
-          </template>
-        </el-table-column>
-        <el-table-column :label="t('common.operation')" column-key="actions" width="152" fixed="right">
-          <template #default="{ row }">
-            <div class="ep-table-actions" @click.stop>
-              <template v-if="row.nodeType === 'data-center'">
-                <template v-if="can('racks.manage')">
-                  <el-button-group>
-                    <TableIconButton :icon="Edit" :label="t('common.edit')" type="primary" :disabled="dataCenterActionId === row.id" @click="context.openDataCenterModal(findDataCenter(row) || undefined)" />
-                    <TableIconButton :icon="FolderAdd" :label="t('location.createRoom')" :disabled="dataCenterActionId === row.id" @click="handleDataCenterCommand(row, 'new-room')" />
-                    <TableIconButton :icon="row.is_active ? CircleClose : CircleCheck" :label="row.is_active ? t('status.inactive') : t('status.active')" :disabled="dataCenterActionId === row.id" @click="handleDataCenterCommand(row, row.is_active ? 'disable' : 'enable')" />
-                    <TableIconButton :icon="Delete" :label="t('common.delete')" type="danger" :disabled="dataCenterActionId === row.id || dataCenterHasAssociations(row)" @click="handleDataCenterCommand(row, 'delete')" />
-                  </el-button-group>
+              <template #empty>
+                <span v-if="locationManagementLoading">{{ t('common.loadingData') }}</span>
+                <el-empty v-else :image-size="56" :description="emptyDescription">
+                  <el-button v-if="hasLocationFilters" link type="primary" @click="context.resetLocationFilters">{{ t('common.clearFilters') }}</el-button>
+                  <el-button v-else-if="can('racks.manage')" type="primary" size="small" @click="context.openDataCenterModal()">{{ t('location.createDataCenter') }}</el-button>
+                </el-empty>
+              </template>
+              <el-table-column :label="t('common.name')" min-width="220">
+                <template #default="{ row }">
+                  <span class="location-node-name" :class="{ 'is-center': row.nodeType === 'data-center' }">
+                    <el-icon class="location-node-name__icon" aria-hidden="true">
+                      <OfficeBuilding v-if="row.nodeType === 'data-center'" />
+                      <Grid v-else />
+                    </el-icon>
+                    <span class="location-node-name__text">{{ row.name }}</span>
+                  </span>
                 </template>
-                <span v-else>—</span>
-              </template>
-              <template v-else>
-                <el-button-group>
-                  <TableIconButton :icon="Grid" :label="t('location.viewRacks')" type="primary" :disabled="updatingRoomId === row.id" @click="handleRoomCommand(row, 'view-racks')" />
-                  <template v-if="can('racks.manage')">
-                    <TableIconButton :icon="Edit" :label="t('common.edit')" type="primary" :disabled="updatingRoomId === row.id" @click="handleRoomCommand(row, 'edit')" />
-                    <TableIconButton :icon="row.is_active ? CircleClose : CircleCheck" :label="row.is_active ? t('status.inactive') : t('status.active')" :disabled="updatingRoomId === row.id" @click="handleRoomCommand(row, row.is_active ? 'disable' : 'enable')" />
-                    <TableIconButton :icon="Delete" :label="t('common.delete')" type="danger" :disabled="updatingRoomId === row.id || roomHasAssociations(row)" @click="handleRoomCommand(row, 'delete')" />
-                  </template>
-                </el-button-group>
-              </template>
-            </div>
-          </template>
-        </el-table-column>
-      </el-table>
-    </ResourceState>
+              </el-table-column>
+              <el-table-column :label="t('common.type')" width="110">
+                <template #default="{ row }">
+                  <el-tag
+                    size="small"
+                    :type="row.nodeType === 'data-center' ? undefined : 'info'"
+                    :effect="row.nodeType === 'data-center' ? 'light' : 'plain'"
+                  >
+                    {{ row.nodeType === "data-center" ? t('location.dataCenter') : t('location.room') }}
+                  </el-tag>
+                </template>
+              </el-table-column>
+              <el-table-column :label="`${t('common.location')} / ${t('common.address')}`" min-width="190" show-overflow-tooltip>
+                <template #default="{ row }">
+                  <span class="location-management-location">
+                    {{ row.nodeType === "data-center" ? (row.address || "—") : (row.data_center_name || "—") }}
+                  </span>
+                </template>
+              </el-table-column>
+              <el-table-column :label="t('location.capacityOverview')" min-width="190">
+                <template #default="{ row }">
+                  <div v-if="row.nodeType === 'room'" class="location-capacity-cell">
+                    <div class="location-capacity-cell__meta">
+                      <span v-if="row.racks_count != null">{{ t('location.racksCount', { count: row.racks_count }) }}</span>
+                      <span v-if="row.racks_count != null && row.total_u != null && !facilitySummary?.capacity_restricted" aria-hidden="true">·</span>
+                      <strong v-if="row.total_u != null && row.used_u != null && !facilitySummary?.capacity_restricted">{{ locationCapacity(row) }}</strong>
+                      <span v-else-if="facilitySummary?.capacity_restricted">{{ t('dataScope.notAuthorized') }}</span>
+                      <span v-if="roomUtilizationPercent(row) !== null" class="location-capacity-cell__pct">
+                        ({{ roomUtilizationPercent(row)!.toFixed(0) }}%)
+                      </span>
+                    </div>
+                    <div v-if="roomUtilizationPercent(row) !== null" class="location-capacity-bar" aria-hidden="true">
+                      <span
+                        class="location-capacity-bar__fill"
+                        :class="`is-${roomUtilizationTone(roomUtilizationPercent(row)!)}`"
+                        :style="{ width: `${roomUtilizationPercent(row)}%` }"
+                      />
+                    </div>
+                  </div>
+                  <span v-else class="location-center-rooms">{{ locationCapacity(row) }}</span>
+                </template>
+              </el-table-column>
+              <el-table-column :label="t('location.assetCount')" width="86" align="center">
+                <template #default="{ row }">{{ locationAssetCount(row) }}</template>
+              </el-table-column>
+              <el-table-column :label="t('common.status')" width="96" align="center">
+                <template #default="{ row }">
+                  <StatusTag size="small" :tone="row.is_active ? 'success' : 'info'" :label="row.is_active ? t('status.active') : t('status.inactive')" />
+                </template>
+              </el-table-column>
+              <el-table-column :label="t('common.operation')" column-key="actions" width="152" fixed="right">
+                <template #default="{ row }">
+                  <div class="ep-table-actions" @click.stop>
+                    <template v-if="row.nodeType === 'data-center'">
+                      <template v-if="can('racks.manage')">
+                        <el-button-group>
+                          <TableIconButton :icon="Edit" :label="t('common.edit')" type="primary" :disabled="dataCenterActionId === row.id" @click="context.openDataCenterModal(findDataCenter(row) || undefined)" />
+                          <TableIconButton :icon="FolderAdd" :label="t('location.createRoom')" :disabled="dataCenterActionId === row.id" @click="handleDataCenterCommand(row, 'new-room')" />
+                          <TableIconButton :icon="row.is_active ? CircleClose : CircleCheck" :label="row.is_active ? t('status.inactive') : t('status.active')" :disabled="dataCenterActionId === row.id" @click="handleDataCenterCommand(row, row.is_active ? 'disable' : 'enable')" />
+                          <TableIconButton
+                            :icon="Delete"
+                            :label="dataCenterHasAssociations(row) ? t('facility.dataCenterHasAssociations') : t('common.delete')"
+                            type="danger"
+                            :disabled="dataCenterActionId === row.id || dataCenterHasAssociations(row)"
+                            @click="handleDataCenterCommand(row, 'delete')"
+                          />
+                        </el-button-group>
+                      </template>
+                      <span v-else>—</span>
+                    </template>
+                    <template v-else>
+                      <el-button-group>
+                        <TableIconButton :icon="Grid" :label="t('location.viewRacks')" type="primary" :disabled="updatingRoomId === row.id" @click="handleRoomCommand(row, 'view-racks')" />
+                        <template v-if="can('racks.manage')">
+                          <TableIconButton :icon="Edit" :label="t('common.edit')" type="primary" :disabled="updatingRoomId === row.id" @click="handleRoomCommand(row, 'edit')" />
+                          <TableIconButton :icon="row.is_active ? CircleClose : CircleCheck" :label="row.is_active ? t('status.inactive') : t('status.active')" :disabled="updatingRoomId === row.id" @click="handleRoomCommand(row, row.is_active ? 'disable' : 'enable')" />
+                          <TableIconButton
+                            :icon="Delete"
+                            :label="roomHasAssociations(row) ? t('facility.roomHasAssociations') : t('common.delete')"
+                            type="danger"
+                            :disabled="updatingRoomId === row.id || roomHasAssociations(row)"
+                            @click="handleRoomCommand(row, 'delete')"
+                          />
+                        </template>
+                      </el-button-group>
+                    </template>
+                  </div>
+                </template>
+              </el-table-column>
+            </el-table>
+          </ResourceState>
         </section>
       </PageContent>
     </PageContainer>
   </div>
 </template>
+
+<style scoped>
+.location-node-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  color: var(--el-text-color-regular);
+}
+
+.location-node-name.is-center {
+  color: var(--el-text-color-primary);
+  font-weight: 600;
+}
+
+.location-node-name__icon {
+  flex: 0 0 auto;
+  color: var(--el-text-color-secondary);
+}
+
+.location-node-name.is-center .location-node-name__icon {
+  color: var(--el-color-primary);
+}
+
+.location-node-name__text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.location-center-rooms {
+  color: var(--el-text-color-secondary);
+  font-size: var(--font-size-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.location-capacity-cell {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.location-capacity-cell__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 5px;
+  color: var(--el-text-color-secondary);
+  font-size: var(--font-size-xs);
+  font-variant-numeric: tabular-nums;
+  line-height: 18px;
+}
+
+.location-capacity-cell__meta strong {
+  color: var(--el-text-color-primary);
+  font-weight: 500;
+}
+
+.location-capacity-cell__pct {
+  color: var(--el-text-color-placeholder);
+}
+
+.location-capacity-bar {
+  height: 4px;
+  max-width: 150px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--el-border-color-lighter);
+}
+
+.location-capacity-bar__fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--el-color-primary);
+  transition: width 0.2s ease;
+}
+
+.location-capacity-bar__fill.is-warning {
+  background: var(--el-color-warning);
+}
+
+.location-capacity-bar__fill.is-danger {
+  background: var(--el-color-danger);
+}
+
+:deep(.location-row--center) {
+  background: var(--el-fill-color-lighter);
+}
+</style>

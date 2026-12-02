@@ -176,6 +176,7 @@ function changeMaintenanceTab(value: string) {
           :status="status"
           :loading="statusLoading"
           :error="statusError"
+          @retry="loadStatus"
         />
         <BackupRestorePage
           v-if="maintenanceTab === 'backup' && context.can('system.reset')"
@@ -255,9 +256,15 @@ function changeMaintenanceTab(value: string) {
     @close="closeRestoreDialog"
   >
     <el-alert :title="t('settings.restoreBackupWarning')" type="warning" :closable="false" show-icon class="action-dialog__alert" />
-    <p>{{ restoreEntry?.filename }}</p>
+    <p v-if="restoreEntry?.filename" class="maintenance-target-file">
+      <code class="maintenance-confirm-token">{{ restoreEntry.filename }}</code>
+    </p>
     <el-form label-position="top" @submit.prevent="restoreBackup">
       <el-form-item :label="t('settings.restoreConfirmationLabel')">
+        <div class="maintenance-token-prompt">
+          <span>{{ t('settings.confirmTokenHint') }}</span>
+          <code class="maintenance-confirm-token maintenance-confirm-token--danger">RESTORE INFRIX</code>
+        </div>
         <el-input v-model="restoreConfirmation" :placeholder="t('settings.restoreConfirmationPlaceholder')" :disabled="backupRestoring" autocomplete="off" @keyup.enter="restoreBackup" />
       </el-form-item>
       <p class="form-hint">{{ t('settings.restoreConfirmationHelp') }}</p>
@@ -281,9 +288,13 @@ function changeMaintenanceTab(value: string) {
     @close="closeSystemResetDialog"
   >
     <div class="settings-maintenance__confirm">
-      <p>{{ t('settings.resetWarning') }}</p>
+      <el-alert :title="t('settings.resetWarning')" type="error" :closable="false" show-icon class="action-dialog__alert" />
       <el-form label-position="top" @submit.prevent="resetSystem">
         <el-form-item :label="t('settings.resetCommand')">
+          <div class="maintenance-token-prompt">
+            <span>{{ t('settings.confirmTokenHint') }}</span>
+            <code class="maintenance-confirm-token maintenance-confirm-token--danger">{{ systemResetConfirmationToken }}</code>
+          </div>
           <el-input
             v-model="resetConfirmation"
             autocomplete="off"
@@ -306,3 +317,39 @@ function changeMaintenanceTab(value: string) {
     </template>
   </ActionDialogShell>
 </template>
+
+<style scoped>
+.maintenance-target-file {
+  margin: 0 0 12px;
+}
+
+.maintenance-token-prompt {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+  font-size: 12.5px;
+  color: var(--el-text-color-secondary);
+  width: 100%;
+}
+
+.maintenance-confirm-token {
+  display: inline-block;
+  padding: 1px 7px;
+  border-radius: 4px;
+  background: var(--el-fill-color-light);
+  border: 1px solid var(--el-border-color);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--el-text-color-primary);
+  user-select: all;
+}
+
+.maintenance-confirm-token--danger {
+  background: var(--el-color-danger-light-9);
+  border-color: var(--el-color-danger-light-5);
+  color: var(--el-color-danger);
+}
+</style>

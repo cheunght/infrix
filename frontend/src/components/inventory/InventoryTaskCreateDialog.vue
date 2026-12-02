@@ -9,6 +9,7 @@ import type { useInventory } from "../../composables/useInventory";
 import type { InventoryContext } from "../../page-context";
 import { systemDatePickerFormat } from "../../system-settings";
 import { useUnsavedDialogGuard } from "../../composables/useUnsavedDialogGuard";
+import { validateFormAndScroll } from "../../form-validation";
 import type { DataCenter, InventoryInspector, ServerRoom } from "../../types";
 
 type InventoryState = ReturnType<typeof useInventory>;
@@ -49,7 +50,19 @@ const taskRules = computed<FormRules>(() => ({
   name: [{ required: true, message: t("validation.required", { field: t("inventory.taskName") }), trigger: "blur" }],
   data_center: [{ required: true, message: t("validation.selectRequired", { field: t("inventory.scope") }), trigger: "change" }],
   start_at: [{ required: true, message: t("validation.selectRequired", { field: t("inventory.startTime") }), trigger: "change" }],
-  end_at: [{ required: true, message: t("validation.selectRequired", { field: t("inventory.endTime") }), trigger: "change" }],
+  end_at: [
+    { required: true, message: t("validation.selectRequired", { field: t("inventory.endTime") }), trigger: "change" },
+    {
+      validator: (_rule, value, callback) => {
+        if (value && taskForm.value.start_at && String(value) <= String(taskForm.value.start_at)) {
+          callback(new Error(t("inventory.endTimeAfterStart")));
+          return;
+        }
+        callback();
+      },
+      trigger: "change",
+    },
+  ],
 }));
 const taskRoomHelp = computed(() => t("inventory.wholeDataCenterHelp"));
 
@@ -129,8 +142,7 @@ const scopePreviewWarnings = computed(() => {
 });
 
 async function submitTask() {
-  const valid = await taskFormRef.value?.validate().catch(() => false);
-  if (valid === false) return;
+  if (!(await validateFormAndScroll(taskFormRef.value))) return;
   await saveTask();
 }
 

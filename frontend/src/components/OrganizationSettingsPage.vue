@@ -1,13 +1,14 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, reactive, ref, useId, watch } from "vue";
+import { computed, onBeforeUnmount, ref, useId, watch } from "vue";
 import { useI18n } from "vue-i18n";
-import { CircleCheck, CircleClose, Delete, Edit, Filter, InfoFilled, Lock, Message, Upload, User } from "@element-plus/icons-vue";
-import type { FormInstance } from "element-plus";
+import { CircleCheck, CircleClose, Delete, Edit, InfoFilled, Lock, Message, Upload, User } from "@element-plus/icons-vue";
+import type { FormInstance, FormRules } from "element-plus";
 import type { SettingsContext } from "../page-context";
 import type { OrganizationSettingsState } from "../composables/useOrganizationSettings";
-import type { Department, ManagedUser, Person, PersonOption } from "../types";
+import type { Department, ManagedUser, PersonOption } from "../types";
 import { roleDescription, roleLabel } from "../business-enums";
 import { systemSettingsState } from "../system-settings";
+import ActiveFilterBar, { type ActiveFilterChip } from "./ActiveFilterBar.vue";
 import DataScopeDialog from "./DataScopeDialog.vue";
 import SearchField from "./SearchField.vue";
 import SearchableSelect, { type SearchableSelectOption } from "./SearchableSelect.vue";
@@ -24,8 +25,8 @@ import PageContent from "./page/PageContent.vue";
 import PageTabs, { pageTabPanelAttrs, type PageTabItem } from "./page/PageTabs.vue";
 import PageToolbar from "./page/PageToolbar.vue";
 import TableIconButton from "./TableIconButton.vue";
-import ToolbarIconButton from "./page/ToolbarIconButton.vue";
 import { useUnsavedDialogGuard } from "../composables/useUnsavedDialogGuard";
+import { validateFormAndScroll } from "../form-validation";
 
 const props = defineProps<{
   context: SettingsContext;
@@ -149,13 +150,21 @@ const {
 } = organization;
 const { can } = context;
 
-const showPeopleFilters = ref(false);
-watch(organizationTab, () => {
-  showPeopleFilters.value = false;
-});
-const peopleFilterDraft = reactive({ department: "", active: "true" });
+const selectedPeopleDepartmentLabel = ref("");
+const departmentFormRef = ref<FormInstance>();
 const userTableRef = ref<{ clearSelection: () => void } | null>(null);
 let userSearchTimer: ReturnType<typeof setTimeout> | null = null;
+
+const departmentFormRules = computed<FormRules>(() => ({
+  name: [
+    { required: true, whitespace: true, message: t("overlay.enterName"), trigger: "blur" },
+    { max: 100, message: t("overlay.nameMax"), trigger: "blur" },
+  ],
+  code: [
+    { required: true, whitespace: true, message: t("settings.enterDepartmentCode"), trigger: "blur" },
+    { max: 50, message: t("settings.departmentCodeMax"), trigger: "blur" },
+  ],
+}));
 
 function mapDepartment(item: Record<string, unknown>): SearchableSelectOption {
   const department = item as unknown as Department;
@@ -201,12 +210,34 @@ const organizationTabs = computed<PageTabItem[]>(() => [
 const organizationTabsKey = computed(() => organizationTabs.value.map((item) => item.value).join("|"));
 const hasUserSearch = computed(() => Boolean(userSearch.value.trim()));
 const hasDepartmentSearch = computed(() => Boolean(departmentSearch.value.trim()));
-const activePeopleFilterCount = computed(() =>
-  Number(Boolean(responsibilityDirectoryType.value)) + Number(responsibilityDirectoryActive.value !== "true"),
-);
 const selectedPeopleDepartmentOption = computed<SearchableSelectOption | null>(() => {
-  const item = departmentOptions.value.find((entry) => String(entry.id) === peopleFilterDraft.department);
+  if (!responsibilityDirectoryType.value) return null;
+  const item = departmentOptions.value.find((entry) => String(entry.id) === responsibilityDirectoryType.value);
   return item ? mapDepartment(item as unknown as Record<string, unknown>) : null;
+});
+const activePeopleFilterChips = computed<ActiveFilterChip[]>(() => {
+  const chips: ActiveFilterChip[] = [];
+  if (responsibilityDirectoryType.value) {
+    const label =
+      selectedPeopleDepartmentLabel.value ||
+      selectedPeopleDepartmentOption.value?.label ||
+      `#${responsibilityDirectoryType.value}`;
+    chips.push({
+      key: "department",
+      label: `${t("settings.personDepartment")}: ${label}`,
+    });
+  }
+  if (responsibilityDirectoryActive.value && responsibilityDirectoryActive.value !== "true") {
+    const statusText =
+      responsibilityDirectoryActive.value === "all"
+        ? t("common.all")
+        : t("status.inactive");
+    chips.push({
+      key: "active",
+      label: `${t("common.status")}: ${statusText}`,
+    });
+  }
+  return chips;
 });
 const selectedDepartmentParentOption = computed<SearchableSelectOption | null>(() => {
   const selectedId = departmentForm.value.parent;
@@ -246,24 +277,45 @@ watch(selectedUserIds, (ids) => {
 
 onBeforeUnmount(clearUserSearchTimer);
 
-function openPeopleFilters() {
-  peopleFilterDraft.department = responsibilityDirectoryType.value;
-  peopleFilterDraft.active = responsibilityDirectoryActive.value;
-  showPeopleFilters.value = true;
+function handlePeopleDepartmentSelect(option: SearchableSelectOption | SearchableSelectOption[] | null) {
+  if (!option || Array.isArray(option)) {
+    selectedPeopleDepartmentLabel.value = "";
+  } else {
+    selectedPeopleDepartmentLabel.value = option.label;
+  }
 }
 
-function clearPeopleFilters() {
-  peopleFilterDraft.department = "";
-  peopleFilterDraft.active = "true";
+function handlePeopleDepartmentChange(value: string | number | (string | number)[] | null | undefined) {
+  const next = typeof value === "string" || typeof value === "number" ? String(value) : "";
+  responsibilityDirectoryType.value = next;
+  if (!next) selectedPeopleDepartmentLabel.value = "";
+  void searchResponsibilityDirectory();
+}
+
+function handlePeopleActiveChange(value: string | undefined) {
+  responsibilityDirectoryActive.value = value || "true";
+  void searchResponsibilityDirectory();
+}
+
+function removePeopleFilterChip(key: string) {
+  if (key === "department") {
+    responsibilityDirectoryType.value = "";
+    selectedPeopleDepartmentLabel.value = "";
+  } else if (key === "active") {
+    responsibilityDirectoryActive.value = "true";
+  }
+  void searchResponsibilityDirectory();
+}
+
+function clearAllPeopleFilters() {
+  responsibilityDirectorySearch.value = "";
+  responsibilityDirectoryType.value = "";
+  responsibilityDirectoryActive.value = "true";
+  selectedPeopleDepartmentLabel.value = "";
+  void searchResponsibilityDirectory();
 }
 
 const panelId = useId();
-function applyPeopleFilters() {
-  responsibilityDirectoryType.value = peopleFilterDraft.department;
-  responsibilityDirectoryActive.value = peopleFilterDraft.active;
-  void searchResponsibilityDirectory();
-  showPeopleFilters.value = false;
-}
 
 const userDialogGuard = useUnsavedDialogGuard({
   visible: showUserModal,
@@ -271,6 +323,18 @@ const userDialogGuard = useUnsavedDialogGuard({
   snapshot: () => JSON.stringify(userForm.value),
   resetOn: [() => editingUser.value?.id],
 });
+
+const departmentDialogGuard = useUnsavedDialogGuard({
+  visible: showDepartmentModal,
+  saving: departmentSaving,
+  snapshot: () => JSON.stringify(departmentForm.value),
+  resetOn: [() => editingDepartment.value?.id],
+});
+
+async function submitDepartment() {
+  if (!(await validateFormAndScroll(departmentFormRef.value))) return;
+  await saveDepartment();
+}
 </script>
 
 <template>
@@ -285,16 +349,8 @@ const userDialogGuard = useUnsavedDialogGuard({
           <template v-if="organizationTab === 'users'" #search>
             <SearchField v-model="userSearch" :loading="organizationLoading" :placeholder="t('settings.userListSearchPlaceholder')" :aria-label="t('settings.userListSearchPlaceholder')" @search="triggerUserSearch" />
           </template>
-          <template v-if="organizationTab === 'users' && (can('organization.manage') || selectedUserIds.length)" #primary>
-            <div class="settings-user-primary-actions">
-              <div v-if="selectedUserIds.length" class="settings-user-batch-actions">
-                <el-tag type="info">{{ t('settings.selectedUsers', { count: selectedUserIds.length }) }}</el-tag>
-                <el-button v-if="can('organization.manage')" :loading="userBatchSaving" :disabled="userBatchSaving" @click="batchUpdateUserStatus(true)">{{ t('settings.batchEnable') }}</el-button>
-                <el-button v-if="can('organization.manage')" :loading="userBatchSaving" :disabled="userBatchSaving" @click="batchUpdateUserStatus(false)">{{ t('settings.batchDisable') }}</el-button>
-                <el-button link :disabled="userBatchSaving" @click="clearUserSelection">{{ t('common.cancel') }}</el-button>
-              </div>
-              <el-button v-if="can('organization.manage')" class="page-primary-action" type="primary" :loading="userSaving" :disabled="userSaving || userBatchSaving" @click="openUserModal()">{{ t('settings.addUser') }}</el-button>
-            </div>
+          <template v-if="organizationTab === 'users' && can('organization.manage')" #primary>
+            <el-button class="page-primary-action" type="primary" :loading="userSaving" :disabled="userSaving || userBatchSaving" @click="openUserModal()">{{ t('settings.addUser') }}</el-button>
           </template>
           <template v-if="organizationTab === 'departments'" #search>
             <SearchField v-model="departmentSearch" :loading="departmentLoading" :placeholder="t('settings.departmentListSearchPlaceholder')" :aria-label="t('settings.departmentListSearchPlaceholder')" @search="searchDepartments" />
@@ -309,7 +365,31 @@ const userDialogGuard = useUnsavedDialogGuard({
             <SearchField v-model="responsibilityDirectorySearch" :loading="responsibilityDirectoryLoading" :placeholder="t('settings.personListSearchPlaceholder')" :aria-label="t('settings.personListSearchPlaceholder')" @search="searchResponsibilityDirectory" />
           </template>
           <template v-if="organizationTab === 'people'" #filters>
-            <ToolbarIconButton :icon="Filter" :label="t('asset.moreFilters')" :badge="activePeopleFilterCount" @click="openPeopleFilters" />
+            <SearchableSelect
+              class="org-inline-filter org-inline-filter--dept"
+              :model-value="responsibilityDirectoryType"
+              :request="context.request"
+              endpoint="/departments/"
+              :map-option="mapDepartment"
+              :base-query="{ is_active: 'all' }"
+              :selected-option="selectedPeopleDepartmentOption"
+              :placeholder="t('settings.personDepartment')"
+              :aria-label="t('settings.personDepartment')"
+              clearable
+              @update:model-value="handlePeopleDepartmentChange"
+              @select="handlePeopleDepartmentSelect"
+            />
+            <el-select
+              class="org-inline-filter org-inline-filter--status"
+              :model-value="responsibilityDirectoryActive"
+              :placeholder="t('common.status')"
+              :aria-label="t('common.status')"
+              @update:model-value="handlePeopleActiveChange"
+            >
+              <el-option :label="t('common.all')" value="all" />
+              <el-option :label="t('status.active')" value="true" />
+              <el-option :label="t('status.inactive')" value="false" />
+            </el-select>
           </template>
           <template v-if="organizationTab === 'people' && canManageReferences" #actions>
             <el-button :icon="Upload" :aria-label="t('common.import')" @click="openPeopleImport">{{ t('common.import') }}</el-button>
@@ -347,7 +427,14 @@ const userDialogGuard = useUnsavedDialogGuard({
       </PageContent>
 
       <PageContent v-else surface>
-        <PeopleSettingsPage v-if="organizationTab === 'people'" :context="context" :organization="organization" />
+        <template v-if="organizationTab === 'people'">
+          <ActiveFilterBar
+            :chips="activePeopleFilterChips"
+            @remove="removePeopleFilterChip"
+            @clear="clearAllPeopleFilters"
+          />
+          <PeopleSettingsPage :context="context" :organization="organization" />
+        </template>
         <template v-else-if="organizationTab === 'departments'">
           <el-alert v-if="departmentError" :title="t('settings.departmentDataLoadFailed')" type="error" show-icon :closable="false">
             <template #default><span>{{ departmentError }}</span><el-button link type="danger" :loading="departmentLoading" @click="retryDepartments">{{ t('common.retry') }}</el-button></template>
@@ -355,22 +442,54 @@ const userDialogGuard = useUnsavedDialogGuard({
           <PagedTable v-else v-model:current-page="departmentPage" v-model:page-size="departmentPageSize" :total="departmentCount" :page-sizes="[20, 50, 100]" @update:current-page="changeDepartmentPage" @update:page-size="changeDepartmentPageSize">
             <el-table v-loading="departmentLoading" :data="departments" table-layout="fixed">
               <template #empty><span v-if="departmentLoading">{{ t('common.loadingData') }}</span><el-empty v-else :image-size="56" :description="hasDepartmentSearch ? t('settings.noMatchingDepartments') : t('settings.noDepartments')"><el-button v-if="hasDepartmentSearch" link type="primary" @click="departmentSearch = ''; searchDepartments()">{{ t('common.clearFilters') }}</el-button></el-empty></template>
-              <el-table-column prop="name" :label="t('settings.departmentName')" min-width="220" />
-              <el-table-column prop="code" :label="t('settings.code')" min-width="150" />
-              <el-table-column prop="parent_name" :label="t('settings.parentDepartment')" min-width="200"><template #default="{ row }">{{ row.parent_name || '—' }}</template></el-table-column>
-              <el-table-column prop="assets_count" :label="t('settings.assetCount')" width="120" />
-              <el-table-column v-if="canManageReferences" :label="t('common.operation')" width="84" fixed="right"><template #default="{ row }"><div class="ep-table-actions"><el-button-group><TableIconButton :icon="Edit" :label="t('common.edit')" type="primary" :disabled="departmentActionId === row.id || departmentSaving" @click="openDepartmentModal(row)" /><TableIconButton :icon="Delete" :label="t('common.delete')" type="danger" :disabled="departmentActionId === row.id || departmentSaving || row.assets_count > 0" @click="deleteDepartment(row)" /></el-button-group></div></template></el-table-column>
+              <el-table-column prop="name" :label="t('settings.departmentName')" min-width="220" show-overflow-tooltip />
+              <el-table-column prop="code" :label="t('settings.code')" min-width="156" show-overflow-tooltip>
+                <template #default="{ row }">
+                  <code v-if="row.code" class="org-code-pill">{{ row.code }}</code>
+                  <span v-else class="org-empty-cell">—</span>
+                </template>
+              </el-table-column>
+              <el-table-column prop="parent_name" :label="t('settings.parentDepartment')" min-width="200" show-overflow-tooltip><template #default="{ row }">{{ row.parent_name || '—' }}</template></el-table-column>
+              <el-table-column prop="assets_count" :label="t('settings.assetCount')" width="120" align="center">
+                <template #default="{ row }"><span class="org-count-cell">{{ row.assets_count || 0 }}</span></template>
+              </el-table-column>
+              <el-table-column v-if="canManageReferences" :label="t('common.operation')" width="84" fixed="right">
+                <template #default="{ row }">
+                  <div class="ep-table-actions">
+                    <el-button-group>
+                      <TableIconButton :icon="Edit" :label="t('common.edit')" type="primary" :disabled="departmentActionId === row.id || departmentSaving" @click="openDepartmentModal(row)" />
+                      <TableIconButton
+                        :icon="Delete"
+                        :label="row.assets_count > 0 ? t('customFieldSet.deleteBlocked') : t('common.delete')"
+                        type="danger"
+                        :disabled="departmentActionId === row.id || departmentSaving || row.assets_count > 0"
+                        @click="deleteDepartment(row)"
+                      />
+                    </el-button-group>
+                  </div>
+                </template>
+              </el-table-column>
             </el-table>
           </PagedTable>
         </template>
         <template v-else-if="organizationTab === 'users'">
+          <div v-if="selectedUserIds.length" class="org-batch-banner" role="region" :aria-label="t('settings.selectedUsers', { count: selectedUserIds.length })">
+            <span class="org-batch-banner__count">{{ t('settings.selectedUsers', { count: selectedUserIds.length }) }}</span>
+            <div class="org-batch-banner__actions">
+              <el-button v-if="can('organization.manage')" size="small" :loading="userBatchSaving" :disabled="userBatchSaving" @click="batchUpdateUserStatus(true)">{{ t('settings.batchEnable') }}</el-button>
+              <el-button v-if="can('organization.manage')" size="small" :loading="userBatchSaving" :disabled="userBatchSaving" @click="batchUpdateUserStatus(false)">{{ t('settings.batchDisable') }}</el-button>
+              <el-button link size="small" :disabled="userBatchSaving" @click="clearUserSelection">{{ t('common.cancel') }}</el-button>
+            </div>
+          </div>
           <el-alert v-if="userListError" :title="t('settings.userLoadFailed')" type="error" show-icon :closable="false"><template #default><span>{{ userListError }}</span><el-button link type="danger" :loading="organizationLoading" @click="retryUserList">{{ t('common.retry') }}</el-button></template></el-alert>
           <el-table ref="userTableRef" v-else v-loading="organizationLoading" :data="users" table-layout="fixed" @selection-change="handleUserSelection">
             <template #empty><span v-if="organizationLoading">{{ t('common.loadingData') }}</span><el-empty v-else :image-size="56" :description="hasUserSearch ? t('settings.noMatchingUsers') : t('settings.noUsers')"><el-button v-if="hasUserSearch" link type="primary" @click="userSearch = ''; triggerUserSearch()">{{ t('common.clearFilters') }}</el-button></el-empty></template>
             <el-table-column type="selection" width="48" />
-            <el-table-column prop="username" :label="t('settings.username')" min-width="180" />
-            <el-table-column prop="display_name" :label="t('settings.name')" min-width="180" />
-            <el-table-column prop="email" :label="t('auth.email')" min-width="220" />
+            <el-table-column prop="username" :label="t('settings.username')" min-width="180" show-overflow-tooltip>
+              <template #default="{ row }"><span class="org-username-cell">{{ row.username }}</span></template>
+            </el-table-column>
+            <el-table-column prop="display_name" :label="t('settings.name')" min-width="180" show-overflow-tooltip />
+            <el-table-column prop="email" :label="t('auth.email')" min-width="220" show-overflow-tooltip />
             <el-table-column :label="t('settings.authSource')" width="116"><template #default="{ row }"><el-tooltip :content="userDirectoryTooltip(row)" placement="top"><el-tag :type="row.auth_source === 'ldap' ? 'warning' : 'info'" size="small">{{ row.auth_source === 'ldap' ? t('settings.ldapAccount') : t('settings.localAccount') }}</el-tag></el-tooltip></template></el-table-column>
             <el-table-column :label="t('settings.role')" min-width="190"><template #default="{ row }"><div class="settings-user-role-list"><el-tag v-for="role in row.roles" :key="role.code" size="small">{{ roleLabel(role.code, role.name) }}</el-tag><el-tag v-if="row.role_anomaly === 'multiple'" type="warning" size="small">{{ t('settings.multipleRoles') }}</el-tag></div></template></el-table-column>
             <el-table-column :label="t('common.status')" width="120"><template #default="{ row }"><StatusTag :tone="row.is_active ? 'success' : 'info'" :label="row.is_active ? t('status.active') : t('status.inactive')" /></template></el-table-column>
@@ -380,16 +499,22 @@ const userDialogGuard = useUnsavedDialogGuard({
         </template>
         <template v-else>
           <el-alert v-if="roleListError" :title="t('settings.roleLoadFailed')" type="error" show-icon :closable="false"><template #default><span>{{ roleListError }}</span><el-button link type="danger" :loading="organizationLoading" @click="retryOrganization">{{ t('common.retry') }}</el-button></template></el-alert>
-          <el-table v-else v-loading="organizationLoading && !roles.length" :data="roles" table-layout="fixed"><template #empty><span v-if="organizationLoading">{{ t('common.loadingData') }}</span><el-empty v-else :image-size="56" :description="t('settings.noRoles')" /></template><el-table-column :label="t('settings.roleName')" min-width="220"><template #default="{ row }">{{ roleLabel(row.code, row.name) }}</template></el-table-column><el-table-column :label="t('settings.permissionScope')" min-width="320"><template #default="{ row }">{{ roleDescription(row.code, row.description) }}</template></el-table-column><el-table-column prop="user_count" :label="t('settings.userCount')" width="120" /></el-table>
+          <el-table v-else v-loading="organizationLoading && !roles.length" :data="roles" table-layout="fixed">
+            <template #empty><span v-if="organizationLoading">{{ t('common.loadingData') }}</span><el-empty v-else :image-size="56" :description="t('settings.noRoles')" /></template>
+            <el-table-column :label="t('settings.roleName')" min-width="220" show-overflow-tooltip>
+              <template #default="{ row }"><span class="org-role-name">{{ roleLabel(row.code, row.name) }}</span></template>
+            </el-table-column>
+            <el-table-column :label="t('settings.permissionScope')" min-width="320" show-overflow-tooltip>
+              <template #default="{ row }">{{ roleDescription(row.code, row.description) }}</template>
+            </el-table-column>
+            <el-table-column prop="user_count" :label="t('settings.userCount')" width="120" align="center">
+              <template #default="{ row }"><span class="org-count-cell">{{ row.user_count ?? 0 }}</span></template>
+            </el-table-column>
+          </el-table>
           <p class="form-hint">{{ t('settings.roleHint') }}</p>
         </template>
       </PageContent>
     </PageContainer>
-
-    <el-drawer v-if="organizationTab === 'people'" v-model="showPeopleFilters" :title="t('asset.moreFilters')" size="360px" append-to-body>
-      <el-form label-position="top"><el-form-item :label="t('settings.personDepartment')"><SearchableSelect v-model="peopleFilterDraft.department" :request="context.request" endpoint="/departments/" :map-option="mapDepartment" :base-query="{ is_active: 'all' }" :selected-option="selectedPeopleDepartmentOption" :placeholder="t('settings.personDepartment')" clearable /></el-form-item><el-form-item :label="t('common.status')"><el-select v-model="peopleFilterDraft.active" :placeholder="t('common.all')" clearable><el-option :label="t('common.all')" value="all" /><el-option :label="t('status.active')" value="true" /><el-option :label="t('status.inactive')" value="false" /></el-select></el-form-item></el-form>
-      <template #footer><div class="page-filter-drawer__footer"><el-button @click="clearPeopleFilters">{{ t('common.clearFilters') }}</el-button><el-button @click="showPeopleFilters = false">{{ t('common.cancel') }}</el-button><el-button type="primary" @click="applyPeopleFilters">{{ t('asset.applyFilters') }}</el-button></div></template>
-    </el-drawer>
 
     <ActionDialogShell v-model="showUserBatchResult" :title="t('settings.batchUpdateResult')" :description="t('settings.batchUpdateDescription')" size="medium" :close-disabled="userBatchSaving" @close="closeUserBatchResult">
       <section v-if="userBatchResult" class="action-dialog__result"><el-alert type="warning" :closable="false" :title="t('settings.batchUpdateSummary', { succeeded: userBatchResult.succeeded, failed: userBatchResult.failed })" /><el-table v-if="userBatchFailures.length" :data="userBatchFailures" table-layout="fixed" class="batch-result-table"><el-table-column prop="username" :label="t('settings.username')" min-width="180" /><el-table-column prop="reason" :label="t('common.reason')" min-width="300" show-overflow-tooltip /></el-table></section>
@@ -405,9 +530,14 @@ const userDialogGuard = useUnsavedDialogGuard({
       :close-on-click-modal="false"
       :close-on-press-escape="!departmentSaving"
       :close-disabled="departmentSaving"
+      :confirm-close="departmentDialogGuard.confirmClose"
     >
-      <el-form :model="departmentForm" label-position="top" @submit.prevent="saveDepartment"><el-form-item :label="t('settings.departmentName')" :error="departmentFormErrors.name" required><el-input v-model="departmentForm.name" :disabled="departmentSaving" maxlength="100" /></el-form-item><el-form-item :label="t('settings.code')" :error="departmentFormErrors.code" required><el-input v-model="departmentForm.code" :disabled="departmentSaving" maxlength="50" /></el-form-item><el-form-item :label="t('settings.parentDepartment')" :error="departmentFormErrors.parent"><SearchableSelect v-model="departmentForm.parent" :request="context.request" endpoint="/departments/" :map-option="mapDepartment" :base-query="{ is_active: true }" :selected-option="selectedDepartmentParentOption" clearable :disabled="departmentSaving" :placeholder="t('settings.parentDepartment')" /></el-form-item></el-form>
-      <template #footer><el-button :disabled="departmentSaving" @click="showDepartmentModal = false">{{ t('common.cancel') }}</el-button><el-button type="primary" :loading="departmentSaving" :disabled="departmentSaving" @click="saveDepartment">{{ editingDepartment ? t('common.save') : t('common.create') }}</el-button></template>
+      <el-form ref="departmentFormRef" :model="departmentForm" :rules="departmentFormRules" :validate-on-rule-change="false" label-position="top" @submit.prevent="submitDepartment">
+        <el-form-item :label="t('settings.departmentName')" prop="name" :error="departmentFormErrors.name" required><el-input v-model="departmentForm.name" :disabled="departmentSaving" maxlength="100" /></el-form-item>
+        <el-form-item :label="t('settings.code')" prop="code" :error="departmentFormErrors.code" required><el-input v-model="departmentForm.code" :disabled="departmentSaving" maxlength="50" /></el-form-item>
+        <el-form-item :label="t('settings.parentDepartment')" :error="departmentFormErrors.parent"><SearchableSelect v-model="departmentForm.parent" :request="context.request" endpoint="/departments/" :map-option="mapDepartment" :base-query="{ is_active: true }" :selected-option="selectedDepartmentParentOption" clearable :disabled="departmentSaving" :placeholder="t('settings.parentDepartment')" /></el-form-item>
+      </el-form>
+      <template #footer><el-button :disabled="departmentSaving" @click="departmentDialogGuard.requestClose()">{{ t('common.cancel') }}</el-button><el-button type="primary" :loading="departmentSaving" :disabled="departmentSaving" @click="submitDepartment">{{ editingDepartment ? t('common.save') : t('common.create') }}</el-button></template>
     </FormDialogShell>
 
     <DepartmentImportDialog
@@ -460,3 +590,73 @@ const userDialogGuard = useUnsavedDialogGuard({
     </FormDialogShell>
   </div>
 </template>
+
+<style scoped>
+.org-inline-filter--dept {
+  width: 196px;
+}
+
+.org-inline-filter--status {
+  width: 120px;
+}
+
+.org-batch-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+  padding: 8px 14px;
+  border-radius: 6px;
+  background: var(--el-color-primary-light-9);
+  border: 1px solid var(--el-color-primary-light-7);
+}
+
+.org-batch-banner__count {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--el-color-primary);
+}
+
+.org-batch-banner__actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.org-code-pill {
+  display: inline-block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--el-fill-color-light);
+  border: 1px solid var(--el-border-color-lighter);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 12px;
+  color: var(--el-text-color-regular);
+  vertical-align: middle;
+}
+
+.org-empty-cell {
+  color: var(--el-text-color-placeholder);
+}
+
+.org-username-cell {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-weight: 500;
+}
+
+.org-count-cell {
+  font-variant-numeric: tabular-nums;
+}
+
+.org-role-name {
+  font-weight: 600;
+  color: var(--el-text-color-primary);
+}
+</style>

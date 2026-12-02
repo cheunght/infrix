@@ -9,6 +9,7 @@ import type { useLicenses } from "../../composables/useLicenses";
 import type { RequestFn } from "../../page-context";
 import { systemDatePickerFormat } from "../../system-settings";
 import { useUnsavedDialogGuard } from "../../composables/useUnsavedDialogGuard";
+import { validateFormAndScroll } from "../../form-validation";
 
 type LicensesState = ReturnType<typeof useLicenses>;
 
@@ -72,6 +73,21 @@ const usedCountValue = computed<number | null>({
 const usedCountHelp = computed(() => t("overlay.usedCountHelp"));
 const expiryDateHelp = computed(() => t("overlay.expiryDateHelp"));
 
+const overLimitDelta = computed(() => {
+  const auth = authorizedCountValue.value;
+  const used = usedCountValue.value;
+  if (auth == null || used == null) return 0;
+  return used > auth ? used - auth : 0;
+});
+
+const usagePreviewText = computed(() => {
+  const auth = authorizedCountValue.value;
+  const used = usedCountValue.value;
+  if (auth == null || used == null || auth <= 0 || used > auth) return "";
+  const rate = ((used / auth) * 100).toFixed(1);
+  return t("license.usagePreview", { rate, remaining: auth - used });
+});
+
 const licenseFormRef = ref<FormInstance>();
 const licenseFormRules = computed<FormRules>(() => ({
   name: [{ required: true, message: t("overlay.enterSoftwareName"), trigger: "blur" }],
@@ -105,8 +121,7 @@ const licenseFormRules = computed<FormRules>(() => ({
 }));
 
 async function submitLicense() {
-  const valid = await licenseFormRef.value?.validate().catch(() => false);
-  if (valid !== true) return;
+  if (!(await validateFormAndScroll(licenseFormRef.value))) return;
   await saveLicense();
 }
 
@@ -164,8 +179,16 @@ const licenseDialogGuard = useUnsavedDialogGuard({
             <el-input-number v-model="usedCountValue" :min="0" :step="1" :precision="0" :value-on-clear="null" :aria-label="t('license.usedCount')">
               <template #suffix>{{ t('common.units') }}</template>
             </el-input-number>
-            <FieldHelp :text="usedCountHelp" />
+            <FieldHelp :text="usagePreviewText || usedCountHelp" />
           </el-form-item>
+          <el-alert
+            v-if="overLimitDelta > 0"
+            class="dialog-grid-form__field--full"
+            type="warning"
+            show-icon
+            :closable="false"
+            :title="t('license.overLimitWarning', { count: overLimitDelta })"
+          />
           <el-form-item :label="t('license.vendor')" prop="manufacturer_id" :error="licenseFormErrors.manufacturer_id">
             <SearchableSelect
               v-model="licenseForm.manufacturer_id"

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, useId } from "vue";
 import { useI18n } from "vue-i18n";
+import { InfoFilled } from "@element-plus/icons-vue";
 import type { SettingsContext } from "../page-context";
 import type { SystemSettingsForm } from "../types";
 import type { SystemSettingsTab } from "../router";
@@ -22,12 +23,14 @@ const { t } = useI18n();
 type BrandingSettingsHandle = {
   busy: boolean;
   ready: boolean;
+  dirty: boolean;
   save: (reset?: boolean) => Promise<void>;
 };
 
 const brandingSettingsRef = ref<BrandingSettingsHandle | null>(null);
 const brandingBusy = computed(() => brandingSettingsRef.value?.busy ?? true);
 const brandingReady = computed(() => brandingSettingsRef.value?.ready ?? false);
+const brandingDirty = computed(() => brandingSettingsRef.value?.dirty ?? false);
 const systemSettings = context.systemSettings;
 const systemSettingsForm = context.systemSettingsForm;
 const systemSettingsErrors = context.systemSettingsFormErrors;
@@ -59,7 +62,13 @@ const fieldsByCategory: Record<Exclude<SystemSettingsTab, "branding">, readonly 
 };
 
 const systemSettingsCategoryDirty = computed<Record<SystemSettingsTab, boolean>>(() => {
-  const result: Record<SystemSettingsTab, boolean> = { general: false, security: false, smtp: false, notifications: false, branding: false };
+  const result: Record<SystemSettingsTab, boolean> = {
+    general: false,
+    security: false,
+    smtp: false,
+    notifications: false,
+    branding: brandingDirty.value,
+  };
   if (!systemSettings.value) return result;
   const baseline = systemSettings.value as unknown as Record<string, unknown>;
   for (const category of ["general", "security", "smtp", "notifications"] as const) {
@@ -127,10 +136,18 @@ function saveBranding(reset = false) {
           </div>
           <div v-else class="settings-system__actions">
             <el-button :disabled="brandingBusy || !brandingReady || !context.can('settings.manage')" @click="saveBranding(true)">{{ t('branding.restore') }}</el-button>
-            <el-button type="primary" :disabled="brandingBusy || !brandingReady || !context.can('settings.manage')" @click="saveBranding()">{{ t('branding.save') }}</el-button>
+            <el-button type="primary" :loading="brandingBusy && brandingReady" :disabled="brandingBusy || !brandingReady || !brandingDirty || !context.can('settings.manage')" @click="saveBranding()">{{ t('branding.save') }}</el-button>
           </div>
         </template>
       </PageToolbar>
+      <div
+        v-if="systemSettings && currentSystemSettingsDirty && context.can('settings.manage')"
+        class="settings-ldap-panel__action-notice settings-system__dirty-notice"
+        role="status"
+      >
+        <el-icon aria-hidden="true"><InfoFilled /></el-icon>
+        <span>{{ t('settings.unsavedChangesNotice') }}</span>
+      </div>
       <div v-loading="systemSettingsLoading" class="settings-system">
         <el-alert v-if="systemSettingsError" :title="t('common.dataLoadFailed')" type="error" show-icon :closable="false">
           <template #default>
@@ -152,3 +169,9 @@ function saveBranding(reset = false) {
     </PageContent>
   </PageContainer>
 </template>
+
+<style scoped>
+.settings-system__dirty-notice {
+  margin-bottom: 16px;
+}
+</style>
