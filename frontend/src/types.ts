@@ -882,6 +882,40 @@ export type RepairAnalyticsSummary = {
   top_models: RepairAnalyticsModelItem[];
   monthly_trend: RepairAnalyticsMonthItem[];
 };
+
+export type AssetExportFormat = "xlsx" | "csv";
+
+export type AssetExportColumn = {
+  key: string;
+  label: string;
+  group: string;
+  is_custom: boolean;
+};
+
+export type AssetExportColumnGroup = {
+  key: string;
+  label: string;
+};
+
+export type AssetExportColumnsResponse = {
+  groups: AssetExportColumnGroup[];
+  columns: AssetExportColumn[];
+};
+
+export type AssetExportOptions = {
+  columns?: string[];
+  format?: AssetExportFormat;
+  ids?: number[];
+  filename?: string;
+};
+
+export type AssetReportTemplate = {
+  id: string;
+  name: string;
+  columns: string[];
+  format: AssetExportFormat;
+  filename: string;
+};
 export type AssetDetail = Asset & {
   revision: number;
   allowed_statuses: AssetStatus[];

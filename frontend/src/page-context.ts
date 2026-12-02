@@ -213,7 +213,7 @@ export interface AssetLedgerContext {
   closeAssetBatchAssignmentResult: () => void;
   deleteSelectedAssets: () => void | Promise<void>;
   closeAssetBatchDeleteResult: () => void;
-  exportAssets: () => void | Promise<void>;
+  exportAssets: (options?: import("./types").AssetExportOptions) => void | Promise<boolean>;
   loadAllAssetsForLabels: () => Promise<Asset[] | null>;
   registerFaultFromSelection: () => void | Promise<void>;
   downloadImportTemplate: () => void | Promise<void>;

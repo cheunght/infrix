@@ -9,6 +9,8 @@ from .asset_writes import archive_asset, restore_asset
 from .asset_batches import batch_archive_assets, batch_assign_assets, batch_renew_maintenance, bulk_edit_assets, handoff_person_assets
 from .repair_writes import create_fault, update_fault, delete_fault, create_repair, update_repair, delete_repair, reopen_repair
 from .data_scope import require_queryset, ScopedModelViewSet, ScopedReadOnlyModelViewSet, scoped, require_object, global_endpoint, scope_endpoint, admit, scope_for, lock_creation_locations
+import csv
+import io
 import json
 import logging
 
@@ -172,6 +174,78 @@ EXPORT_MAX_ROWS = 10_000
 XLSX_CONTENT_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 logger = logging.getLogger(__name__)
 
+ASSET_EXPORT_COLUMN_SPECS = (
+    ("asset_no", "basic"),
+    ("name", "basic"),
+    ("model_source", "basic"),
+    ("model_name", "basic"),
+    ("model_number", "basic"),
+    ("model_text", "basic"),
+    ("manufacturer", "basic"),
+    ("device_type", "basic"),
+    ("warranty_months", "basic"),
+    ("expected_life_months", "basic"),
+    ("serial_number", "basic"),
+    ("purpose", "basic"),
+    ("status", "basic"),
+    ("assigned_person_name", "assignment"),
+    ("assigned_person_employee_no", "assignment"),
+    ("assigned_person_department", "assignment"),
+    ("assigned_person_organization", "assignment"),
+    ("assigned_person_contact", "assignment"),
+    ("data_center", "location"),
+    ("server_room", "location"),
+    ("rack_code", "location"),
+    ("start_u", "location"),
+    ("end_u", "location"),
+    ("business_ip", "network"),
+    ("management_ip", "network"),
+    ("oob_ip", "network"),
+    ("purchase_date", "procurement"),
+    ("supplier", "procurement"),
+    ("purchase_order_no", "procurement"),
+    ("purchase_amount", "procurement"),
+    ("depreciation_method", "depreciation"),
+    ("depreciation_start_date", "depreciation"),
+    ("depreciation_years", "depreciation"),
+    ("residual_rate", "depreciation"),
+    ("original_value", "depreciation"),
+    ("residual_value", "depreciation"),
+    ("monthly_depreciation", "depreciation"),
+    ("accumulated_depreciation", "depreciation"),
+    ("net_book_value", "depreciation"),
+    ("depreciation_status", "depreciation"),
+    ("maintenance_provider", "maintenance"),
+    ("maintenance_contract_no", "maintenance"),
+    ("maintenance_start_date", "maintenance"),
+    ("maintenance_expiry_date", "maintenance"),
+    ("maintenance_notes", "maintenance"),
+    ("notes", "basic"),
+    ("owning_department", "assignment"),
+    ("tags", "basic"),
+)
+ASSET_EXPORT_GROUP_LABELS = {
+    "zh-CN": (
+        ("basic", "基础属性"),
+        ("assignment", "责任与归属"),
+        ("location", "机房位置"),
+        ("network", "网络 IP"),
+        ("procurement", "采购信息"),
+        ("depreciation", "财务折旧"),
+        ("maintenance", "维保合同"),
+        ("custom", "自定义字段"),
+    ),
+    "en-US": (
+        ("basic", "Basic"),
+        ("assignment", "Assignment & Ownership"),
+        ("location", "Physical Location"),
+        ("network", "Network IP"),
+        ("procurement", "Procurement"),
+        ("depreciation", "Depreciation"),
+        ("maintenance", "Maintenance"),
+        ("custom", "Custom Fields"),
+    ),
+}
 ASSET_EXPORT_HEADERS = {
     "zh-CN": (
         "资产编号", "资产名称", "型号来源", "标准型号名称", "型号编号", "历史型号文本", "厂商", "设备类型", "实际保修月数", "预计使用寿命（月）", "序列号", "用途", "状态", "使用人", "使用人员工编号", "使用人部门", "使用人单位", "使用人联系方式",
@@ -295,6 +369,36 @@ def _xlsx_response(book, filename):
     )
     book.save(response)
     return response
+
+
+def _csv_response(headers, rows, filename):
+    buffer = io.StringIO()
+    buffer.write("\ufeff")
+    writer = csv.writer(buffer)
+    writer.writerow([_excel_value(value) for value in headers])
+    for row in rows:
+        formatted = []
+        for value in row:
+            if isinstance(value, datetime):
+                formatted.append(value.strftime("%Y-%m-%d %H:%M:%S"))
+            elif isinstance(value, date):
+                formatted.append(value.strftime("%Y-%m-%d"))
+            else:
+                formatted.append(_excel_value(value))
+        writer.writerow(formatted)
+    response = HttpResponse(buffer.getvalue().encode("utf-8"), content_type="text/csv; charset=utf-8")
+    ascii_filename = re.sub(r"[^A-Za-z0-9._-]+", "_", filename).strip("_") or "export.csv"
+    response["Content-Disposition"] = (
+        f'attachment; filename="{ascii_filename}"; filename*=UTF-8\'\'{quote(filename, safe="")}'
+    )
+    return response
+
+
+def _sanitize_export_stem(raw_name, fallback):
+    cleaned = re.sub(r'[\\/:*?"<>|\r\n\t]+', " ", (raw_name or "")).strip(" .")
+    if len(cleaned) > 80:
+        cleaned = cleaned[:80].strip(" .")
+    return cleaned or fallback
 
 
 def _server_room_location_snapshot(room_id):
@@ -4727,6 +4831,44 @@ def asset_model_export(request):
 
 @extend_schema(
     parameters=[
+        OpenApiParameter(name="locale", type=OpenApiTypes.STR, required=False, enum=["zh-CN", "en-US"]),
+    ],
+    responses=OpenApiTypes.OBJECT,
+    description="返回自定义资产报表支持的全部标准字段分组及启用的动态自定义字段。",
+)
+@api_view(["GET"])
+@permission_classes([CanExportAssets])
+@scope_endpoint
+def asset_export_columns(request):
+    export_locale = _asset_export_locale(request)
+    headers = ASSET_EXPORT_HEADERS[export_locale]
+    columns = [
+        {
+            "key": key,
+            "label": headers[index],
+            "group": group,
+            "is_custom": False,
+        }
+        for index, (key, group) in enumerate(ASSET_EXPORT_COLUMN_SPECS)
+    ]
+    active_custom_fields = CustomField.objects.filter(is_active=True).order_by("sort_order", "id")
+    for field in active_custom_fields:
+        columns.append({
+            "key": f"custom:{field.key}",
+            "label": field.name or field.key,
+            "group": "custom",
+            "is_custom": True,
+        })
+    groups = [
+        {"key": key, "label": label}
+        for key, label in ASSET_EXPORT_GROUP_LABELS[export_locale]
+        if key != "custom" or active_custom_fields.exists()
+    ]
+    return Response({"groups": groups, "columns": columns})
+
+
+@extend_schema(
+    parameters=[
         OpenApiParameter(name="search", type=OpenApiTypes.STR, required=False),
         OpenApiParameter(name="status", type=OpenApiTypes.STR, required=False, enum=ASSET_STATUS_VALUES),
         OpenApiParameter(name="device_type", type=OpenApiTypes.INT, required=False),
@@ -4734,58 +4876,125 @@ def asset_model_export(request):
         OpenApiParameter(name="model", type=OpenApiTypes.STR, required=False),
         OpenApiParameter(name="data_center", type=OpenApiTypes.INT, required=False),
         OpenApiParameter(name="tags", type=OpenApiTypes.STR, required=False, description="标签 ID，支持逗号分隔。"),
-        OpenApiParameter(name="warranty", type=OpenApiTypes.STR, required=False, enum=["within_30_days", "expired"]),
+        OpenApiParameter(name="warranty", type=OpenApiTypes.STR, required=False, enum=["within_30_days", "within_90_days", "active", "expired", "none"]),
         OpenApiParameter(name="custom__{field_key}__{operator}", type=OpenApiTypes.STR, required=False),
+        OpenApiParameter(name="columns", type=OpenApiTypes.STR, required=False, description="逗号分隔的自定义导出列 key（支持标准列与 custom:<field_key>）；留空导出全部列。"),
+        OpenApiParameter(name="format", type=OpenApiTypes.STR, required=False, enum=["xlsx", "csv"], description="导出文件格式，默认 xlsx。"),
+        OpenApiParameter(name="ids", type=OpenApiTypes.STR, required=False, description="可选的逗号分隔资产 ID 列表，仅导出指定勾选资产。"),
+        OpenApiParameter(name="filename", type=OpenApiTypes.STR, required=False, description="可选的自定义导出文件名称前缀。"),
         OpenApiParameter(name="locale", type=OpenApiTypes.STR, required=False, enum=["zh-CN", "en-US"], description="导出表头和系统标签使用的语言。"),
     ],
     responses=OpenApiTypes.BINARY,
-    description="导出当前资产台账筛选结果，不受分页参数影响。",
+    description="导出当前资产台账筛选结果，支持自定义列、排序、勾选子集及 Excel/CSV 格式。",
 )
 @api_view(["GET"])
 @permission_classes([CanExportAssets])
 @scope_endpoint
 def asset_export(request):
     export_locale = _asset_export_locale(request)
+    export_format = (request.query_params.get("format") or "xlsx").strip().lower()
+    if export_format not in {"xlsx", "csv"}:
+        return Response({"detail": "不支持的导出格式，仅支持 xlsx 或 csv"}, status=400)
+
     as_of_date = system_localdate()
     queryset = _filtered_view_queryset(
         AssetViewSet,
         request,
-        filter_backends=[DjangoFilterBackend, SearchFilter],
-    ).order_by("asset_no")
+        filter_backends=[DjangoFilterBackend, SearchFilter, OrderingFilter],
+    )
+    if not request.query_params.get("ordering", "").strip():
+        queryset = queryset.order_by("asset_no", "id")
+
+    raw_ids = request.query_params.get("ids", "").strip()
+    if raw_ids:
+        selected_ids = []
+        for token in raw_ids.split(","):
+            token = token.strip()
+            if not token:
+                continue
+            if not token.isdigit() or int(token) <= 0:
+                return Response({"detail": "资产 ID 参数格式无效"}, status=400)
+            selected_ids.append(int(token))
+        if len(selected_ids) > 500:
+            return Response({"detail": "单次按勾选 ID 导出最多支持 500 项资产"}, status=400)
+        if selected_ids:
+            queryset = queryset.filter(pk__in=selected_ids)
+
     limit_response = _export_limit_response(queryset, "资产导出结果")
     if limit_response:
         return limit_response
-    assets = list(queryset)
-    custom_field_ids = []
-    seen_fieldset_ids = set()
-    seen_field_ids = set()
-    for asset in assets:
-        fieldset = asset.resolved_fieldset
-        if fieldset is None or fieldset.pk in seen_fieldset_ids:
-            continue
-        seen_fieldset_ids.add(fieldset.pk)
-        # The queryset prefetches items in their model's sort_order/id order.
-        # Chaining order_by/values_list would bypass that cache for each asset.
-        for item in fieldset.items.all():
-            if item.field_id not in seen_field_ids:
-                seen_field_ids.add(item.field_id)
-                custom_field_ids.append(item.field_id)
-    fields_by_id = {
-        field.pk: field
-        for field in CustomField.objects.filter(pk__in=custom_field_ids, is_active=True).prefetch_related("options")
+
+    standard_keys = [key for key, _group in ASSET_EXPORT_COLUMN_SPECS]
+    standard_headers_by_key = {
+        key: ASSET_EXPORT_HEADERS[export_locale][index]
+        for index, key in enumerate(standard_keys)
     }
-    custom_fields = [fields_by_id[field_id] for field_id in custom_field_ids if field_id in fields_by_id]
-    headers = list(ASSET_EXPORT_HEADERS[export_locale])
-    headers.extend([field.name or field.key for field in custom_fields])
+
+    raw_columns = request.query_params.get("columns", "").strip()
+    requested_columns = None
+    if raw_columns:
+        requested_keys = []
+        seen_keys = set()
+        for token in raw_columns.split(","):
+            key = token.strip()
+            if key and key not in seen_keys:
+                seen_keys.add(key)
+                requested_keys.append(key)
+        requested_custom_keys = [
+            key[len("custom:"):]
+            for key in requested_keys
+            if key.startswith("custom:")
+        ]
+        active_custom_by_key = {
+            field.key: field
+            for field in CustomField.objects.filter(key__in=requested_custom_keys, is_active=True).prefetch_related("options")
+        } if requested_custom_keys else {}
+        resolved_columns = []
+        for key in requested_keys:
+            if key in standard_headers_by_key:
+                resolved_columns.append((key, standard_headers_by_key[key]))
+            elif key.startswith("custom:"):
+                custom_key = key[len("custom:"):]
+                field = active_custom_by_key.get(custom_key)
+                if field is not None:
+                    resolved_columns.append((key, field.name or field.key))
+        if not resolved_columns:
+            return Response({"detail": "请至少选择一个有效的导出列"}, status=400)
+        requested_columns = resolved_columns
+
+    assets = list(queryset)
+    if requested_columns is None:
+        custom_field_ids = []
+        seen_fieldset_ids = set()
+        seen_field_ids = set()
+        for asset in assets:
+            fieldset = asset.resolved_fieldset
+            if fieldset is None or fieldset.pk in seen_fieldset_ids:
+                continue
+            seen_fieldset_ids.add(fieldset.pk)
+            # The queryset prefetches items in their model's sort_order/id order.
+            # Chaining order_by/values_list would bypass that cache for each asset.
+            for item in fieldset.items.all():
+                if item.field_id not in seen_field_ids:
+                    seen_field_ids.add(item.field_id)
+                    custom_field_ids.append(item.field_id)
+        fields_by_id = {
+            field.pk: field
+            for field in CustomField.objects.filter(pk__in=custom_field_ids, is_active=True).prefetch_related("options")
+        }
+        custom_fields = [fields_by_id[field_id] for field_id in custom_field_ids if field_id in fields_by_id]
+        headers = list(ASSET_EXPORT_HEADERS[export_locale])
+        headers.extend([field.name or field.key for field in custom_fields])
+    else:
+        custom_fields = []
+        headers = [label for _key, label in requested_columns]
+
     status_labels = ASSET_EXPORT_STATUS_LABELS[export_locale]
     boolean_labels = ASSET_EXPORT_BOOLEAN_LABELS[export_locale]
     model_source_labels = ASSET_EXPORT_MODEL_SOURCE_LABELS[export_locale]
     depreciation_method_labels = ASSET_EXPORT_DEPRECIATION_METHOD_LABELS[export_locale]
     depreciation_status_labels = ASSET_EXPORT_DEPRECIATION_STATUS_LABELS[export_locale]
-    book = Workbook()
-    sheet = book.active
-    sheet.title = ASSET_EXPORT_SHEET_TITLES[export_locale]
-    _append_excel_row(sheet, headers)
+    export_rows = []
     for asset in assets:
         from .serializers import PersonSummarySerializer
         person = PersonSummarySerializer(asset.assigned_person, context={"request": request}).data if asset.assigned_person_id else {}
@@ -4858,10 +5067,31 @@ def asset_export(request):
                     value = raw_value
                 custom_by_key[key] = value
         row_values.insert(len(row_values) - 1, (asset.archive_snapshot.get("owning_department_name") if asset.archived_at else asset.owning_department.name if asset.owning_department_id else "") or "")
-        row_values.extend(custom_by_key.get(field.key, "") for field in custom_fields)
-        _append_excel_row(sheet, row_values)
+        if requested_columns is None:
+            row_values.extend(custom_by_key.get(field.key, "") for field in custom_fields)
+            export_rows.append(row_values)
+        else:
+            row_map = dict(zip(standard_keys, row_values))
+            export_rows.append([
+                custom_by_key.get(key[len("custom:"):], "") if key.startswith("custom:") else row_map.get(key, "")
+                for key, _label in requested_columns
+            ])
+
+    filename_stem = _sanitize_export_stem(
+        request.query_params.get("filename"),
+        ASSET_EXPORT_FILENAMES[export_locale],
+    )
+    if export_format == "csv":
+        return _csv_response(headers, export_rows, f"{filename_stem}_{_export_timestamp()}.csv")
+
+    book = Workbook()
+    sheet = book.active
+    sheet.title = ASSET_EXPORT_SHEET_TITLES[export_locale]
+    _append_excel_row(sheet, headers)
+    for row in export_rows:
+        _append_excel_row(sheet, row)
     _style_export_sheet(sheet, max_width=36)
-    return _xlsx_response(book, f"{ASSET_EXPORT_FILENAMES[export_locale]}_{_export_timestamp()}.xlsx")
+    return _xlsx_response(book, f"{filename_stem}_{_export_timestamp()}.xlsx")
 
 
 def _repair_queryset(request):

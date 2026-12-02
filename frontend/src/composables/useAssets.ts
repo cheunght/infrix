@@ -14,6 +14,7 @@ import type {
   AssetBatchDeleteResponse,
   AssetDetail,
   AssetDisposalInput,
+  AssetExportOptions,
   AssetAssignmentEvent,
   AssetTimelineEvent,
   PersonOption,
@@ -2205,17 +2206,29 @@ export function useAssets(deps: AssetsDeps) {
     selectedAssetIds.value = [];
   }
 
-  async function exportAssets() {
-    if (!deps.can("assets.export")) return;
-    if (exportingAssets.value) return;
+  async function exportAssets(options?: AssetExportOptions): Promise<boolean> {
+    if (!deps.can("assets.export")) return false;
+    if (exportingAssets.value) return false;
     exportingAssets.value = true;
     const exportParams = assetQueryParams(false);
     exportParams.set("locale", currentLocale.value);
+    const format = options?.format === "csv" ? "csv" : "xlsx";
+    if (options?.format) exportParams.set("format", format);
+    if (options?.columns?.length) exportParams.set("columns", options.columns.join(","));
+    if (options?.ids?.length) exportParams.set("ids", options.ids.join(","));
+    const customStem = options?.filename?.trim() || "";
+    if (customStem) exportParams.set("filename", customStem);
     const query = buildExportQuery(exportParams);
+    const defaultName = tr("asset.exportFilename");
+    const fallbackFilename = customStem
+      ? `${customStem}.${format}`
+      : (format === "csv" ? defaultName.replace(/\.xlsx$/i, ".csv") : defaultName);
     try {
-      await deps.download(`/reports/assets/export/${query ? `?${query}` : ""}`, tr("asset.exportFilename"));
+      await deps.download(`/reports/assets/export/${query ? `?${query}` : ""}`, fallbackFilename);
+      return true;
     } catch (error) {
       setActionError(error, tr("asset.exportFailed"));
+      return false;
     } finally {
       exportingAssets.value = false;
     }

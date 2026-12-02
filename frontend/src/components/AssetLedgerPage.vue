@@ -15,6 +15,7 @@ import ResourceState from "./ResourceState.vue";
 import ActionDialogShell from "./ActionDialogShell.vue";
 import TableIconButton from "./TableIconButton.vue";
 import AssetQrDialog from "./AssetQrDialog.vue";
+import AssetCustomReportDialog from "./AssetCustomReportDialog.vue";
 import BulkEditAssetDialog from "./BulkEditAssetDialog.vue";
 import DynamicFieldDisplay from "./fields/DynamicFieldDisplay.vue";
 import ToolbarIconButton from "./page/ToolbarIconButton.vue";
@@ -109,6 +110,14 @@ const assetTableRef = ref<{
 } | null>(null);
 const showQrDialog = ref(false);
 const qrDialogAssets = ref<Asset[]>([]);
+const showReportDialog = ref(false);
+const reportDialogScope = ref<"filtered" | "selected">("filtered");
+
+function openReportDialog(scope: "filtered" | "selected" = "filtered") {
+  if (!can("assets.export")) return;
+  reportDialogScope.value = scope;
+  showReportDialog.value = true;
+}
 
 const selectedQrAssets = computed(() => assets.value.filter((asset) => selectedAssetIds.value.includes(asset.id)));
 
@@ -595,7 +604,7 @@ async function openAllQrDialog() {
             </div>
             <span v-if="can('assets.manage') || can('assets.export')" class="asset-ledger-action-divider" aria-hidden="true" />
             <div v-if="can('assets.manage') || can('assets.export')" class="asset-ledger-action-group asset-ledger-action-group--data" role="group" :aria-label="t('asset.dataTools')">
-              <ImportExportActions :can-import="can('assets.manage')" :can-export="can('assets.export')" :exporting="exportingAssets" @import="openImportDialog" @export="exportAssets" />
+              <ImportExportActions :can-import="can('assets.manage')" :can-export="can('assets.export')" :exporting="exportingAssets" @import="openImportDialog" @export="openReportDialog('filtered')" />
             </div>
           </template>
           <template v-if="can('assets.manage')" #primary>
@@ -614,6 +623,7 @@ async function openAllQrDialog() {
             <el-button v-if="can('assets.manage') && !assetFilters.archived" type="primary" plain :disabled="assetBatchDeleteSaving || assetBatchAssignmentSaving || selectedAssetIds.length > 100" @click="openBatchAssignment('transfer')">{{ t('asset.batchTransferPerson') }}</el-button>
             <el-button v-if="can('assets.manage') && !assetFilters.archived" type="primary" plain :disabled="assetBatchDeleteSaving || assetBatchAssignmentSaving || selectedAssetIds.length > 100" @click="openBulkEdit">{{ t('asset.bulkEdit') }}</el-button>
             <el-button :disabled="assetBatchDeleteSaving || assetBatchAssignmentSaving || !selectedQrAssets.length" @click="openSelectedQrDialog">{{ t('asset.printLabels') }}</el-button>
+            <el-button v-if="can('assets.export')" :disabled="assetBatchDeleteSaving || assetBatchAssignmentSaving || exportingAssets || selectedAssetIds.length > 500" @click="openReportDialog('selected')">{{ t('assetReport.exportSelected') }}</el-button>
             <el-button v-if="can('faults.manage') && !assetFilters.archived && selectedAssetIds.length === 1" :disabled="assetBatchDeleteSaving || assetBatchAssignmentSaving" @click="registerFaultFromSelection">{{ t('asset.registerFault') }}</el-button>
             <el-button v-if="can('assets.manage') && !assetFilters.archived" type="danger" plain :loading="assetBatchDeleteSaving" :disabled="assetBatchAssignmentSaving" @click="deleteSelectedAssets">{{ t('asset.deleteAsset') }}</el-button>
             <el-button link :disabled="assetBatchDeleteSaving || assetBatchAssignmentSaving" @click="clearAssetSelection">{{ t('common.cancel') }}</el-button>
@@ -918,4 +928,14 @@ async function openAllQrDialog() {
     @unknown="handleBulkEditUnknown"
   />
   <AssetQrDialog v-model="showQrDialog" :assets="qrDialogAssets" />
+  <AssetCustomReportDialog
+    v-model="showReportDialog"
+    :request="context.request"
+    :exporting="exportingAssets"
+    :total-filtered-count="assetCount"
+    :selected-asset-ids="selectedAssetIds"
+    :visible-ledger-columns="visibleAssetColumns"
+    :initial-scope="reportDialogScope"
+    :run-export="exportAssets"
+  />
 </template>
