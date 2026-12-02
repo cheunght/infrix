@@ -18,6 +18,7 @@ import FormDialogShell from "./FormDialogShell.vue";
 import TableIconButton from "./TableIconButton.vue";
 import ToolbarIconButton from "./page/ToolbarIconButton.vue";
 import ImportExportActions from "./page/ImportExportActions.vue";
+import ActiveFilterBar, { type ActiveFilterChip } from "./ActiveFilterBar.vue";
 import SearchableSelect, { type SearchableSelectOption } from "./SearchableSelect.vue";
 import ReferenceImportReview from "./ReferenceImportReview.vue";
 import { useUnsavedDialogGuard } from "../composables/useUnsavedDialogGuard";
@@ -70,6 +71,7 @@ onBeforeUnmount(() => {
   importController?.abort();
 });
 const error = ref("");
+const dialogError = ref("");
 const actionId = ref<number | null>(null);
 const saving = ref(false);
 const showModal = ref(false);
@@ -92,6 +94,8 @@ let importRequestId = 0;
 let importController: AbortController | null = null;
 const showModelFilters = ref(false);
 const modelFilterDraft = reactive({ manufacturer: "", deviceType: "", fieldset: "", active: "" });
+const filterLabelMap = reactive({ manufacturer: "", deviceType: "", fieldset: "" });
+const filterDraftLabelMap = reactive({ manufacturer: "", deviceType: "", fieldset: "" });
 
 function mapDictionary(item: Record<string, unknown>): SearchableSelectOption {
   const value = item as unknown as DictionaryItem;
@@ -146,6 +150,71 @@ const activeModelFilterCount = computed(() =>
   Number(Boolean(filterFieldset.value)) +
   Number(Boolean(active.value)),
 );
+
+const activeFilterChips = computed<ActiveFilterChip[]>(() => {
+  const chips: ActiveFilterChip[] = [];
+  if (filterManufacturer.value) {
+    chips.push({
+      key: "manufacturer",
+      label: `${t("assetModel.manufacturer")}: ${filterLabelMap.manufacturer || filterManufacturer.value}`,
+    });
+  }
+  if (filterDeviceType.value) {
+    chips.push({
+      key: "deviceType",
+      label: `${t("assetModel.category")}: ${filterLabelMap.deviceType || filterDeviceType.value}`,
+    });
+  }
+  if (filterFieldset.value) {
+    chips.push({
+      key: "fieldset",
+      label: `${t("assetModel.fieldset")}: ${filterLabelMap.fieldset || filterFieldset.value}`,
+    });
+  }
+  if (active.value) {
+    chips.push({
+      key: "active",
+      label: `${t("common.status")}: ${active.value === "true" ? t("status.active") : t("status.inactive")}`,
+    });
+  }
+  return chips;
+});
+
+function pickFilterOption(
+  field: "manufacturer" | "deviceType" | "fieldset",
+  option: SearchableSelectOption | SearchableSelectOption[] | null,
+) {
+  const selected = Array.isArray(option) ? option[0] : option;
+  filterDraftLabelMap[field] = selected?.label || "";
+}
+
+function removeFilterChip(key: string) {
+  if (key === "manufacturer") {
+    filterManufacturer.value = "";
+    filterLabelMap.manufacturer = "";
+  } else if (key === "deviceType") {
+    filterDeviceType.value = "";
+    filterLabelMap.deviceType = "";
+  } else if (key === "fieldset") {
+    filterFieldset.value = "";
+    filterLabelMap.fieldset = "";
+  } else if (key === "active") {
+    active.value = "";
+  }
+  searchModels();
+}
+
+function resetAllFilters() {
+  search.value = "";
+  active.value = "";
+  filterManufacturer.value = "";
+  filterDeviceType.value = "";
+  filterFieldset.value = "";
+  filterLabelMap.manufacturer = "";
+  filterLabelMap.deviceType = "";
+  filterLabelMap.fieldset = "";
+  searchModels();
+}
 
 const canManage = computed(() => c.canManageReferences());
 const canExport = computed(() => c.can("settings.manage"));
@@ -239,6 +308,7 @@ function openModal(model?: AssetModel) {
       }
     : emptyForm();
   formErrors.value = {};
+  dialogError.value = "";
   showModal.value = true;
 }
 
@@ -263,6 +333,9 @@ function openModelFilters() {
   modelFilterDraft.deviceType = filterDeviceType.value;
   modelFilterDraft.fieldset = filterFieldset.value;
   modelFilterDraft.active = active.value;
+  filterDraftLabelMap.manufacturer = filterLabelMap.manufacturer;
+  filterDraftLabelMap.deviceType = filterLabelMap.deviceType;
+  filterDraftLabelMap.fieldset = filterLabelMap.fieldset;
   showModelFilters.value = true;
 }
 
@@ -271,6 +344,9 @@ function clearModelFilters() {
   modelFilterDraft.deviceType = "";
   modelFilterDraft.fieldset = "";
   modelFilterDraft.active = "";
+  filterDraftLabelMap.manufacturer = "";
+  filterDraftLabelMap.deviceType = "";
+  filterDraftLabelMap.fieldset = "";
 }
 
 function applyModelFilters() {
@@ -278,6 +354,9 @@ function applyModelFilters() {
   filterDeviceType.value = modelFilterDraft.deviceType;
   filterFieldset.value = modelFilterDraft.fieldset;
   active.value = modelFilterDraft.active;
+  filterLabelMap.manufacturer = modelFilterDraft.manufacturer ? filterDraftLabelMap.manufacturer : "";
+  filterLabelMap.deviceType = modelFilterDraft.deviceType ? filterDraftLabelMap.deviceType : "";
+  filterLabelMap.fieldset = modelFilterDraft.fieldset ? filterDraftLabelMap.fieldset : "";
   searchModels();
   showModelFilters.value = false;
 }
@@ -287,6 +366,7 @@ async function saveModel() {
   if (!(await validateFormAndScroll(formRef.value))) return;
   saving.value = true;
   formErrors.value = {};
+  dialogError.value = "";
   try {
     const body = {
       name: form.value.name.trim(),
@@ -305,11 +385,12 @@ async function saveModel() {
       body: JSON.stringify(body),
     });
     showModal.value = false;
+    ElMessage.success(t("assetModel.saved"));
     await loadModels();
   } catch (saveError) {
     const normalized = normalizeApiError(saveError);
     formErrors.value = Object.fromEntries(Object.entries(normalized.fieldErrors).map(([key, messages]) => [key, messages.join("；")]));
-    if (!Object.keys(formErrors.value).length) error.value = normalized.kind === "unknown" ? t("assetModel.saveFailed") : normalized.message;
+    if (!Object.keys(formErrors.value).length) dialogError.value = normalized.kind === "unknown" ? t("assetModel.saveFailed") : normalized.message;
   } finally {
     saving.value = false;
   }
@@ -324,6 +405,7 @@ async function toggleModel(model: AssetModel) {
       headers: revisionHeaders(model),
       body: JSON.stringify({ is_active: !model.is_active }),
     });
+    ElMessage.success(t("assetModel.toggled"));
     await loadModels();
   } catch (toggleError) {
     error.value = normalizeApiError(toggleError).message || t("assetModel.saveFailed");
@@ -338,6 +420,7 @@ async function deleteModel(model: AssetModel) {
   actionId.value = model.id;
   try {
     await c.request(`/asset-models/${model.id}/`, { method: "DELETE" });
+    ElMessage.success(t("assetModel.deleted"));
     await loadModels();
   } catch (deleteError) {
     error.value = normalizeApiError(deleteError).message || t("assetModel.deleteFailed");
@@ -478,6 +561,7 @@ onMounted(() => void loadAll());
       </PageToolbar>
     </template>
     <PageContent surface>
+      <ActiveFilterBar :chips="activeFilterChips" @remove="removeFilterChip" @clear="resetAllFilters" />
       <el-alert v-if="error" :title="error" type="error" show-icon :closable="false">
         <template #default><el-button link type="danger" :loading="loading" @click="loadAll">{{ t('common.retry') }}</el-button></template>
       </el-alert>
@@ -485,14 +569,14 @@ onMounted(() => void loadAll());
         <el-table v-loading="loading" :data="rows" table-layout="fixed">
           <template #empty>
             <span v-if="loading">{{ t('common.loadingData') }}</span>
-          <el-empty v-else :image-size="56" :description="search.trim() || active || filterManufacturer || filterDeviceType || filterFieldset ? t('assetModel.noMatch') : t('assetModel.empty')">
-              <el-button v-if="search.trim() || active || filterManufacturer || filterDeviceType || filterFieldset" link type="primary" @click="search = ''; active = ''; filterManufacturer = ''; filterDeviceType = ''; filterFieldset = ''; searchModels()">{{ t('common.clearFilters') }}</el-button>
+            <el-empty v-else :image-size="56" :description="search.trim() || active || filterManufacturer || filterDeviceType || filterFieldset ? t('assetModel.noMatch') : t('assetModel.empty')">
+              <el-button v-if="search.trim() || active || filterManufacturer || filterDeviceType || filterFieldset" link type="primary" @click="resetAllFilters">{{ t('common.clearFilters') }}</el-button>
             </el-empty>
           </template>
           <el-table-column :label="t('assetModel.name')" min-width="170"><template #default="{ row }"><div class="asset-model-cell"><strong>{{ row.name }}</strong><span>{{ row.model_number || t('assetModel.unset') }}</span></div></template></el-table-column>
           <el-table-column prop="manufacturer_name" :label="t('assetModel.manufacturer')" min-width="120" show-overflow-tooltip />
           <el-table-column prop="device_type_name" :label="t('assetModel.category')" min-width="120" show-overflow-tooltip />
-          <el-table-column :label="t('assetModel.fieldset')" min-width="170"><template #default="{ row }"><div class="asset-model-cell"><strong>{{ row.effective_fieldset?.name || t('assetModel.unset') }}</strong><span>{{ row.fieldset ? t('assetModel.fieldsetSpecified') : t('assetModel.fieldsetInherited') }}</span></div></template></el-table-column>
+          <el-table-column :label="t('assetModel.fieldset')" min-width="170"><template #default="{ row }"><div class="asset-model-cell"><strong>{{ row.effective_fieldset?.name || t('assetModel.unset') }}</strong><span v-if="row.effective_fieldset">{{ row.fieldset ? t('assetModel.fieldsetSpecified') : t('assetModel.fieldsetInherited') }}</span></div></template></el-table-column>
           <el-table-column :label="t('assetModel.lifecycleDefaults')" min-width="170"><template #default="{ row }"><div class="asset-model-cell"><span>{{ t('assetModel.warrantyShort') }}：{{ monthText(row.default_warranty_months) }}</span><span>{{ t('assetModel.lifeShort') }}：{{ monthText(row.expected_life_months) }}</span></div></template></el-table-column>
           <el-table-column :label="t('assetModel.assetsCount')" width="90" align="center"><template #default="{ row }">{{ row.assets_count || 0 }}</template></el-table-column>
           <el-table-column :label="t('assetModel.status')" width="88"><template #default="{ row }"><StatusTag :tone="row.is_active ? 'success' : 'info'" :label="row.is_active ? t('status.active') : t('status.inactive')" /></template></el-table-column>
@@ -502,7 +586,7 @@ onMounted(() => void loadAll());
                 <el-button-group>
                 <TableIconButton :icon="Edit" :label="t('common.edit')" type="primary" :disabled="actionId === row.id || saving" @click="openModal(row)" />
                 <TableIconButton :icon="row.is_active ? CircleClose : CircleCheck" :label="row.is_active ? t('status.inactive') : t('status.active')" :disabled="actionId === row.id" @click="toggleModel(row)" />
-                <TableIconButton :icon="Delete" :label="t('common.delete')" type="danger" :disabled="actionId === row.id || (row.assets_count || 0) > 0" @click="deleteModel(row)" />
+                <TableIconButton :icon="Delete" :label="(row.assets_count || 0) > 0 ? t('customFieldSet.deleteBlocked') : t('common.delete')" type="danger" :disabled="actionId === row.id || (row.assets_count || 0) > 0" @click="deleteModel(row)" />
                 </el-button-group>
               </div>
             </template>
@@ -524,6 +608,7 @@ onMounted(() => void loadAll());
             :base-query="{ is_active: 'all' }"
             :selected-option="selectedFilterManufacturerOption"
             :placeholder="t('assetModel.manufacturer')"
+            @select="pickFilterOption('manufacturer', $event)"
           />
         </el-form-item>
         <el-form-item :label="t('assetModel.category')">
@@ -535,6 +620,7 @@ onMounted(() => void loadAll());
             :base-query="{ is_active: 'all' }"
             :selected-option="selectedFilterDeviceTypeOption"
             :placeholder="t('assetModel.category')"
+            @select="pickFilterOption('deviceType', $event)"
           />
         </el-form-item>
         <el-form-item :label="t('assetModel.fieldset')">
@@ -546,6 +632,7 @@ onMounted(() => void loadAll());
             :base-query="{ is_active: 'all' }"
             :selected-option="selectedFilterFieldsetOption"
             :placeholder="t('assetModel.fieldset')"
+            @select="pickFilterOption('fieldset', $event)"
           />
         </el-form-item>
         <el-form-item :label="t('common.status')">
@@ -566,6 +653,7 @@ onMounted(() => void loadAll());
   </el-drawer>
 
   <FormDialogShell v-model="showModal" :title="editing ? t('assetModel.editTitle') : t('assetModel.createTitle')" :description="t('assetModel.description')" size="large" :saving="saving" :show-close="!saving" :close-disabled="saving" :close-on-click-modal="false" :close-on-press-escape="!saving" :confirm-close="modelDialogGuard.confirmClose">
+    <el-alert v-if="dialogError" :title="dialogError" type="error" show-icon :closable="false" class="config-dialog-error" />
     <el-form ref="formRef" class="dialog-grid-form" :model="form" :rules="formRules" label-position="top" :validate-on-rule-change="false" @submit.prevent="saveModel">
       <section class="form-dialog__section">
         <h3 class="form-dialog__section-title">{{ t('assetModel.title') }}</h3>
@@ -603,6 +691,7 @@ onMounted(() => void loadAll());
 </template>
 
 <style scoped>
+.config-dialog-error { margin-bottom: 14px; }
 .asset-model-inherited-hint { flex: 0 0 100%; margin-top: 6px; color: var(--el-text-color-secondary); font-size: 12px; line-height: 1.5; }
 .asset-model-cell { display: grid; gap: 3px; min-width: 0; line-height: 1.35; }
 .asset-model-cell strong, .asset-model-cell span { min-width: 0; overflow-wrap: anywhere; }

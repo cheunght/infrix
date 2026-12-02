@@ -1,20 +1,20 @@
 <script setup lang="ts">
 import { revisionHeaders } from "../revision";
-import { computed, onBeforeUnmount, onMounted, proxyRefs, reactive, ref } from "vue";
+import { computed, onBeforeUnmount, onMounted, proxyRefs, ref } from "vue";
 import { useI18n } from "vue-i18n";
-import { CircleCheck, CircleClose, Delete, Edit, Filter } from "@element-plus/icons-vue";
-import type { FormInstance, FormRules } from "element-plus";
+import { CircleCheck, CircleClose, Delete, Edit } from "@element-plus/icons-vue";
+import { ElMessage, type FormInstance, type FormRules } from "element-plus";
 import { isAbortError, pageItems, pageTotal, type PageResult } from "../api";
 import { normalizeApiError } from "../error-handling";
 import type { PageContext } from "../page-context";
 import type { CustomFieldSet, DictionaryItem } from "../types";
+import { useUnsavedDialogGuard } from "../composables/useUnsavedDialogGuard";
 import FormDialogShell from "./FormDialogShell.vue";
 import PagedTable from "./PagedTable.vue";
 import PageContainer from "./page/PageContainer.vue";
 import PageContent from "./page/PageContent.vue";
 import PageToolbar from "./page/PageToolbar.vue";
 import SearchField from "./SearchField.vue";
-import ToolbarIconButton from "./page/ToolbarIconButton.vue";
 import StatusTag from "./StatusTag.vue";
 import TableIconButton from "./TableIconButton.vue";
 import SearchableSelect, { type SearchableSelectOption } from "./SearchableSelect.vue";
@@ -22,6 +22,17 @@ import SearchableSelect, { type SearchableSelectOption } from "./SearchableSelec
 const props = defineProps<{ context: PageContext }>();
 const c = proxyRefs(props.context);
 const { t } = useI18n();
+
+const COLOR_PRESETS = [
+  "#1677EF",
+  "#2F855A",
+  "#D97706",
+  "#DC2626",
+  "#7C3AED",
+  "#0891B2",
+  "#4F46E5",
+  "#64748B",
+];
 
 type FormState = { name: string; color: string; default_fieldset: string; is_active: boolean };
 const emptyForm = (): FormState => ({ name: "", color: "#1677EF", default_fieldset: "", is_active: true });
@@ -39,6 +50,7 @@ onBeforeUnmount(() => {
   loadController?.abort();
 });
 const error = ref("");
+const dialogError = ref("");
 const saving = ref(false);
 const actionId = ref<number | null>(null);
 const showModal = ref(false);
@@ -46,34 +58,38 @@ const editing = ref<DictionaryItem | null>(null);
 const form = ref<FormState>(emptyForm());
 const formErrors = ref<Record<string, string>>({});
 const formRef = ref<FormInstance>();
-const showDeviceTypeFilters = ref(false);
-const deviceTypeFilterDraft = reactive({ active: "" });
 const canManage = computed(() => c.can("settings.manage"));
-const activeDeviceTypeFilterCount = computed(() => Number(Boolean(active.value)));
 const rules = computed<FormRules>(() => ({
   name: [{ required: true, whitespace: true, message: t("overlay.enterName"), trigger: "blur" }],
   color: [{ pattern: /^#[0-9A-Fa-f]{6}$/, message: t("overlay.colorInvalid"), trigger: ["blur", "change"] }],
 }));
 
-function openDeviceTypeFilters() {
-  deviceTypeFilterDraft.active = active.value;
-  showDeviceTypeFilters.value = true;
-}
+const dialogGuard = useUnsavedDialogGuard({
+  visible: showModal,
+  saving,
+  snapshot: () => JSON.stringify(form.value),
+  resetOn: [() => editing.value?.id],
+});
 
-function clearDeviceTypeFilters() {
-  deviceTypeFilterDraft.active = "";
-}
-
-function applyDeviceTypeFilters() {
-  active.value = deviceTypeFilterDraft.active;
+function handleFilterChange() {
   page.value = 1;
   void loadRows();
-  showDeviceTypeFilters.value = false;
+}
+
+function resetFilters() {
+  search.value = "";
+  active.value = "";
+  page.value = 1;
+  void loadRows();
 }
 
 function mapFieldset(item: Record<string, unknown>): SearchableSelectOption {
   const fieldset = item as unknown as CustomFieldSet;
   return { value: String(fieldset.id), label: fieldset.name, secondary: fieldset.description || "", data: fieldset };
+}
+
+function handleColorPick(value: string | null) {
+  if (value) form.value.color = value.toUpperCase();
 }
 
 async function loadRows() {
@@ -110,6 +126,7 @@ function openModal(row?: DictionaryItem) {
     is_active: row.is_active,
   } : emptyForm();
   formErrors.value = {};
+  dialogError.value = "";
   showModal.value = true;
 }
 
@@ -118,6 +135,7 @@ async function save() {
   if (await formRef.value?.validate().catch(() => false) !== true) return;
   saving.value = true;
   formErrors.value = {};
+  dialogError.value = "";
   try {
     await c.request(editing.value ? `/device-types/${editing.value.id}/` : "/device-types/", {
       method: editing.value ? "PATCH" : "POST",
@@ -130,11 +148,12 @@ async function save() {
       }),
     });
     showModal.value = false;
+    ElMessage.success(t("common.saveSuccess"));
     await loadRows();
   } catch (saveError) {
     const normalized = normalizeApiError(saveError);
     formErrors.value = Object.fromEntries(Object.entries(normalized.fieldErrors).map(([key, messages]) => [key, messages.join("；")]));
-    if (!Object.keys(formErrors.value).length) error.value = normalized.message;
+    if (!Object.keys(formErrors.value).length) dialogError.value = normalized.message;
   } finally {
     saving.value = false;
   }
@@ -145,6 +164,7 @@ async function toggle(row: DictionaryItem) {
   actionId.value = row.id;
   try {
     await c.request(`/device-types/${row.id}/`, { method: "PATCH", headers: revisionHeaders(row), body: JSON.stringify({ is_active: !row.is_active }) });
+    ElMessage.success(t("common.operationSuccess"));
     await loadRows();
   } catch (actionError) { error.value = normalizeApiError(actionError).message; }
   finally { actionId.value = null; }
@@ -156,6 +176,7 @@ async function remove(row: DictionaryItem) {
   actionId.value = row.id;
   try {
     await c.request(`/device-types/${row.id}/`, { method: "DELETE" });
+    ElMessage.success(t("common.operationSuccess"));
     await loadRows();
   } catch (actionError) { error.value = normalizeApiError(actionError).message; }
   finally { actionId.value = null; }
@@ -168,53 +189,158 @@ onMounted(() => { void loadRows(); });
   <PageContainer>
     <template #toolbar>
       <PageToolbar>
-        <template #search><SearchField :aria-label="t('settings.deviceTypeListSearchPlaceholder')" v-model="search" :loading="loading" :placeholder="t('settings.deviceTypeListSearchPlaceholder')" @search="page = 1; loadRows()" /></template>
-        <template #filters><ToolbarIconButton :icon="Filter" :label="t('asset.moreFilters')" :badge="activeDeviceTypeFilterCount" @click="openDeviceTypeFilters" /></template>
-        <template v-if="canManage" #primary><el-button v-if="canManage" type="primary" :disabled="saving" @click="openModal()">{{ t('settings.addType') }}</el-button></template>
+        <template #search>
+          <SearchField
+            :aria-label="t('settings.deviceTypeListSearchPlaceholder')"
+            v-model="search"
+            :loading="loading"
+            :placeholder="t('settings.deviceTypeListSearchPlaceholder')"
+            @search="handleFilterChange"
+          />
+        </template>
+        <template #filters>
+          <el-select
+            v-model="active"
+            clearable
+            class="config-inline-select"
+            :placeholder="t('common.status')"
+            :aria-label="t('common.status')"
+            @change="handleFilterChange"
+          >
+            <el-option :label="t('status.active')" value="true" />
+            <el-option :label="t('status.inactive')" value="false" />
+          </el-select>
+        </template>
+        <template v-if="canManage" #primary>
+          <el-button type="primary" :disabled="saving" @click="openModal()">{{ t('settings.addType') }}</el-button>
+        </template>
       </PageToolbar>
     </template>
     <PageContent surface>
-      <el-alert v-if="error" :title="error" type="error" show-icon :closable="false"><template #default><el-button link type="danger" @click="loadRows">{{ t('common.retry') }}</el-button></template></el-alert>
+      <el-alert v-if="error" :title="error" type="error" show-icon :closable="false">
+        <template #default><el-button link type="danger" @click="loadRows">{{ t('common.retry') }}</el-button></template>
+      </el-alert>
       <PagedTable v-else v-model:current-page="page" v-model:page-size="pageSize" :total="total" @update:current-page="(value) => { page = value; loadRows(); }" @update:page-size="(value) => { pageSize = value; page = 1; loadRows(); }">
         <el-table v-loading="loading" :data="rows" table-layout="fixed">
-          <template #empty><span v-if="loading">{{ t('common.loadingData') }}</span>
-          <el-empty v-else :image-size="56" :description="search || active ? t('settings.noMatchingDictionary', { item: t('settings.deviceType') }) : t('settings.noDictionary', { item: t('settings.deviceType') })" /></template>
-          <el-table-column prop="name" :label="t('settings.deviceType')" min-width="220" />
-          <el-table-column :label="t('settings.color')" width="120"><template #default="{ row }"><span class="color-chip" :style="{ background: row.color || '#1677EF' }" />{{ row.color || '#1677EF' }}</template></el-table-column>
-          <el-table-column prop="default_fieldset_name" :label="t('settings.defaultFieldset')" min-width="180"><template #default="{ row }">{{ row.default_fieldset_name || t('settings.noDefaultFieldset') }}</template></el-table-column>
-          <el-table-column prop="assets_count" :label="t('settings.assetCount')" width="100" />
-          <el-table-column prop="custom_fields_count" :label="t('customField.fieldsCount')" width="100" />
-          <el-table-column :label="t('common.status')" width="100"><template #default="{ row }"><StatusTag :tone="row.is_active ? 'success' : 'info'" :label="row.is_active ? t('status.active') : t('status.inactive')" /></template></el-table-column>
-          <el-table-column v-if="canManage" :label="t('common.operation')" width="116" fixed="right"><template #default="{ row }"><div class="ep-table-actions"><el-button-group><TableIconButton :icon="Edit" :label="t('common.edit')" type="primary" :disabled="actionId === row.id" @click="openModal(row)" /><TableIconButton :icon="row.is_active ? CircleClose : CircleCheck" :label="row.is_active ? t('status.inactive') : t('status.active')" :disabled="actionId === row.id" @click="toggle(row)" /><TableIconButton :icon="Delete" :label="t('common.delete')" type="danger" :disabled="actionId === row.id || (row.assets_count || 0) > 0 || (row.custom_fields_count || 0) > 0" @click="remove(row)" /></el-button-group></div></template></el-table-column>
+          <template #empty>
+            <span v-if="loading">{{ t('common.loadingData') }}</span>
+            <el-empty v-else :image-size="56" :description="search.trim() || active ? t('settings.noMatchingDictionary', { item: t('settings.deviceType') }) : t('settings.noDictionary', { item: t('settings.deviceType') })">
+              <el-button v-if="search.trim() || active" link type="primary" @click="resetFilters">{{ t('common.clearFilters') }}</el-button>
+            </el-empty>
+          </template>
+          <el-table-column prop="name" :label="t('settings.deviceType')" min-width="200" show-overflow-tooltip>
+            <template #default="{ row }">
+              <span class="device-type-name-cell">
+                <span class="color-chip" :style="{ background: row.color || '#1677EF' }" aria-hidden="true" />
+                <strong>{{ row.name }}</strong>
+              </span>
+            </template>
+          </el-table-column>
+          <el-table-column :label="t('settings.color')" width="116">
+            <template #default="{ row }">
+              <code class="config-code-pill">{{ (row.color || '#1677EF').toUpperCase() }}</code>
+            </template>
+          </el-table-column>
+          <el-table-column prop="default_fieldset_name" :label="t('settings.defaultFieldset')" min-width="180" show-overflow-tooltip>
+            <template #default="{ row }">{{ row.default_fieldset_name || t('settings.noDefaultFieldset') }}</template>
+          </el-table-column>
+          <el-table-column prop="assets_count" :label="t('settings.assetCount')" width="100" align="center" />
+          <el-table-column prop="custom_fields_count" :label="t('customField.fieldsCount')" width="100" align="center" />
+          <el-table-column :label="t('common.status')" width="96">
+            <template #default="{ row }">
+              <StatusTag :tone="row.is_active ? 'success' : 'info'" :label="row.is_active ? t('status.active') : t('status.inactive')" />
+            </template>
+          </el-table-column>
+          <el-table-column v-if="canManage" :label="t('common.operation')" width="116" fixed="right">
+            <template #default="{ row }">
+              <div class="ep-table-actions">
+                <el-button-group>
+                  <TableIconButton :icon="Edit" :label="t('common.edit')" type="primary" :disabled="actionId === row.id" @click="openModal(row)" />
+                  <TableIconButton :icon="row.is_active ? CircleClose : CircleCheck" :label="row.is_active ? t('status.inactive') : t('status.active')" :disabled="actionId === row.id" @click="toggle(row)" />
+                  <TableIconButton
+                    :icon="Delete"
+                    :label="(row.assets_count || 0) > 0 || (row.custom_fields_count || 0) > 0 ? t('customFieldSet.deleteBlocked') : t('common.delete')"
+                    type="danger"
+                    :disabled="actionId === row.id || (row.assets_count || 0) > 0 || (row.custom_fields_count || 0) > 0"
+                    @click="remove(row)"
+                  />
+                </el-button-group>
+              </div>
+            </template>
+          </el-table-column>
         </el-table>
       </PagedTable>
     </PageContent>
   </PageContainer>
 
-  <el-drawer v-model="showDeviceTypeFilters" :title="t('asset.moreFilters')" size="360px" append-to-body>
-    <el-form label-position="top">
-      <el-form-item :label="t('common.status')">
-        <el-select v-model="deviceTypeFilterDraft.active" clearable :placeholder="t('common.status')">
-          <el-option :label="t('status.active')" value="true" /><el-option :label="t('status.inactive')" value="false" />
-        </el-select>
+  <FormDialogShell
+    v-model="showModal"
+    :title="editing ? t('common.edit') : t('settings.addType')"
+    :saving="saving"
+    :show-close="!saving"
+    :close-disabled="saving"
+    :close-on-click-modal="false"
+    :close-on-press-escape="!saving"
+    :confirm-close="dialogGuard.confirmClose"
+  >
+    <el-alert v-if="dialogError" :title="dialogError" type="error" show-icon :closable="false" class="config-dialog-error" />
+    <el-form ref="formRef" :model="form" :rules="rules" class="horizontal-form" label-position="right" @submit.prevent="save">
+      <el-form-item :label="t('settings.deviceType')" prop="name" required :error="formErrors.name">
+        <el-input v-model="form.name" maxlength="120" />
       </el-form-item>
-    </el-form>
-    <template #footer>
-      <div class="page-filter-drawer__footer">
-        <el-button @click="clearDeviceTypeFilters">{{ t('common.clearFilters') }}</el-button>
-        <el-button @click="showDeviceTypeFilters = false">{{ t('common.cancel') }}</el-button>
-        <el-button type="primary" @click="applyDeviceTypeFilters">{{ t('asset.applyFilters') }}</el-button>
-      </div>
-    </template>
-  </el-drawer>
-
-  <FormDialogShell v-model="showModal" :title="editing ? t('common.edit') : t('settings.addType')" :saving="saving" :close-disabled="saving">
-    <el-form ref="formRef" :model="form" :rules="rules" class="horizontal-form" label-position="right">
-      <el-form-item :label="t('settings.deviceType')" prop="name" required :error="formErrors.name"><el-input v-model="form.name" maxlength="120" /></el-form-item>
-      <el-form-item :label="t('settings.color')" prop="color" :error="formErrors.color"><el-input v-model="form.color" maxlength="7" /></el-form-item>
-      <el-form-item :label="t('settings.defaultFieldset')" prop="default_fieldset" :error="formErrors.default_fieldset"><SearchableSelect v-model="form.default_fieldset" :request="c.request" endpoint="/custom-fieldsets/" :map-option="mapFieldset" :base-query="{ is_active: true }" clearable /></el-form-item>
+      <el-form-item :label="t('settings.color')" prop="color" :error="formErrors.color">
+        <div class="device-type-color-input">
+          <el-color-picker :model-value="form.color" :predefine="COLOR_PRESETS" @update:model-value="handleColorPick" />
+          <el-input v-model="form.color" maxlength="7" />
+        </div>
+      </el-form-item>
+      <el-form-item :label="t('settings.defaultFieldset')" prop="default_fieldset" :error="formErrors.default_fieldset">
+        <SearchableSelect v-model="form.default_fieldset" :request="c.request" endpoint="/custom-fieldsets/" :map-option="mapFieldset" :base-query="{ is_active: true }" clearable />
+      </el-form-item>
       <el-form-item :label="t('common.status')"><el-switch v-model="form.is_active" /></el-form-item>
     </el-form>
-    <template #footer><el-button :disabled="saving" @click="showModal = false">{{ t('common.cancel') }}</el-button><el-button type="primary" :loading="saving" @click="save">{{ editing ? t('common.save') : t('common.create') }}</el-button></template>
+    <template #footer>
+      <el-button :disabled="saving" @click="dialogGuard.requestClose()">{{ t('common.cancel') }}</el-button>
+      <el-button type="primary" :loading="saving" @click="save">{{ editing ? t('common.save') : t('common.create') }}</el-button>
+    </template>
   </FormDialogShell>
 </template>
+
+<style scoped>
+.config-inline-select {
+  width: 132px;
+}
+
+.config-dialog-error {
+  margin-bottom: 14px;
+}
+
+.device-type-name-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.device-type-name-cell strong {
+  font-weight: 500;
+  color: var(--el-text-color-primary);
+}
+
+.config-code-pill {
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: var(--radius-sm);
+  background: var(--el-fill-color-light);
+  color: var(--el-text-color-secondary);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: var(--font-size-xs);
+}
+
+.device-type-color-input {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+}
+</style>

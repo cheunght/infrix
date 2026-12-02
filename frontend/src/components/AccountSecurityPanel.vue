@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
-import { CopyDocument, Delete, Refresh } from "@element-plus/icons-vue";
+import { CopyDocument, Delete, Iphone, Key, Lock } from "@element-plus/icons-vue";
 import { ElMessage } from "element-plus/es/components/message/index.mjs";
 import { ElMessageBox } from "element-plus/es/components/message-box/index.mjs";
 import QRCode from "qrcode";
+import StatusTag, { type StatusTagType } from "./StatusTag.vue";
 import { normalizeApiError } from "../error-handling";
 import { formatSystemDateTime } from "../system-settings";
 import type { RequestFn } from "../page-context";
@@ -32,9 +33,19 @@ type ApiToken = {
 
 type CreatedApiToken = ApiToken & { token: string };
 
-const props = defineProps<{
-  request: RequestFn;
-  active: boolean;
+const props = withDefaults(
+  defineProps<{
+    request: RequestFn;
+    active: boolean;
+    authSource?: "local" | "ldap";
+  }>(),
+  {
+    authSource: "local",
+  },
+);
+
+const emit = defineEmits<{
+  "change-password": [];
 }>();
 
 const { t } = useI18n();
@@ -109,12 +120,13 @@ async function load() {
   }
 }
 
-function resetSetup() {
+function resetSetup(collapse = false) {
   setupSecret.value = "";
   setupQr.value = "";
   setupCode.value = "";
   disableCode.value = "";
   disablePassword.value = "";
+  if (collapse) twoFactorExpanded.value = false;
 }
 
 async function startTwoFactorSetup() {
@@ -130,7 +142,7 @@ async function startTwoFactorSetup() {
     setupQr.value = await QRCode.toDataURL(response.provisioning_uri, {
       errorCorrectionLevel: "M",
       margin: 1,
-      width: 180,
+      width: 168,
     });
     setupCode.value = "";
     status.value = response;
@@ -151,8 +163,7 @@ async function confirmTwoFactor() {
       body: JSON.stringify({ code: setupCode.value.trim() }),
     });
     status.value = response;
-    resetSetup();
-    twoFactorExpanded.value = false;
+    resetSetup(true);
     ElMessage.success(t("security.twoFactorEnabledMessage"));
   } catch (error) {
     ElMessage.error(errorText(error, t("security.securityConfirmFailed")));
@@ -171,8 +182,7 @@ async function disableTwoFactor() {
       body: JSON.stringify({ code: disableCode.value.trim(), password: disablePassword.value }),
     });
     status.value = response;
-    resetSetup();
-    twoFactorExpanded.value = false;
+    resetSetup(true);
     ElMessage.success(t("security.twoFactorDisabledMessage"));
   } catch (error) {
     ElMessage.error(errorText(error, t("security.securityDisableFailed")));
@@ -206,6 +216,12 @@ function tokenStatusLabel(value: ApiToken["status"]): string {
   return t(`security.apiToken${value[0].toUpperCase()}${value.slice(1)}`);
 }
 
+function tokenStatusTone(value: ApiToken["status"]): StatusTagType {
+  if (value === "active") return "success";
+  if (value === "expired") return "warning";
+  return "neutral";
+}
+
 function disableTokenExpiryDate(date: Date): boolean {
   const today = new Date();
   today.setHours(0, 0, 0, 0);
@@ -235,7 +251,7 @@ async function createToken() {
     tokenName.value = "";
     tokenExpires.value = null;
     tokenNeverExpires.value = false;
-    tokenCreateExpanded.value = true;
+    tokenCreateExpanded.value = false;
     tokenListExpanded.value = true;
     await loadTokens();
     ElMessage.success(t("security.apiTokenCreated"));
@@ -310,15 +326,20 @@ async function copyValue(value: string) {
 }
 
 watch(() => props.active, (active) => {
-  if (active) void load();
+  if (active) {
+    void load();
+  } else {
+    resetSetup(true);
+    oneTimeToken.value = "";
+    tokenCreateExpanded.value = false;
+  }
 }, { immediate: true });
 </script>
 
 <template>
   <div class="account-security-panel">
-    <div v-if="loading" class="account-security-panel__state" role="status">
-      <el-icon class="is-loading" aria-hidden="true"><Refresh /></el-icon>
-      <span>{{ t('security.securityLoading') }}</span>
+    <div v-if="loading && !tokens.length && !status.configured" class="account-security-panel__skeleton" role="status">
+      <el-skeleton :rows="4" animated />
     </div>
     <div v-else-if="loadError" class="account-security-panel__state account-security-panel__state--error" role="alert">
       <span>{{ loadError }}</span>
@@ -327,14 +348,40 @@ watch(() => props.active, (active) => {
     <template v-else>
       <div class="account-security-settings-list">
         <section class="account-security-setting">
-          <div class="account-security-setting__content">
-            <h4 class="account-security-setting__title">{{ t('security.twoFactorTitle') }}</h4>
-            <p class="account-security-setting__description">{{ t('security.twoFactorDescription') }}</p>
+          <div class="account-security-setting__lead">
+            <span class="account-security-setting__icon" aria-hidden="true"><Lock /></span>
+            <div class="account-security-setting__content">
+              <h4 class="account-security-setting__title">{{ t('security.loginPasswordTitle') }}</h4>
+              <p class="account-security-setting__description">
+                {{ authSource === 'ldap' ? t('security.loginPasswordLdapDesc') : t('security.loginPasswordLocalDesc') }}
+              </p>
+            </div>
           </div>
           <div class="account-security-setting__actions">
-            <el-tag :type="status.enabled ? 'success' : 'info'" effect="light">
-              {{ status.enabled ? t('security.twoFactorEnabled') : t('security.twoFactorDisabled') }}
-            </el-tag>
+            <StatusTag v-if="authSource === 'ldap'" tone="neutral" :label="t('security.ldapManaged')" />
+            <el-button v-else text type="primary" @click="emit('change-password')">
+              {{ t('auth.changePassword') }}
+            </el-button>
+          </div>
+        </section>
+
+        <section class="account-security-setting">
+          <div class="account-security-setting__lead">
+            <span
+              class="account-security-setting__icon"
+              :class="{ 'is-active': status.enabled }"
+              aria-hidden="true"
+            ><Iphone /></span>
+            <div class="account-security-setting__content">
+              <h4 class="account-security-setting__title">{{ t('security.twoFactorTitle') }}</h4>
+              <p class="account-security-setting__description">{{ t('security.twoFactorDescription') }}</p>
+            </div>
+          </div>
+          <div class="account-security-setting__actions">
+            <StatusTag
+              :tone="status.enabled ? 'success' : 'neutral'"
+              :label="status.enabled ? t('security.twoFactorEnabled') : t('security.twoFactorDisabled')"
+            />
             <el-button
               text
               type="primary"
@@ -356,6 +403,7 @@ watch(() => props.active, (active) => {
               <el-input
                 v-model="disablePassword"
                 type="password"
+                show-password
                 autocomplete="current-password"
                 :placeholder="t('security.currentPassword')"
                 :aria-label="t('security.currentPassword')"
@@ -369,7 +417,7 @@ watch(() => props.active, (active) => {
                 :placeholder="t('auth.twoFactorCodePlaceholder')"
                 :aria-label="t('auth.twoFactorCode')"
               />
-              <el-button :disabled="disableBusy" @click="resetSetup">{{ t('common.cancel') }}</el-button>
+              <el-button :disabled="disableBusy" @click="resetSetup(true)">{{ t('common.cancel') }}</el-button>
               <el-button type="danger" plain :loading="disableBusy" :disabled="!disablePassword || disableCode.trim().length !== 6" @click="disableTwoFactor">
                 {{ t('security.disableTwoFactor') }}
               </el-button>
@@ -398,6 +446,7 @@ watch(() => props.active, (active) => {
                   :placeholder="t('auth.twoFactorCodePlaceholder')"
                   :aria-label="t('auth.twoFactorCode')"
                 />
+                <el-button :disabled="setupBusy" @click="resetSetup(true)">{{ t('common.cancel') }}</el-button>
                 <el-button type="primary" :loading="setupBusy" :disabled="setupCode.trim().length !== 6" @click="confirmTwoFactor">
                   {{ t('security.confirmTwoFactor') }}
                 </el-button>
@@ -408,9 +457,14 @@ watch(() => props.active, (active) => {
         </div>
 
         <section class="account-security-setting">
-          <div class="account-security-setting__content">
-            <h4 class="account-security-setting__title">{{ t('security.apiTokensTitle') }}</h4>
-            <p class="account-security-setting__description">{{ t('security.apiTokensDescription') }} {{ t('security.apiTokenCount', { count: tokens.length }) }}</p>
+          <div class="account-security-setting__lead">
+            <span class="account-security-setting__icon" aria-hidden="true"><Key /></span>
+            <div class="account-security-setting__content">
+              <h4 class="account-security-setting__title">{{ t('security.apiTokensTitle') }}</h4>
+              <p class="account-security-setting__description">
+                {{ t('security.apiTokensDescription') }} · {{ t('security.apiTokenCount', { count: tokens.length }) }}
+              </p>
+            </div>
           </div>
           <div class="account-security-setting__actions">
             <el-button
@@ -426,6 +480,7 @@ watch(() => props.active, (active) => {
             <el-button
               type="primary"
               plain
+              size="small"
               :loading="tokenCreateBusy"
               :aria-expanded="tokenCreateExpanded"
               aria-controls="account-security-token-create"
@@ -436,46 +491,22 @@ watch(() => props.active, (active) => {
           </div>
         </section>
 
-        <div v-if="tokenListExpanded && tokens.length" id="account-security-token-list" class="account-security-expanded account-security-expanded--tokens">
-          <div v-if="tokenLoading" class="account-security-panel__muted" role="status">{{ t('security.securityLoading') }}</div>
-          <div v-else-if="tokens.length" class="account-security-token-list">
-            <div v-for="token in tokens" :key="token.id" class="account-security-token-row">
-              <div class="account-security-token-row__main">
-                <strong>{{ token.name }}</strong>
-                <span><code>{{ token.token_prefix }}••••</code> · {{ tokenStatusLabel(token.status) }}</span>
-              </div>
-              <div class="account-security-token-row__meta">
-                <span>{{ t('security.apiTokenCreatedAt') }} {{ formatDateTime(token.created_at) }}</span>
-                <span>{{ t('security.apiTokenExpires') }} {{ tokenExpiryLabel(token.expires_at) }}</span>
-                <span>{{ t('security.apiTokenLastUsed') }} {{ formatDateTime(token.last_used_at) }}</span>
-              </div>
-              <el-button
-                v-if="!token.revoked_at"
-                text
-                type="danger"
-                :icon="Delete"
-                :aria-label="`${t('security.apiTokenRevoke')}: ${token.name}`"
-                @click="revokeToken(token)"
-              >{{ t('security.apiTokenRevoke') }}</el-button>
-            </div>
+        <el-alert
+          v-if="oneTimeToken"
+          type="warning"
+          show-icon
+          closable
+          class="account-security-token-alert"
+          :title="t('security.apiTokenOneTimeWarning')"
+          @close="oneTimeToken = ''"
+        >
+          <div class="account-security-token-alert__value">
+            <code>{{ oneTimeToken }}</code>
+            <el-button type="primary" text :icon="CopyDocument" @click="copyValue(oneTimeToken)">{{ t('security.apiTokenCopy') }}</el-button>
           </div>
-        </div>
+        </el-alert>
 
         <div v-if="tokenCreateExpanded" id="account-security-token-create" class="account-security-expanded account-security-expanded--token-create">
-          <el-alert
-            v-if="oneTimeToken"
-            type="warning"
-            :closable="false"
-            show-icon
-            class="account-security-token-alert"
-            :title="t('security.apiTokenOneTimeWarning')"
-          >
-            <div class="account-security-token-alert__value">
-              <code>{{ oneTimeToken }}</code>
-              <el-button type="primary" text :icon="CopyDocument" @click="copyValue(oneTimeToken)">{{ t('security.apiTokenCopy') }}</el-button>
-            </div>
-          </el-alert>
-
           <div class="account-security-token-form">
             <el-input v-model="tokenName" :placeholder="t('security.apiTokenNamePlaceholder')" :aria-label="t('security.apiTokenName')" maxlength="80" />
             <el-date-picker
@@ -499,6 +530,34 @@ watch(() => props.active, (active) => {
             <el-button type="primary" :loading="tokenCreateBusy" :disabled="!tokenName.trim()" @click="createToken">{{ t('security.apiTokenCreate') }}</el-button>
           </div>
         </div>
+
+        <div v-if="tokenListExpanded && tokens.length" id="account-security-token-list" class="account-security-expanded account-security-expanded--tokens">
+          <div v-if="tokenLoading" class="account-security-panel__muted" role="status">{{ t('security.securityLoading') }}</div>
+          <div v-else class="account-security-token-list">
+            <div v-for="token in tokens" :key="token.id" class="account-security-token-row">
+              <div class="account-security-token-row__main">
+                <div class="account-security-token-row__title">
+                  <strong>{{ token.name }}</strong>
+                  <StatusTag :tone="tokenStatusTone(token.status)" :label="tokenStatusLabel(token.status)" />
+                </div>
+                <code class="account-security-token-prefix">{{ token.token_prefix }}••••</code>
+              </div>
+              <div class="account-security-token-row__meta">
+                <span>{{ t('security.apiTokenCreatedAt') }} {{ formatDateTime(token.created_at) }}</span>
+                <span>{{ t('security.apiTokenExpires') }} {{ tokenExpiryLabel(token.expires_at) }}</span>
+                <span>{{ t('security.apiTokenLastUsed') }} {{ formatDateTime(token.last_used_at) }}</span>
+              </div>
+              <el-button
+                v-if="!token.revoked_at"
+                text
+                type="danger"
+                :icon="Delete"
+                :aria-label="`${t('security.apiTokenRevoke')}: ${token.name}`"
+                @click="revokeToken(token)"
+              >{{ t('security.apiTokenRevoke') }}</el-button>
+            </div>
+          </div>
+        </div>
       </div>
     </template>
   </div>
@@ -507,6 +566,10 @@ watch(() => props.active, (active) => {
 <style scoped>
 .account-security-panel {
   min-width: 0;
+}
+
+.account-security-panel__skeleton {
+  padding: 12px 0;
 }
 
 .account-security-settings-list {
@@ -524,6 +587,36 @@ watch(() => props.active, (active) => {
   border-top: 1px solid var(--el-border-color-lighter);
 }
 
+.account-security-setting:first-child {
+  border-top: 0;
+  padding-top: 4px;
+}
+
+.account-security-setting__lead {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-width: 0;
+}
+
+.account-security-setting__icon {
+  display: grid;
+  flex: 0 0 34px;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  margin-top: 2px;
+  border-radius: var(--radius-sm);
+  background: var(--el-fill-color-light);
+  color: var(--el-text-color-secondary);
+  font-size: 16px;
+}
+
+.account-security-setting__icon.is-active {
+  background: #eaf8f1;
+  color: var(--color-success, var(--el-color-success));
+}
+
 .account-security-setting__content {
   min-width: 0;
 }
@@ -539,10 +632,10 @@ watch(() => props.active, (active) => {
 .account-security-setting__description,
 .account-security-help,
 .account-security-setup__copy p {
-  margin: 3px 0 0;
+  margin: 2px 0 0;
   color: var(--el-text-color-secondary);
   font-size: var(--font-size-xs);
-  line-height: 20px;
+  line-height: 19px;
   overflow-wrap: anywhere;
 }
 
@@ -557,14 +650,16 @@ watch(() => props.active, (active) => {
 
 .account-security-expanded {
   min-width: 0;
-  padding: 0 0 14px;
-  border-top: 0;
-  border-bottom: 1px solid var(--el-border-color-lighter);
+  margin-bottom: 14px;
+  padding: 14px;
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: var(--radius-md);
+  background: var(--el-fill-color-lighter);
 }
 
-.account-security-expanded__actions {
-  display: flex;
-  justify-content: flex-end;
+.account-security-expanded--tokens {
+  padding: 6px 14px;
+  background: var(--el-bg-color);
 }
 
 .account-security-inline-form,
@@ -577,37 +672,34 @@ watch(() => props.active, (active) => {
 
 .account-security-inline-form {
   flex-wrap: wrap;
-  margin-top: 16px;
-}
-
-.account-security-inline-form--confirm {
-  margin-top: 16px;
+  margin-top: 12px;
 }
 
 .account-security-code {
-  max-width: 190px;
+  max-width: 170px;
 }
 
 .account-security-setup {
   display: grid;
-  grid-template-columns: 180px minmax(0, 1fr);
+  grid-template-columns: 168px minmax(0, 1fr);
   align-items: flex-start;
   gap: 18px;
-  padding: 14px;
-  border: 1px solid var(--el-border-color-lighter);
-  border-radius: var(--radius-md);
 }
 
 .account-security-setup__qr {
-  flex: 0 0 180px;
-  width: 180px;
-  height: 180px;
+  flex: 0 0 168px;
+  width: 168px;
+  height: 168px;
+  padding: 6px;
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: var(--radius-sm);
+  background: #fff;
 }
 
 .account-security-setup__qr img {
   display: block;
-  width: 180px;
-  height: 180px;
+  width: 100%;
+  height: 100%;
 }
 
 .account-security-setup__copy {
@@ -616,16 +708,19 @@ watch(() => props.active, (active) => {
 
 .account-security-secret {
   justify-content: space-between;
-  max-width: 360px;
+  max-width: 380px;
   margin-top: 10px;
-  padding: 8px 10px;
-  border-radius: var(--radius-md);
-  background: var(--el-fill-color-light);
+  padding: 6px 10px;
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: var(--radius-sm);
+  background: var(--el-bg-color);
 }
 
 .account-security-secret code,
 .account-security-token-alert code,
 .account-security-token-row code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: var(--font-size-xs);
   overflow-wrap: anywhere;
   word-break: break-word;
 }
@@ -663,8 +758,8 @@ watch(() => props.active, (active) => {
 .account-security-token-form__actions {
   display: flex;
   justify-content: flex-end;
-  gap: 10px;
-  margin-top: 14px;
+  gap: 8px;
+  margin-top: 12px;
 }
 
 .account-security-token-expiry-options {
@@ -672,8 +767,9 @@ watch(() => props.active, (active) => {
 }
 
 .account-security-panel__inline-error {
-  margin-top: 10px;
+  margin-top: 8px;
   color: var(--el-color-danger);
+  font-size: var(--font-size-xs);
 }
 
 .account-security-panel__muted,
@@ -700,11 +796,15 @@ watch(() => props.active, (active) => {
 
 .account-security-token-row {
   display: grid;
-  grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr) auto;
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr) auto;
   align-items: center;
   gap: 12px;
   padding: 10px 0;
   border-top: 1px solid var(--el-border-color-lighter);
+}
+
+.account-security-token-row:first-child {
+  border-top: 0;
 }
 
 .account-security-token-row__main,
@@ -714,11 +814,26 @@ watch(() => props.active, (active) => {
   min-width: 0;
 }
 
-.account-security-token-row__main span,
+.account-security-token-row__title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.account-security-token-prefix {
+  display: inline-block;
+  width: fit-content;
+  padding: 1px 6px;
+  border-radius: var(--radius-sm);
+  background: var(--el-fill-color-light);
+  color: var(--el-text-color-secondary);
+}
+
 .account-security-token-row__meta {
   color: var(--el-text-color-secondary);
-  font-size: 12px;
-  line-height: 1.4;
+  font-size: var(--font-size-xs);
+  line-height: 1.45;
 }
 
 .account-security-token-row > .el-button {
@@ -733,17 +848,8 @@ watch(() => props.active, (active) => {
   }
 
   .account-security-setting__actions,
-  .account-security-expanded__actions,
   .account-security-token-alert__value {
     justify-content: flex-start;
-    align-items: stretch;
-  }
-
-  .account-security-setting__actions,
-  .account-security-expanded__actions,
-  .account-security-inline-form,
-  .account-security-token-alert__value {
-    flex-direction: column;
   }
 
   .account-security-setup,
@@ -762,20 +868,6 @@ watch(() => props.active, (active) => {
   .account-security-token-form .el-date-editor {
     width: 100%;
     max-width: none;
-    flex-basis: auto;
-  }
-
-  .account-security-token-alert__value code {
-    width: 100%;
-    flex-basis: auto;
-  }
-
-  .account-security-token-form__actions {
-    justify-content: stretch;
-  }
-
-  .account-security-token-form__actions .el-button {
-    flex: 1 1 0;
   }
 
   .account-security-token-row {

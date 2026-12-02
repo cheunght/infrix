@@ -1,14 +1,12 @@
 <script setup lang="ts">
-import { proxyRefs, ref } from "vue";
-import { computed } from "vue";
+import { computed, proxyRefs, ref } from "vue";
 import { useI18n } from "vue-i18n";
-import { CircleCheck, CircleClose, Delete, Edit, Filter } from "@element-plus/icons-vue";
+import { CircleCheck, CircleClose, Delete, Edit } from "@element-plus/icons-vue";
 import type { FormInstance, FormRules } from "element-plus";
 import SearchField from "./SearchField.vue";
 import PageContainer from "./page/PageContainer.vue";
 import PageContent from "./page/PageContent.vue";
 import PageToolbar from "./page/PageToolbar.vue";
-import ToolbarIconButton from "./page/ToolbarIconButton.vue";
 import StatusTag from "./StatusTag.vue";
 import PagedTable from "./PagedTable.vue";
 import FormDialogShell from "./FormDialogShell.vue";
@@ -19,9 +17,6 @@ const props = defineProps<{ context: TagContext }>();
 const { t } = useI18n();
 const c = proxyRefs(props.context);
 const tagFormRef = ref<FormInstance>();
-const showTagFilters = ref(false);
-const tagActiveDraft = ref("");
-const activeTagFilterCount = computed(() => Number(Boolean(c.tagActive)));
 const tagFormRules = computed<FormRules>(() => ({
   name: [
     { required: true, whitespace: true, message: t("tag.nameRequired"), trigger: "blur" },
@@ -34,21 +29,6 @@ async function submitTag() {
   if (valid !== true) return;
   await c.saveTag();
 }
-
-function openTagFilters() {
-  tagActiveDraft.value = c.tagActive;
-  showTagFilters.value = true;
-}
-
-function clearTagFilters() {
-  tagActiveDraft.value = "";
-}
-
-function applyTagFilters() {
-  c.tagActive = tagActiveDraft.value;
-  c.refreshTagList();
-  showTagFilters.value = false;
-}
 </script>
 
 <template>
@@ -56,13 +36,29 @@ function applyTagFilters() {
     <template #toolbar>
       <PageToolbar class="settings-content-toolbar">
         <template #search>
-            <SearchField v-model="c.tagSearch" :loading="c.tagListLoading" :placeholder="t('tag.listSearchPlaceholder')" :aria-label="t('tag.listSearchPlaceholder')" @search="c.refreshTagList()" />
+          <SearchField
+            v-model="c.tagSearch"
+            :loading="c.tagListLoading"
+            :placeholder="t('tag.listSearchPlaceholder')"
+            :aria-label="t('tag.listSearchPlaceholder')"
+            @search="c.refreshTagList()"
+          />
         </template>
         <template #filters>
-          <ToolbarIconButton :icon="Filter" :label="t('asset.moreFilters')" :badge="activeTagFilterCount" @click="openTagFilters" />
+          <el-select
+            v-model="c.tagActive"
+            clearable
+            class="config-inline-select"
+            :placeholder="t('common.status')"
+            :aria-label="t('common.status')"
+            @change="c.refreshTagList()"
+          >
+            <el-option :label="t('status.active')" value="true" />
+            <el-option :label="t('status.inactive')" value="false" />
+          </el-select>
         </template>
         <template v-if="c.can('tags.manage')" #primary>
-          <el-button v-if="c.can('tags.manage')" class="page-primary-action" type="primary" :disabled="c.tagSaving" @click="c.openTagModal()">{{ t('tag.add') }}</el-button>
+          <el-button class="page-primary-action" type="primary" :disabled="c.tagSaving" @click="c.openTagModal()">{{ t('tag.add') }}</el-button>
         </template>
       </PageToolbar>
     </template>
@@ -82,56 +78,48 @@ function applyTagFilters() {
         @update:page-size="c.changeTagPageSize"
       >
         <el-table class="settings-tag-table" v-loading="c.tagListLoading" :data="c.tagTableItems" table-layout="fixed">
-        <template #empty>
-          <span v-if="c.tagListLoading">{{ t('common.loadingData') }}</span>
-          <el-empty v-else :image-size="56" :description="c.tagSearch.trim() || c.tagActive ? t('tag.noMatching') : t('tag.noTags')">
-            <el-button v-if="c.tagSearch.trim() || c.tagActive" link type="primary" @click="c.tagSearch = ''; c.tagActive = ''; c.refreshTagList()">{{ t('common.clearFilters') }}</el-button>
-          </el-empty>
-        </template>
-        <el-table-column prop="name" :label="t('tag.name')" width="360" show-overflow-tooltip />
-        <el-table-column prop="assets_count" :label="t('tag.referencedAssets')" min-width="150" />
-        <el-table-column :label="t('common.status')" width="90">
-          <template #default="{ row }"><StatusTag :tone="row.is_active ? 'success' : 'info'" :label="row.is_active ? t('status.active') : t('status.inactive')" /></template>
-        </el-table-column>
-        <el-table-column v-if="c.can('tags.manage')" :label="t('common.operation')" width="116" fixed="right">
-          <template #default="{ row }">
-            <div class="ep-table-actions">
-              <el-button-group>
-              <TableIconButton
-                :icon="Edit"
-                :label="t('common.edit')"
-                type="primary"
-                :disabled="c.tagActionId === row.id || c.tagSaving"
-                @click="c.openTagModal(row)"
-              />
-                <TableIconButton :icon="row.is_active ? CircleClose : CircleCheck" :label="row.is_active ? t('status.inactive') : t('status.active')" :disabled="c.tagActionId === row.id" @click="c.toggleTag(row)" />
-                <TableIconButton :icon="Delete" :label="t('common.delete')" type="danger" :disabled="c.tagActionId === row.id || (row.assets_count || 0) > 0" @click="c.deleteTag(row)" />
-              </el-button-group>
-            </div>
+          <template #empty>
+            <span v-if="c.tagListLoading">{{ t('common.loadingData') }}</span>
+            <el-empty v-else :image-size="56" :description="c.tagSearch.trim() || c.tagActive ? t('tag.noMatching') : t('tag.noTags')">
+              <el-button v-if="c.tagSearch.trim() || c.tagActive" link type="primary" @click="c.tagSearch = ''; c.tagActive = ''; c.refreshTagList()">{{ t('common.clearFilters') }}</el-button>
+            </el-empty>
           </template>
-        </el-table-column>
+          <el-table-column prop="name" :label="t('tag.name')" min-width="260" show-overflow-tooltip>
+            <template #default="{ row }">
+              <el-tag :type="row.is_active ? undefined : 'info'" effect="plain">{{ row.name }}</el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column prop="assets_count" :label="t('tag.referencedAssets')" width="140" align="center" />
+          <el-table-column :label="t('common.status')" width="96">
+            <template #default="{ row }"><StatusTag :tone="row.is_active ? 'success' : 'info'" :label="row.is_active ? t('status.active') : t('status.inactive')" /></template>
+          </el-table-column>
+          <el-table-column v-if="c.can('tags.manage')" :label="t('common.operation')" width="116" fixed="right">
+            <template #default="{ row }">
+              <div class="ep-table-actions">
+                <el-button-group>
+                  <TableIconButton
+                    :icon="Edit"
+                    :label="t('common.edit')"
+                    type="primary"
+                    :disabled="c.tagActionId === row.id || c.tagSaving"
+                    @click="c.openTagModal(row)"
+                  />
+                  <TableIconButton :icon="row.is_active ? CircleClose : CircleCheck" :label="row.is_active ? t('status.inactive') : t('status.active')" :disabled="c.tagActionId === row.id" @click="c.toggleTag(row)" />
+                  <TableIconButton
+                    :icon="Delete"
+                    :label="(row.assets_count || 0) > 0 ? t('customFieldSet.deleteBlocked') : t('common.delete')"
+                    type="danger"
+                    :disabled="c.tagActionId === row.id || (row.assets_count || 0) > 0"
+                    @click="c.deleteTag(row)"
+                  />
+                </el-button-group>
+              </div>
+            </template>
+          </el-table-column>
         </el-table>
       </PagedTable>
     </PageContent>
   </PageContainer>
-
-  <el-drawer v-model="showTagFilters" :title="t('asset.moreFilters')" size="360px" append-to-body>
-    <el-form label-position="top">
-      <el-form-item :label="t('tag.allStatuses')">
-        <el-select v-model="tagActiveDraft" clearable :placeholder="t('tag.allStatuses')">
-          <el-option :label="t('status.active')" value="true" />
-          <el-option :label="t('status.inactive')" value="false" />
-        </el-select>
-      </el-form-item>
-    </el-form>
-    <template #footer>
-      <div class="page-filter-drawer__footer">
-        <el-button @click="clearTagFilters">{{ t('common.clearFilters') }}</el-button>
-        <el-button @click="showTagFilters = false">{{ t('common.cancel') }}</el-button>
-        <el-button type="primary" @click="applyTagFilters">{{ t('asset.applyFilters') }}</el-button>
-      </div>
-    </template>
-  </el-drawer>
 
   <FormDialogShell v-model="c.showTagModal" :title="c.editingTag ? t('tag.editTitle') : t('tag.createTitle')" size="small" :saving="c.tagSaving" :show-close="!c.tagSaving" :close-disabled="c.tagSaving" :close-on-click-modal="false" :close-on-press-escape="!c.tagSaving">
     <el-form ref="tagFormRef" class="horizontal-form" :model="c.tagForm" :rules="tagFormRules" label-position="right" :validate-on-rule-change="false" @submit.prevent="submitTag">
@@ -151,3 +139,9 @@ function applyTagFilters() {
     <template #footer><el-button :disabled="c.tagSaving" @click="c.showTagModal = false">{{ t('common.cancel') }}</el-button><el-button type="primary" :loading="c.tagSaving" :disabled="c.tagSaving" @click="submitTag">{{ c.editingTag ? t('common.save') : t('common.create') }}</el-button></template>
   </FormDialogShell>
 </template>
+
+<style scoped>
+.config-inline-select {
+  width: 132px;
+}
+</style>

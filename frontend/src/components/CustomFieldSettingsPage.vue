@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { computed, proxyRefs, reactive, ref } from "vue";
+import { computed, proxyRefs, ref } from "vue";
 import { useI18n } from "vue-i18n";
-import { CircleCheck, CircleClose, Delete, Edit, Filter } from "@element-plus/icons-vue";
+import { CircleCheck, CircleClose, Delete, Edit } from "@element-plus/icons-vue";
 import type { FormInstance, FormRules } from "element-plus";
 import type { CustomFieldContext } from "../page-context";
 import type { CustomField, CustomFieldFormat, CustomFieldValidationConfig } from "../types";
@@ -14,7 +14,6 @@ import PagedTable from "./PagedTable.vue";
 import FieldHelp from "./FieldHelp.vue";
 import FormDialogShell from "./FormDialogShell.vue";
 import TableIconButton from "./TableIconButton.vue";
-import ToolbarIconButton from "./page/ToolbarIconButton.vue";
 import {
   decimalStorageIssue,
   customFieldFormatMatches,
@@ -29,8 +28,6 @@ const { t } = useI18n();
 const c = proxyRefs(props.context);
 const customFieldFormRef = ref<FormInstance>();
 const customFieldOptionFormRef = ref<FormInstance>();
-const showCustomFieldFilters = ref(false);
-const customFieldFilterDraft = reactive({ type: "", active: "" });
 const validationConfig = computed(() => c.customFieldForm.validation_config as CustomFieldValidationConfig);
 
 const customFieldOptionSortOrderValue = computed<number | null>({
@@ -67,27 +64,6 @@ const customFieldDefaultHelp = computed(() => customFieldDefaultValueDisabled.va
 const customFieldPlaceholderHelp = computed(() => t("customField.placeholderHelp"));
 const listVisibleHelp = computed(() => t("customField.listVisibleHelp"));
 const filterableHelp = computed(() => t("customField.filterableHelp"));
-const activeCustomFieldFilterCount = computed(() =>
-  Number(Boolean(c.customFieldType)) + Number(Boolean(c.customFieldActive)),
-);
-
-function openCustomFieldFilters() {
-  customFieldFilterDraft.type = c.customFieldType;
-  customFieldFilterDraft.active = c.customFieldActive;
-  showCustomFieldFilters.value = true;
-}
-
-function clearCustomFieldFilters() {
-  customFieldFilterDraft.type = "";
-  customFieldFilterDraft.active = "";
-}
-
-function applyCustomFieldFilters() {
-  c.customFieldType = customFieldFilterDraft.type;
-  c.customFieldActive = customFieldFilterDraft.active;
-  c.refreshCustomFieldList();
-  showCustomFieldFilters.value = false;
-}
 
 function activeCustomFieldOptionValues() {
   return new Set((c.editingCustomField?.options || []).filter((option) => option.is_active).map((option) => option.value));
@@ -300,7 +276,33 @@ async function submitCustomFieldOption() {
           <SearchField :aria-label="t('customField.listSearchPlaceholder')" v-model="c.customFieldSearch" :loading="c.customFieldListLoading" :placeholder="t('customField.listSearchPlaceholder')" @search="c.refreshCustomFieldList" />
         </template>
         <template #filters>
-          <ToolbarIconButton :icon="Filter" :label="t('asset.moreFilters')" :badge="activeCustomFieldFilterCount" @click="openCustomFieldFilters" />
+          <el-select
+            v-model="c.customFieldType"
+            clearable
+            class="config-inline-select"
+            :placeholder="t('common.type')"
+            :aria-label="t('common.type')"
+            @change="c.refreshCustomFieldList()"
+          >
+            <el-option :label="t('customField.singleLineText')" value="text" />
+            <el-option :label="t('customField.multiLineText')" value="textarea" />
+            <el-option :label="t('customField.number')" value="number" />
+            <el-option :label="t('customField.date')" value="date" />
+            <el-option :label="t('customField.select')" value="select" />
+            <el-option :label="t('customField.multiSelect')" value="multiselect" />
+            <el-option :label="t('customField.boolean')" value="boolean" />
+          </el-select>
+          <el-select
+            v-model="c.customFieldActive"
+            clearable
+            class="config-inline-select"
+            :placeholder="t('common.status')"
+            :aria-label="t('common.status')"
+            @change="c.refreshCustomFieldList()"
+          >
+            <el-option :label="t('status.active')" value="true" />
+            <el-option :label="t('status.inactive')" value="false" />
+          </el-select>
         </template>
         <template v-if="c.can('custom_fields.manage')" #primary>
           <el-button v-if="c.can('custom_fields.manage')" class="page-primary-action" type="primary" :disabled="c.customFieldSaving" @click="openCreateCustomField">{{ t('customField.add') }}</el-button>
@@ -329,12 +331,20 @@ async function submitCustomFieldOption() {
             <el-button v-if="c.customFieldActive || c.customFieldSearch || c.customFieldType" link type="primary" @click="c.customFieldActive = ''; c.customFieldSearch = ''; c.customFieldType = ''; c.refreshCustomFieldList()">{{ t('common.clearFilters') }}</el-button>
           </el-empty>
         </template>
-        <el-table-column prop="name" :label="t('customField.fieldName')" min-width="180" show-overflow-tooltip />
-        <el-table-column prop="key" :label="t('customField.code')" width="92" show-overflow-tooltip />
-        <el-table-column prop="field_type_label" :label="t('common.type')" width="70" show-overflow-tooltip />
-        <el-table-column :label="t('customField.options')" min-width="145"><template #default="{ row }"><template v-if="['select','multiselect'].includes(row.field_type)"><span class="custom-field-option-summary">{{ optionSummary(row) }}</span><el-button v-if="c.can('custom_fields.manage')" link type="primary" :disabled="c.customFieldOptionLoading" @click="c.openCustomFieldOptionModal(row)">{{ t('customField.manageOptions') }}</el-button></template><span v-else>—</span></template></el-table-column>
-        <el-table-column prop="fieldsets_count" :label="t('customField.referencedFieldsets')" width="132" />
-        <el-table-column prop="assets_count" :label="t('customField.referencedAssets')" width="120" />
+        <el-table-column prop="name" :label="t('customField.fieldName')" min-width="160" show-overflow-tooltip />
+        <el-table-column prop="key" :label="t('customField.code')" min-width="140" show-overflow-tooltip>
+          <template #default="{ row }">
+            <code class="config-code-pill">{{ row.key }}</code>
+          </template>
+        </el-table-column>
+        <el-table-column prop="field_type_label" :label="t('common.type')" width="102">
+          <template #default="{ row }">
+            <el-tag size="small" effect="plain" type="info">{{ row.field_type_label }}</el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column :label="t('customField.options')" min-width="150"><template #default="{ row }"><template v-if="['select','multiselect'].includes(row.field_type)"><span class="custom-field-option-summary">{{ optionSummary(row) }}</span><el-button v-if="c.can('custom_fields.manage')" link type="primary" :disabled="c.customFieldOptionLoading" @click="c.openCustomFieldOptionModal(row)">{{ t('customField.manageOptions') }}</el-button></template><span v-else>—</span></template></el-table-column>
+        <el-table-column prop="fieldsets_count" :label="t('customField.referencedFieldsets')" width="110" align="center" />
+        <el-table-column prop="assets_count" :label="t('customField.referencedAssets')" width="100" align="center" />
         <el-table-column :label="t('common.status')" width="84"><template #default="{ row }"><StatusTag size="small" :tone="row.is_active ? 'success' : 'info'" :label="row.is_active ? t('status.active') : t('status.inactive')" /></template></el-table-column>
         <el-table-column v-if="c.can('custom_fields.manage')" :label="t('common.operation')" width="116" fixed="right">
           <template #default="{ row }">
@@ -348,7 +358,7 @@ async function submitCustomFieldOption() {
                 @click="openEditCustomField(row)"
               />
                 <TableIconButton :icon="row.is_active ? CircleClose : CircleCheck" :label="row.is_active ? t('status.inactive') : t('status.active')" :disabled="c.customFieldActionId === row.id" @click="c.toggleCustomField(row)" />
-                <TableIconButton :icon="Delete" :label="t('common.delete')" type="danger" :disabled="c.customFieldActionId === row.id || (row.assets_count || 0) > 0 || (row.fieldsets_count || 0) > 0" @click="c.deleteCustomField(row)" />
+                <TableIconButton :icon="Delete" :label="(row.assets_count || 0) > 0 || (row.fieldsets_count || 0) > 0 ? t('customFieldSet.deleteBlocked') : t('common.delete')" type="danger" :disabled="c.customFieldActionId === row.id || (row.assets_count || 0) > 0 || (row.fieldsets_count || 0) > 0" @click="c.deleteCustomField(row)" />
               </el-button-group>
             </div>
           </template>
@@ -357,28 +367,6 @@ async function submitCustomFieldOption() {
       </PagedTable>
     </PageContent>
   </PageContainer>
-
-  <el-drawer v-model="showCustomFieldFilters" :title="t('asset.moreFilters')" size="360px" append-to-body>
-    <el-form label-position="top">
-      <el-form-item :label="t('common.type')">
-        <el-select v-model="customFieldFilterDraft.type" clearable :placeholder="t('common.type')">
-          <el-option :label="t('customField.singleLineText')" value="text" /><el-option :label="t('customField.multiLineText')" value="textarea" /><el-option :label="t('customField.number')" value="number" /><el-option :label="t('customField.date')" value="date" /><el-option :label="t('customField.select')" value="select" /><el-option :label="t('customField.multiSelect')" value="multiselect" /><el-option :label="t('customField.boolean')" value="boolean" />
-        </el-select>
-      </el-form-item>
-      <el-form-item :label="t('customField.allStatuses')">
-        <el-select v-model="customFieldFilterDraft.active" clearable :placeholder="t('customField.allStatuses')">
-          <el-option :label="t('status.active')" value="true" /><el-option :label="t('status.inactive')" value="false" />
-        </el-select>
-      </el-form-item>
-    </el-form>
-    <template #footer>
-      <div class="page-filter-drawer__footer">
-        <el-button @click="clearCustomFieldFilters">{{ t('common.clearFilters') }}</el-button>
-        <el-button @click="showCustomFieldFilters = false">{{ t('common.cancel') }}</el-button>
-        <el-button type="primary" @click="applyCustomFieldFilters">{{ t('asset.applyFilters') }}</el-button>
-      </div>
-    </template>
-  </el-drawer>
 
   <FormDialogShell v-model="c.showCustomFieldModal" class="custom-field-dialog" :title="c.editingCustomField ? t('customField.editTitle') : t('customField.createTitle')" size="large" :saving="c.customFieldSaving" :show-close="!c.customFieldSaving" :close-disabled="c.customFieldSaving" :close-on-click-modal="false" :close-on-press-escape="!c.customFieldSaving">
     <el-form ref="customFieldFormRef" class="horizontal-form custom-field-form" :model="c.customFieldForm" :rules="customFieldFormRules" label-position="right" :validate-on-rule-change="false" @submit.prevent="submitCustomField">
@@ -493,3 +481,19 @@ async function submitCustomFieldOption() {
     <template #footer><el-button :disabled="c.customFieldOptionSaving" @click="c.showCustomFieldOptionModal = false">{{ t('common.cancel') }}</el-button><el-button type="primary" :loading="c.customFieldOptionSaving" :disabled="c.customFieldOptionSaving" @click="submitCustomFieldOption">{{ c.editingCustomFieldOption ? t('common.save') : t('common.create') }}</el-button></template>
   </FormDialogShell>
 </template>
+
+<style scoped>
+.config-inline-select {
+  width: 132px;
+}
+
+.config-code-pill {
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: var(--radius-sm);
+  background: var(--el-fill-color-light);
+  color: var(--el-text-color-secondary);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: var(--font-size-xs);
+}
+</style>

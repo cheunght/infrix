@@ -78,6 +78,7 @@ const pageComponents: Partial<Record<Page, () => Promise<Component>>> = {
     "ElAlert",
     "ElCard",
     "ElCheckbox",
+    "ElColorPicker",
     "ElDatePicker",
     "ElDialog",
     "ElDrawer",
@@ -125,6 +126,7 @@ const pageComponents: Partial<Record<Page, () => Promise<Component>>> = {
   repairs: lazyPage(() => import("./components/RepairPage.vue"), [
     "ElCard",
     "ElCheckbox",
+    "ElColorPicker",
     "ElDatePicker",
     "ElDialog",
     "ElEmpty",

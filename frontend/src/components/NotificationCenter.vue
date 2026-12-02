@@ -1,11 +1,19 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, watch } from "vue";
+import { computed, onMounted, ref, watch, type Component } from "vue";
 import { useI18n } from "vue-i18n";
-import { Bell, Refresh } from "@element-plus/icons-vue";
-import type { ButtonInstance } from "element-plus";
+import {
+  Bell,
+  Box,
+  Check,
+  DocumentChecked,
+  Key,
+  Refresh,
+  Timer,
+  Warning,
+} from "@element-plus/icons-vue";
 import { formatSystemDate, formatSystemDateTime } from "../system-settings";
 import { useNotifications } from "../composables/useNotifications";
-import type { OperationalAlert } from "../types";
+import type { OperationalAlert, OperationalAlertLevel } from "../types";
 import type { CapabilityFn, RequestFn } from "../page-context";
 
 const props = defineProps<{
@@ -20,9 +28,11 @@ const emit = defineEmits<{
 
 const { t } = useI18n();
 const visible = ref(false);
-const trigger = ref<ButtonInstance>();
-const panel = ref<HTMLElement>();
+const activeLevel = ref<"all" | OperationalAlertLevel>("all");
+const activeKind = ref<string>("all");
+const unreadOnly = ref(false);
 const username = computed(() => props.username);
+
 const {
   alerts,
   summary,
@@ -51,10 +61,34 @@ const alertTitleKeys: Record<string, string> = {
   "spare:below_safety_stock": "notifications.spareBelowSafetyStock",
 };
 
+const kindLabelKeys: Record<string, string> = {
+  fault: "notifications.kindFault",
+  maintenance: "notifications.kindMaintenance",
+  license: "notifications.kindLicense",
+  inventory: "notifications.kindInventory",
+  spare: "notifications.kindSpare",
+};
+
+const kindIcons: Record<string, Component> = {
+  fault: Warning,
+  maintenance: Timer,
+  license: Key,
+  inventory: DocumentChecked,
+  spare: Box,
+};
+
 function alertTitle(alert: OperationalAlert) {
   return t(
     alertTitleKeys[`${alert.kind}:${alert.state}`] || "notifications.title",
   );
+}
+
+function alertKindIcon(kind: string): Component {
+  return kindIcons[kind] || Bell;
+}
+
+function alertKindLabel(kind: string): string {
+  return kindLabelKeys[kind] ? t(kindLabelKeys[kind]) : kind;
 }
 
 function alertSubject(alert: OperationalAlert) {
@@ -122,7 +156,7 @@ function alertContext(alert: OperationalAlert) {
   return alert.due_date ? formatDate(alert.due_date) : alert.reference || "";
 }
 
-function levelLabel(level: OperationalAlert["level"]) {
+function levelLabel(level: OperationalAlertLevel) {
   return t(`notifications.${level}`);
 }
 
@@ -144,44 +178,68 @@ function alertAccessibleLabel(alert: OperationalAlert) {
     .join(" · ");
 }
 
+const availableKinds = computed(() => {
+  const counts = new Map<string, number>();
+  for (const alert of alerts.value) {
+    counts.set(alert.kind, (counts.get(alert.kind) || 0) + 1);
+  }
+  const order = ["fault", "maintenance", "license", "inventory", "spare"];
+  return [...counts.entries()]
+    .sort((a, b) => {
+      const ia = order.indexOf(a[0]);
+      const ib = order.indexOf(b[0]);
+      return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
+    })
+    .map(([kind, count]) => ({ kind, count, label: alertKindLabel(kind) }));
+});
+
+const hasActiveFilter = computed(
+  () => activeLevel.value !== "all" || activeKind.value !== "all" || unreadOnly.value,
+);
+
+const filteredAlerts = computed(() =>
+  alerts.value.filter((alert) => {
+    if (activeLevel.value !== "all" && alert.level !== activeLevel.value) return false;
+    if (activeKind.value !== "all" && alert.kind !== activeKind.value) return false;
+    if (unreadOnly.value && isRead(alert.id)) return false;
+    return true;
+  }),
+);
+
+function resetFilters() {
+  activeLevel.value = "all";
+  activeKind.value = "all";
+  unreadOnly.value = false;
+}
+
 function handleSelect(alert: OperationalAlert) {
   markRead(alert.id);
-  dismiss();
+  visible.value = false;
   emit("select", alert);
+}
+
+function handleMarkSingleRead(alert: OperationalAlert) {
+  markRead(alert.id);
 }
 
 function handleMarkAllRead() {
   markAllRead();
 }
 
-function handleOpen() {
-  if (visible.value && document.activeElement === trigger.value?.ref) panel.value?.focus({ preventScroll: true });
-}
-
-function dismiss(event?: KeyboardEvent) {
-  if (!visible.value) return;
-  event?.preventDefault();
-  event?.stopPropagation();
-  visible.value = false;
-  trigger.value?.ref?.focus({ preventScroll: true });
-}
-
-function handleFocusOut(event: FocusEvent) {
-  const next = event.relatedTarget;
-  if (next instanceof Node && next !== trigger.value?.ref && !panel.value?.contains(next)) {
-    visible.value = false;
-  }
-}
-
 watch(username, () => {
   visible.value = false;
+  resetFilters();
 });
 
-watch(visible, async (open) => {
+watch(visible, (open) => {
   if (!open) return;
   void loadNotifications();
-  await nextTick();
-  handleOpen();
+});
+
+watch(availableKinds, (kinds) => {
+  if (activeKind.value !== "all" && !kinds.some((k) => k.kind === activeKind.value)) {
+    activeKind.value = "all";
+  }
 });
 
 const showingLimitedAlerts = computed(
@@ -194,389 +252,739 @@ onMounted(() => {
 </script>
 
 <template>
-  <el-tooltip
-    v-model:visible="visible"
-    placement="bottom-end"
-    effect="light"
-    role="dialog"
-    :aria-label="t('notifications.title')"
-    :teleported="false"
-    trigger="click"
-    popper-class="el-popover notification-center__popover"
-    @show="handleOpen"
-  >
+  <div class="notification-center-host">
     <el-button
-        ref="trigger"
-        class="notification-center__trigger"
-        text
-        :aria-label="t('notifications.title')"
-        :title="t('notifications.title')"
-        @keydown.esc="dismiss"
-      >
-        <el-badge :value="unreadCount" :max="99" :hidden="unreadCount === 0">
-          <el-icon class="header-control-icon"><Bell /></el-icon>
-        </el-badge>
-      </el-button>
-    <template #content>
-    <section
-      ref="panel"
-      class="notification-center"
-      tabindex="-1"
-      @keydown.esc="dismiss"
-      @focusout="handleFocusOut"
+      class="notification-center__trigger"
+      text
+      :aria-label="t('notifications.title')"
+      :title="t('notifications.title')"
+      @click="visible = true"
     >
-      <header class="notification-center__header">
-        <div class="notification-center__heading">
-          <strong>{{ t("notifications.title") }}</strong>
-          <span v-if="unreadCount">{{
-            t("notifications.unread", { count: unreadCount })
-          }}</span>
-          <span v-else>{{
-            t("notifications.total", { count: summary.total })
-          }}</span>
-        </div>
-        <el-button text :disabled="!unreadCount" @click="handleMarkAllRead">{{
-          t("notifications.markAllRead")
-        }}</el-button>
-      </header>
-
-      <p class="notification-center__range">{{ t("dataScope.alertHint") }}</p>
-      <div class="notification-center__summary" aria-live="polite">
-        <span class="notification-center__summary-item is-critical">
-          <i aria-hidden="true"></i>{{ levelLabel("critical") }}
-          {{ summary.critical }}
-        </span>
-        <span class="notification-center__summary-item is-warning">
-          <i aria-hidden="true"></i>{{ levelLabel("warning") }}
-          {{ summary.warning }}
-        </span>
-        <span class="notification-center__summary-item is-notice">
-          <i aria-hidden="true"></i>{{ levelLabel("notice") }}
-          {{ summary.notice }}
-        </span>
-      </div>
-
-      <div
-        v-if="showingLimitedAlerts"
-        class="notification-center__range"
-        aria-live="polite"
+      <el-badge
+        class="notification-center__badge"
+        :value="unreadCount"
+        :max="99"
+        :hidden="unreadCount === 0"
       >
-        {{
-          t("notifications.showingFirst", {
-            shown: alerts.length,
-            total: summary.total,
-          })
-        }}
-      </div>
+        <el-icon class="header-control-icon"><Bell /></el-icon>
+      </el-badge>
+    </el-button>
 
-      <div v-if="loading" class="notification-center__state">
-        {{ t("common.loadingData") }}
-      </div>
-      <div v-else-if="error" class="notification-center__state is-error">
-        <span>{{ error }}</span>
-        <el-button text @click="loadNotifications(true)">{{
-          t("common.retry")
-        }}</el-button>
-      </div>
-      <div v-else-if="alerts.length" class="notification-center__list">
-        <el-button
-          v-for="alert in alerts"
-          :key="alert.id"
-          class="notification-center__item"
-          :class="[`is-${alert.level}`, { 'is-read': isRead(alert.id) }]"
-          text
-          :aria-label="alertAccessibleLabel(alert)"
-          :title="alertActionLabel(alert)"
-          @click="handleSelect(alert)"
-        >
-          <span class="notification-center__item-content">
-            <i class="notification-center__item-dot" aria-hidden="true"></i>
-            <span class="notification-center__item-body">
-              <strong>{{ alertTitle(alert) }}</strong>
-              <span
-                class="notification-center__item-subject"
-                :title="alertSubject(alert)"
-                >{{ alertSubject(alert) }}</span
-              >
-              <span
-                v-if="alertContext(alert)"
-                class="notification-center__item-context"
-                >{{ alertContext(alert) }}</span
-              >
+    <el-drawer
+      v-model="visible"
+      class="notification-drawer"
+      size="min(480px, 94vw)"
+      append-to-body
+      show-close
+      :aria-label="t('notifications.title')"
+    >
+      <template #header>
+        <div class="notification-drawer__header">
+          <div class="notification-drawer__title-group">
+            <h2 class="el-drawer__title">{{ t("notifications.title") }}</h2>
+            <span
+              class="notification-drawer__count"
+              :class="{ 'is-unread': unreadCount > 0 }"
+            >
+              {{
+                unreadCount
+                  ? t("notifications.unread", { count: unreadCount })
+                  : t("notifications.total", { count: summary.total })
+              }}
             </span>
-            <span class="notification-center__item-meta">{{
-              alertMeta(alert)
-            }}</span>
-          </span>
-        </el-button>
-      </div>
-      <div v-else class="notification-center__state">
-        {{ t("notifications.noAlerts") }}
+          </div>
+          <div class="notification-drawer__header-actions">
+            <el-button
+              text
+              size="small"
+              :disabled="!unreadCount"
+              @click="handleMarkAllRead"
+            >
+              {{ t("notifications.markAllRead") }}
+            </el-button>
+          </div>
+        </div>
+      </template>
+
+      <div class="notification-drawer__body">
+        <div class="notification-drawer__toolbar">
+          <div class="notification-drawer__levels" role="group" :aria-label="t('notifications.title')">
+            <button
+              type="button"
+              class="notification-filter-pill"
+              :class="{ 'is-active': activeLevel === 'all' }"
+              @click="activeLevel = 'all'"
+            >
+              <span>{{ t("notifications.allLevels") }}</span>
+              <em>{{ alerts.length }}</em>
+            </button>
+            <button
+              type="button"
+              class="notification-filter-pill is-critical"
+              :class="{ 'is-active': activeLevel === 'critical', 'is-empty': summary.critical === 0 }"
+              @click="activeLevel = activeLevel === 'critical' ? 'all' : 'critical'"
+            >
+              <i aria-hidden="true"></i>
+              <span>{{ levelLabel("critical") }}</span>
+              <em>{{ summary.critical }}</em>
+            </button>
+            <button
+              type="button"
+              class="notification-filter-pill is-warning"
+              :class="{ 'is-active': activeLevel === 'warning', 'is-empty': summary.warning === 0 }"
+              @click="activeLevel = activeLevel === 'warning' ? 'all' : 'warning'"
+            >
+              <i aria-hidden="true"></i>
+              <span>{{ levelLabel("warning") }}</span>
+              <em>{{ summary.warning }}</em>
+            </button>
+            <button
+              type="button"
+              class="notification-filter-pill is-notice"
+              :class="{ 'is-active': activeLevel === 'notice', 'is-empty': summary.notice === 0 }"
+              @click="activeLevel = activeLevel === 'notice' ? 'all' : 'notice'"
+            >
+              <i aria-hidden="true"></i>
+              <span>{{ levelLabel("notice") }}</span>
+              <em>{{ summary.notice }}</em>
+            </button>
+          </div>
+
+          <button
+            type="button"
+            class="notification-unread-toggle"
+            :class="{ 'is-active': unreadOnly }"
+            :aria-pressed="unreadOnly"
+            @click="unreadOnly = !unreadOnly"
+          >
+            {{ t("notifications.unreadOnly") }}
+          </button>
+        </div>
+
+        <div v-if="availableKinds.length > 1" class="notification-drawer__kinds">
+          <button
+            type="button"
+            class="notification-kind-chip"
+            :class="{ 'is-active': activeKind === 'all' }"
+            @click="activeKind = 'all'"
+          >
+            {{ t("notifications.allKinds") }}
+          </button>
+          <button
+            v-for="item in availableKinds"
+            :key="item.kind"
+            type="button"
+            class="notification-kind-chip"
+            :class="{ 'is-active': activeKind === item.kind }"
+            @click="activeKind = activeKind === item.kind ? 'all' : item.kind"
+          >
+            <span>{{ item.label }}</span>
+            <em>{{ item.count }}</em>
+          </button>
+        </div>
+
+        <div
+          v-if="showingLimitedAlerts"
+          class="notification-drawer__notice"
+          aria-live="polite"
+        >
+          {{
+            t("notifications.showingFirst", {
+              shown: alerts.length,
+              total: summary.total,
+            })
+          }}
+        </div>
+
+        <div class="notification-drawer__scroll">
+          <div v-if="loading && !alerts.length" class="notification-drawer__skeleton">
+            <el-skeleton :rows="6" animated />
+          </div>
+          <div v-else-if="error" class="notification-drawer__state">
+            <el-alert :title="error" type="error" :closable="false" show-icon />
+            <el-button type="primary" plain size="small" @click="loadNotifications(true)">
+              {{ t("common.retry") }}
+            </el-button>
+          </div>
+          <div v-else-if="filteredAlerts.length" class="notification-drawer__list">
+            <div
+              v-for="alert in filteredAlerts"
+              :key="alert.id"
+              class="notification-item"
+              :class="[`is-${alert.level}`, { 'is-read': isRead(alert.id) }]"
+              role="button"
+              tabindex="0"
+              :aria-label="alertAccessibleLabel(alert)"
+              :title="alertActionLabel(alert)"
+              @click="handleSelect(alert)"
+              @keydown.enter.prevent="handleSelect(alert)"
+              @keydown.space.prevent="handleSelect(alert)"
+            >
+              <span class="notification-item__icon" aria-hidden="true">
+                <el-icon><component :is="alertKindIcon(alert.kind)" /></el-icon>
+              </span>
+              <div class="notification-item__body">
+                <div class="notification-item__top">
+                  <span class="notification-item__title-wrap">
+                    <i
+                      v-if="!isRead(alert.id)"
+                      class="notification-item__unread-dot"
+                      aria-hidden="true"
+                    ></i>
+                    <strong>{{ alertTitle(alert) }}</strong>
+                  </span>
+                  <span class="notification-item__meta">{{ alertMeta(alert) }}</span>
+                </div>
+                <div class="notification-item__subject" :title="alertSubject(alert)">
+                  {{ alertSubject(alert) }}
+                </div>
+                <div v-if="alertContext(alert)" class="notification-item__context">
+                  {{ alertContext(alert) }}
+                </div>
+              </div>
+              <button
+                v-if="!isRead(alert.id)"
+                type="button"
+                class="notification-item__read-btn"
+                :title="t('notifications.markRead')"
+                :aria-label="t('notifications.markRead')"
+                @click.stop="handleMarkSingleRead(alert)"
+              >
+                <el-icon aria-hidden="true"><Check /></el-icon>
+              </button>
+            </div>
+          </div>
+          <div v-else class="notification-drawer__empty">
+            <el-empty
+              :description="hasActiveFilter ? t('notifications.noFilteredAlerts') : t('notifications.noAlerts')"
+              :image-size="56"
+            >
+              <el-button v-if="hasActiveFilter" text type="primary" @click="resetFilters">
+                {{ t("notifications.resetFilter") }}
+              </el-button>
+            </el-empty>
+          </div>
+        </div>
       </div>
 
-      <footer class="notification-center__footer">
-        <span v-if="generatedAt">{{
-          t("notifications.updatedAt", { time: formatDate(generatedAt) })
-        }}</span>
-        <el-button
-          text
-          :icon="Refresh"
-          :loading="loading"
-          @click="loadNotifications(true)"
-        >
-          {{ t("notifications.refresh") }}
-        </el-button>
-      </footer>
-    </section>
-    </template>
-  </el-tooltip>
+      <template #footer>
+        <div class="notification-drawer__footer">
+          <div class="notification-drawer__footer-meta">
+            <span v-if="generatedAt">{{
+              t("notifications.updatedAt", { time: formatDate(generatedAt) })
+            }}</span>
+            <span class="notification-drawer__scope">{{ t("dataScope.alertHint") }}</span>
+          </div>
+          <el-button
+            text
+            type="primary"
+            :icon="Refresh"
+            :loading="loading"
+            @click="loadNotifications(true)"
+          >
+            {{ t("notifications.refresh") }}
+          </el-button>
+        </div>
+      </template>
+    </el-drawer>
+  </div>
 </template>
 
 <style scoped>
-:global(.notification-center__popover) {
-  box-sizing: border-box;
-  width: 420px;
-  max-width: calc(100vw - 24px);
+.notification-center-host {
+  display: inline-flex;
+  align-items: center;
 }
 
 .notification-center__trigger {
-  width: 40px;
-  height: 40px;
+  width: 34px;
+  height: 34px;
+  min-height: 34px;
   padding: 0;
+  border-radius: var(--radius-md);
   color: var(--el-text-color-secondary);
 }
 
 .notification-center__trigger:hover,
 .notification-center__trigger:focus-visible {
   color: var(--el-color-primary);
+  background: var(--el-fill-color-light);
 }
 
-.notification-center__trigger .header-control-icon {
-  font-size: 20px;
-}
-
-.notification-center {
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
-  gap: var(--space-3);
-  color: var(--el-text-color-primary);
-}
-
-.notification-center__header,
-.notification-center__footer {
-  display: flex;
+.notification-center__badge {
+  display: inline-flex;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-  min-width: 0;
+  justify-content: center;
 }
 
-.notification-center__heading {
-  display: flex;
-  min-width: 0;
-  align-items: baseline;
-  gap: var(--space-2);
+.notification-center__badge :deep(.el-badge__content.is-fixed) {
+  top: 2px;
+  right: 4px;
+  height: 16px;
+  padding: 0 5px;
+  font-size: 10px;
+  line-height: 15px;
 }
+</style>
 
-.notification-center__heading strong {
-  font-size: var(--el-font-size-medium);
-  line-height: 24px;
-}
-
-.notification-center__heading span,
-.notification-center__footer span {
-  min-width: 0;
-  overflow: hidden;
-  color: var(--el-text-color-secondary);
-  font-size: var(--el-font-size-extra-small);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.notification-center__header .el-button,
-.notification-center__footer .el-button {
-  flex: 0 0 auto;
-  min-height: auto;
-  padding: 3px 0;
-}
-
-.notification-center__summary {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-3);
-  padding: var(--space-2) 0;
-  border-top: 1px solid var(--el-border-color-lighter);
+<style>
+.notification-drawer .el-drawer__header {
+  margin-bottom: 0;
+  padding: 16px 20px 14px;
   border-bottom: 1px solid var(--el-border-color-lighter);
 }
 
-.notification-center__range {
-  color: var(--el-text-color-secondary);
-  font-size: var(--el-font-size-extra-small);
-  line-height: 18px;
+.notification-drawer .el-drawer__body {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
 }
 
-.notification-center__summary-item {
+.notification-drawer .el-drawer__footer {
+  padding: 12px 20px;
+  border-top: 1px solid var(--el-border-color-lighter);
+}
+
+.notification-drawer__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  min-width: 0;
+  padding-right: 8px;
+}
+
+.notification-drawer__title-group {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-1);
-  color: var(--el-text-color-secondary);
-  font-size: var(--el-font-size-extra-small);
+  gap: 8px;
+  min-width: 0;
 }
 
-.notification-center__summary-item i,
-.notification-center__item-dot {
-  display: inline-block;
+.notification-drawer__title-group .el-drawer__title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 22px;
+}
+
+.notification-drawer__count {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--el-fill-color-light);
+  color: var(--el-text-color-secondary);
+  font-size: var(--font-size-xs);
+  font-variant-numeric: tabular-nums;
+  line-height: 18px;
+  white-space: nowrap;
+}
+
+.notification-drawer__count.is-unread {
+  background: var(--el-color-primary-light-9);
+  color: var(--el-color-primary);
+  font-weight: 500;
+}
+
+.notification-drawer__header-actions {
   flex: 0 0 auto;
-  width: 7px;
-  height: 7px;
+}
+
+.notification-drawer__body {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+  flex-direction: column;
+}
+
+.notification-drawer__toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 12px 20px;
+  border-bottom: 1px solid var(--el-border-color-lighter);
+  background: var(--el-fill-color-blank);
+}
+
+.notification-drawer__levels {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.notification-filter-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 9px;
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--el-text-color-regular);
+  font: inherit;
+  font-size: var(--font-size-xs);
+  line-height: 16px;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.notification-filter-pill i {
+  width: 6px;
+  height: 6px;
   border-radius: 50%;
   background: currentColor;
 }
 
-.notification-center__summary-item.is-critical,
-.notification-center__item.is-critical .notification-center__item-dot {
-  color: var(--el-color-danger);
+.notification-filter-pill.is-critical i {
+  background: var(--el-color-danger);
 }
 
-.notification-center__summary-item.is-warning,
-.notification-center__item.is-warning .notification-center__item-dot {
-  color: var(--el-color-warning);
+.notification-filter-pill.is-warning i {
+  background: var(--el-color-warning);
 }
 
-.notification-center__summary-item.is-notice,
-.notification-center__item.is-notice .notification-center__item-dot {
-  color: var(--el-color-primary);
+.notification-filter-pill.is-notice i {
+  background: var(--el-color-primary);
 }
 
-.notification-center__list {
-  display: flex;
-  max-height: min(440px, calc(100vh - 240px));
-  min-width: 0;
-  flex-direction: column;
-  gap: 2px;
-  margin: 0 -6px;
-  overflow-y: auto;
+.notification-filter-pill em {
+  font-style: normal;
+  font-variant-numeric: tabular-nums;
+  color: var(--el-text-color-secondary);
 }
 
-.notification-center__item.el-button {
-  display: flex;
-  width: 100%;
-  min-height: 70px;
-  justify-content: flex-start;
-  margin-left: 0;
-  padding: 9px 8px;
-  border: 1px solid transparent;
-  border-radius: var(--el-border-radius-base);
-  text-align: left;
-  white-space: normal;
+.notification-filter-pill.is-empty {
+  opacity: 0.55;
 }
 
-.notification-center__item.el-button > span {
-  display: block;
-  width: 100%;
-  min-width: 0;
-}
-
-.notification-center__item.el-button:hover,
-.notification-center__item.el-button:focus-visible {
-  border-color: var(--el-border-color-light);
+.notification-filter-pill:hover {
+  border-color: var(--el-border-color);
   background: var(--el-fill-color-light);
 }
 
-.notification-center__item.is-read {
-  opacity: 0.7;
+.notification-filter-pill.is-active {
+  border-color: var(--el-color-primary-light-5);
+  background: var(--el-color-primary-light-9);
+  color: var(--el-color-primary);
+  font-weight: 500;
+  opacity: 1;
 }
 
-.notification-center__item-content {
+.notification-filter-pill.is-active em {
+  color: var(--el-color-primary);
+}
+
+.notification-unread-toggle {
+  padding: 4px 10px;
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--el-text-color-secondary);
+  font: inherit;
+  font-size: var(--font-size-xs);
+  line-height: 16px;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.notification-unread-toggle:hover {
+  border-color: var(--el-border-color);
+  color: var(--el-text-color-primary);
+}
+
+.notification-unread-toggle.is-active {
+  border-color: var(--el-color-primary);
+  background: var(--el-color-primary);
+  color: #fff;
+}
+
+.notification-drawer__kinds {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 20px;
+  border-bottom: 1px solid var(--el-border-color-lighter);
+  background: var(--el-fill-color-lighter);
+}
+
+.notification-kind-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--el-text-color-secondary);
+  font: inherit;
+  font-size: var(--font-size-xs);
+  line-height: 18px;
+  cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+
+.notification-kind-chip em {
+  font-style: normal;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.75;
+}
+
+.notification-kind-chip:hover {
+  color: var(--el-text-color-primary);
+  background: var(--el-bg-color);
+}
+
+.notification-kind-chip.is-active {
+  border-color: var(--el-border-color-light);
+  background: var(--el-bg-color);
+  color: var(--el-text-color-primary);
+  font-weight: 500;
+}
+
+.notification-drawer__notice {
+  padding: 8px 20px;
+  border-bottom: 1px solid var(--el-border-color-lighter);
+  background: var(--el-fill-color-lighter);
+  color: var(--el-text-color-secondary);
+  font-size: var(--font-size-xs);
+  line-height: 18px;
+}
+
+.notification-drawer__scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 10px 14px;
+}
+
+.notification-drawer__skeleton {
+  padding: 12px 6px;
+}
+
+.notification-drawer__state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 24px 12px;
+}
+
+.notification-drawer__empty {
   display: grid;
-  width: 100%;
-  min-width: 0;
-  grid-template-columns: 8px minmax(0, 1fr) 112px;
+  place-items: center;
+  min-height: 220px;
+}
+
+.notification-drawer__list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.notification-item {
+  position: relative;
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr) auto;
   align-items: start;
-  gap: var(--space-2);
+  gap: 10px;
+  padding: 11px 10px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  background: var(--el-color-primary-light-9);
+  background: color-mix(in srgb, var(--el-color-primary-light-9) 42%, var(--el-bg-color));
+  cursor: pointer;
+  transition: background-color 0.14s ease, border-color 0.14s ease;
 }
 
-.notification-center__item-dot {
-  margin-top: 6px;
+.notification-item.is-read {
+  background: transparent;
 }
 
-.notification-center__item-body {
+.notification-item:hover,
+.notification-item:focus-visible {
+  border-color: var(--el-border-color-light);
+  background: var(--el-fill-color-light);
+  outline: none;
+}
+
+.notification-item__icon {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-sm);
+  font-size: 16px;
+  color: var(--el-color-primary);
+  background: var(--el-color-primary-light-9);
+}
+
+.notification-item.is-critical .notification-item__icon {
+  color: var(--el-color-danger);
+  background: #fff0ef;
+}
+
+.notification-item.is-warning .notification-item__icon {
+  color: var(--el-color-warning);
+  background: #fff5e8;
+}
+
+.notification-item.is-read .notification-item__icon {
+  opacity: 0.72;
+}
+
+.notification-item__body {
   display: flex;
   min-width: 0;
   flex-direction: column;
-  gap: 2px;
+  gap: 3px;
 }
 
-.notification-center__item-body strong,
-.notification-center__item-subject,
-.notification-center__item-context {
+.notification-item__top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
-.notification-center__item-body strong {
+.notification-item__title-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.notification-item__unread-dot {
+  flex: 0 0 6px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--el-color-primary);
+}
+
+.notification-item__title-wrap strong {
+  overflow: hidden;
   color: var(--el-text-color-primary);
   font-size: var(--font-size-base);
   font-weight: 600;
   line-height: 20px;
-}
-
-.notification-center__item-subject {
-  color: var(--el-text-color-regular);
-  font-size: var(--el-font-size-extra-small);
-  line-height: 18px;
-}
-
-.notification-center__item-context,
-.notification-center__item-meta {
-  color: var(--el-text-color-secondary);
-  font-size: var(--el-font-size-extra-small);
-  line-height: 18px;
-}
-
-.notification-center__item-meta {
-  width: 112px;
-  max-width: 112px;
-  overflow: hidden;
-  text-align: right;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.notification-center__state {
-  display: flex;
-  min-height: 96px;
-  align-items: center;
-  justify-content: center;
-  color: var(--el-text-color-secondary);
-  font-size: var(--font-size-xs);
-  text-align: center;
+.notification-item.is-read .notification-item__title-wrap strong {
+  color: var(--el-text-color-regular);
+  font-weight: 500;
 }
 
-.notification-center__state.is-error {
-  flex-direction: column;
-  gap: var(--space-2);
+.notification-item__meta {
+  flex: 0 0 auto;
+  padding: 1px 6px;
+  border-radius: var(--radius-sm);
+  background: var(--el-fill-color-light);
+  color: var(--el-text-color-secondary);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  line-height: 17px;
+  white-space: nowrap;
+}
+
+.notification-item.is-critical .notification-item__meta {
+  background: #fff0ef;
   color: var(--el-color-danger);
 }
 
-.notification-center__footer {
-  padding-top: var(--space-1);
-  border-top: 1px solid var(--el-border-color-lighter);
+.notification-item.is-warning .notification-item__meta {
+  background: #fff5e8;
+  color: var(--el-color-warning-dark-2, var(--el-color-warning));
+}
+
+.notification-item__subject {
+  overflow: hidden;
+  color: var(--el-text-color-regular);
+  font-size: var(--font-size-xs);
+  line-height: 18px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.notification-item__context {
+  overflow: hidden;
+  color: var(--el-text-color-secondary);
+  font-size: var(--font-size-xs);
+  line-height: 17px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.notification-item__read-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  margin-top: 2px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--el-text-color-placeholder);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.14s ease, color 0.14s ease, background-color 0.14s ease, border-color 0.14s ease;
+}
+
+.notification-item:hover .notification-item__read-btn,
+.notification-item:focus-within .notification-item__read-btn {
+  opacity: 1;
+}
+
+.notification-item__read-btn:hover {
+  border-color: var(--el-border-color-light);
+  background: var(--el-bg-color);
+  color: var(--el-color-primary);
+}
+
+.notification-drawer__footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+}
+
+.notification-drawer__footer-meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 2px;
+  color: var(--el-text-color-secondary);
+  font-size: var(--font-size-xs);
+  line-height: 16px;
+}
+
+.notification-drawer__scope {
+  overflow: hidden;
+  color: var(--el-text-color-placeholder);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 @media (max-width: 560px) {
-  .notification-center__item-content {
-    grid-template-columns: 8px minmax(0, 1fr);
+  .notification-item__read-btn {
+    opacity: 1;
   }
 
-  .notification-center__item-meta {
-    grid-column: 2;
-    width: auto;
-    max-width: none;
-    text-align: left;
+  .notification-item__top {
+    flex-wrap: wrap;
+    gap: 4px;
   }
 }
 </style>

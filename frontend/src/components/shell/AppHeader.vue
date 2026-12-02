@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
-import { ArrowDown, Clock, Close } from "@element-plus/icons-vue";
+import { ArrowDown, Clock, Close, Lock, SwitchButton, User } from "@element-plus/icons-vue";
 import { useI18n } from "vue-i18n";
 import LanguageSwitcher from "../LanguageSwitcher.vue";
 import NotificationCenter from "../NotificationCenter.vue";
@@ -178,15 +178,18 @@ defineExpose({ focusGlobalSearch });
           </div>
         </div>
       </div>
-      <NotificationCenter
-        v-if="can('dashboard.view')"
-        :request="request"
-        :can="can"
-        :username="username"
-        @select="emit('select-notification', $event)"
-      />
-      <LanguageSwitcher :disabled="localeSaving" @change="emit('change-locale', $event)" />
-      <el-dropdown class="user-menu" trigger="click">
+      <div class="header-utility-group">
+        <NotificationCenter
+          v-if="can('dashboard.view')"
+          :request="request"
+          :can="can"
+          :username="username"
+          @select="emit('select-notification', $event)"
+        />
+        <LanguageSwitcher :disabled="localeSaving" @change="emit('change-locale', $event)" />
+      </div>
+      <span class="header-divider" aria-hidden="true"></span>
+      <el-dropdown class="user-menu" trigger="click" placement="bottom-end">
         <el-button
           class="user-menu__trigger"
           text
@@ -202,10 +205,14 @@ defineExpose({ focusGlobalSearch });
           </span>
         </el-button>
         <template #dropdown>
-          <el-dropdown-menu>
-            <el-dropdown-item @click="emit('open-profile')">{{ t('auth.profile') }}</el-dropdown-item>
-            <el-dropdown-item v-if="authSource !== 'ldap'" @click="emit('open-password')">{{ t('auth.changePassword') }}</el-dropdown-item>
-            <el-dropdown-item divided @click="emit('logout')">{{ t('auth.logout') }}</el-dropdown-item>
+          <el-dropdown-menu class="user-menu__dropdown">
+            <div class="user-menu__dropdown-header">
+              <strong>{{ userName || t('common.currentUser') }}</strong>
+              <span v-if="username">@{{ username }} · {{ authSource === 'ldap' ? 'LDAP' : t('auth.localAccount') }}</span>
+            </div>
+            <el-dropdown-item :icon="User" @click="emit('open-profile')">{{ t('auth.profile') }}</el-dropdown-item>
+            <el-dropdown-item v-if="authSource !== 'ldap'" :icon="Lock" @click="emit('open-password')">{{ t('auth.changePassword') }}</el-dropdown-item>
+            <el-dropdown-item divided :icon="SwitchButton" @click="emit('logout')">{{ t('auth.logout') }}</el-dropdown-item>
           </el-dropdown-menu>
         </template>
       </el-dropdown>
@@ -216,22 +223,58 @@ defineExpose({ focusGlobalSearch });
 <style scoped>
 .page-heading {
   display: inline-flex;
-  align-items: baseline;
+  align-items: center;
   gap: 8px;
   min-width: 0;
 }
 
 .page-heading__parent {
-  font-size: var(--font-size-base);
+  font-size: var(--font-size-xs);
   font-weight: 500;
   color: var(--el-text-color-secondary);
   white-space: nowrap;
 }
 
 .page-heading__sep {
-  font-size: var(--font-size-base);
+  font-size: var(--font-size-xs);
   color: var(--el-text-color-placeholder);
   user-select: none;
+}
+
+.header-utility-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.header-divider {
+  width: 1px;
+  height: 20px;
+  flex: 0 0 1px;
+  background: var(--el-border-color-lighter);
+}
+
+:global(.user-menu__dropdown-header) {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 180px;
+  padding: 8px 14px 10px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--el-border-color-lighter);
+}
+
+:global(.user-menu__dropdown-header strong) {
+  color: var(--el-text-color-primary);
+  font-size: var(--font-size-base);
+  font-weight: 600;
+  line-height: 20px;
+}
+
+:global(.user-menu__dropdown-header span) {
+  color: var(--el-text-color-secondary);
+  font-size: var(--font-size-xs);
+  line-height: 16px;
 }
 
 .header-search-wrap {

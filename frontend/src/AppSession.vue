@@ -481,7 +481,11 @@ const auth = useAuth({
 const { checkAuth, login, loggingIn, verifyTwoFactor, cancelTwoFactor, logout, loadProfile, saveProfile, changePassword, openPasswordModal } = auth;
 const overlayAuth = {
   username,
+  userName,
+  userInitials,
+  authSource,
   loadProfile,
+  openPasswordModal,
   showPasswordModal,
   passwordChangeRequired,
   passwordForm,
