@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, toRefs, useId, watch } from "vue";
-import { Position } from "@element-plus/icons-vue";
+import { CopyDocument, Position } from "@element-plus/icons-vue";
+import { ElMessage } from "element-plus/es/components/message/index.mjs";
 import { useI18n } from "vue-i18n";
 import {
   formatSystemDate,
@@ -73,16 +74,6 @@ onMounted(() => {
 const isDrawer = computed(() => props.variant === "drawer");
 const activeDetailTab = ref("overview");
 const panelId = useId();
-const detailTabs = computed<PageTabItem[]>(() => [
-  { label: t("asset.overview"), value: "overview" },
-  { label: t("asset.history"), value: "history" },
-]);
-watch(
-  () => props.asset?.id,
-  () => {
-    activeDetailTab.value = "overview";
-  },
-);
 const descriptionLayout = computed<"compact" | "horizontal">(() =>
   isDrawer.value ? "compact" : "horizontal",
 );
@@ -110,6 +101,48 @@ const showInventoryHistory = computed(
 const showAuditHistory = computed(
   () => auditHistoryContext.value?.assetAuditCanView.value === true,
 );
+const hasHistoryTab = computed(
+  () =>
+    Boolean(responsibilityHistoryContext.value && showResponsibilityHistory.value) ||
+    Boolean(inventoryHistoryContext.value && showInventoryHistory.value) ||
+    Boolean(auditHistoryContext.value && showAuditHistory.value) ||
+    (props.asset?.inventory_records_count ?? 0) > 0,
+);
+const detailTabs = computed<PageTabItem[]>(() => {
+  const tabs: PageTabItem[] = [
+    { label: t("asset.overview"), value: "overview" },
+    { label: t("asset.tabFinancial"), value: "financial" },
+  ];
+  if (props.attachmentContext?.canView) {
+    tabs.push({ label: t("attachment.title"), value: "attachments" });
+  }
+  if (hasHistoryTab.value) {
+    tabs.push({ label: t("asset.history"), value: "history" });
+  }
+  return tabs;
+});
+watch(
+  () => props.asset?.id,
+  () => {
+    activeDetailTab.value = "overview";
+  },
+);
+watch(detailTabs, (tabs) => {
+  if (!tabs.some((tab) => tab.value === activeDetailTab.value)) {
+    activeDetailTab.value = "overview";
+  }
+});
+
+async function copyText(value: unknown) {
+  const text = String(value ?? "").trim();
+  if (!text) return;
+  try {
+    await navigator.clipboard.writeText(text);
+    ElMessage.success(t("common.copied"));
+  } catch {
+    ElMessage.error(t("common.copyFailed"));
+  }
+}
 
 type DetailField = {
   key: string;
@@ -128,7 +161,12 @@ type ProcurementRecord = NonNullable<
 type MaintenanceRecord = NonNullable<
   AssetDetail["maintenance_contracts"]
 >[number];
-type MaintenanceState = { label: string; status: string; type: StatusTagType };
+type MaintenanceState = {
+  label: string;
+  status: string;
+  type: StatusTagType;
+  daysRemaining: number;
+};
 
 function hasContent(value: unknown): boolean {
   if (Array.isArray(value)) return value.length > 0;
@@ -348,6 +386,11 @@ const locationFields = computed<DetailField[]>(() => {
       ),
       makeField("u-range", t("asset.uRange"), rackPositionLabel(current)),
       makeField("occupied-u", t("asset.occupiedU"), rack?.units, formatUnits),
+      makeField(
+        "owning-department",
+        t("asset.owningDepartment"),
+        current.owning_department_name,
+      ),
     ];
     if (!props.responsibilityContext)
       fields.push(
@@ -465,11 +508,96 @@ function maintenanceStateFor(expiry: unknown): MaintenanceState | null {
     (expiryDate.getTime() - todayStart.getTime()) / 86400000,
   );
   if (daysRemaining < 0)
-    return { label: t("status.expired"), status: "expired", type: "danger" };
+    return {
+      label: t("status.expired"),
+      status: "expired",
+      type: "danger",
+      daysRemaining,
+    };
   if (daysRemaining <= 30)
-    return { label: t("status.expiring"), status: "expiring", type: "warning" };
-  return { label: t("status.normal"), status: "normal", type: "success" };
+    return {
+      label: t("status.expiring"),
+      status: "expiring",
+      type: "warning",
+      daysRemaining,
+    };
+  return {
+    label: t("status.normal"),
+    status: "normal",
+    type: "success",
+    daysRemaining,
+  };
 }
+
+const primaryMaintenanceRecord = computed<MaintenanceRecord | null>(() => {
+  const list = maintenanceRecords.value;
+  if (!list.length) return null;
+  const withExpiry = list.filter((item) => hasContent(item.expiry_date));
+  if (!withExpiry.length) return list[0];
+  return [...withExpiry].sort((a, b) =>
+    String(b.expiry_date || "").localeCompare(String(a.expiry_date || "")),
+  )[0];
+});
+
+const primaryMaintenanceState = computed<MaintenanceState | null>(() =>
+  primaryMaintenanceRecord.value
+    ? maintenanceStateFor(primaryMaintenanceRecord.value.expiry_date)
+    : null,
+);
+
+const maintenanceSummaryDate = computed(() => {
+  const record = primaryMaintenanceRecord.value;
+  if (!record) return t("asset.unregistered");
+  const state = primaryMaintenanceState.value;
+  const expiryText = hasContent(record.expiry_date)
+    ? formatDate(record.expiry_date)
+    : "";
+  const extra =
+    maintenanceRecords.value.length > 1
+      ? ` (${itemCount(maintenanceRecords.value.length)})`
+      : "";
+  if (state && state.status === "expiring") {
+    return `${[t("asset.daysRemainingShort", { days: state.daysRemaining }), expiryText].filter(Boolean).join(" · ")}${extra}`;
+  }
+  return `${expiryText || itemCount(maintenanceRecords.value.length)}${extra}`;
+});
+
+const procurementSummaryText = computed(() => {
+  const list = procurementRecords.value;
+  if (list.length) {
+    const first = list[0];
+    const parts = [
+      hasContent(first.amount) ? formatMoneyDecimalString(first.amount) : "",
+      hasContent(first.purchase_date) ? formatDate(first.purchase_date) : "",
+    ].filter(Boolean);
+    if (!parts.length && hasContent(first.supplier)) {
+      parts.push(String(first.supplier));
+    }
+    const base = parts.join(" · ") || itemCount(list.length);
+    return list.length > 1 ? `${base} (${itemCount(list.length)})` : base;
+  }
+  if (procurementRecordCount.value > 0) {
+    const current = asset.value;
+    return (
+      [
+        hasContent(current?.purchase_date)
+          ? formatDate(current?.purchase_date)
+          : "",
+        hasContent(current?.supplier) ? String(current?.supplier) : "",
+      ]
+        .filter(Boolean)
+        .join(" · ") || itemCount(1)
+    );
+  }
+  return t("asset.unregistered");
+});
+
+const depreciationNetSummary = computed(() => {
+  if (depreciationStatus.value === "unconfigured") return "";
+  const net = depreciation.value?.net_book_value;
+  if (!hasContent(net)) return "";
+  return `${t("asset.netBookValue")} ${formatMoneyDecimalString(net)}`;
+});
 
 function maintenanceStatusText(value: unknown): string {
   return maintenanceStateFor(value)?.label || displayValue(value);
@@ -788,7 +916,23 @@ function retryDetail() {
           :items="basicFields"
           :columns="descriptionColumns"
           :layout="descriptionLayout"
-        />
+        >
+          <template v-if="isDrawer" #value-serial-number="{ item }">
+            <span v-if="!item.empty" class="asset-network-row__address">
+              <span class="asset-detail-technical">{{ item.value }}</span>
+              <button
+                type="button"
+                class="asset-inline-copy"
+                :title="t('common.copyValue', { value: item.value })"
+                :aria-label="t('common.copyValue', { value: item.value })"
+                @click="copyText(item.raw)"
+              >
+                <el-icon aria-hidden="true"><CopyDocument /></el-icon>
+              </button>
+            </span>
+            <span v-else class="asset-detail-empty-value">{{ item.value }}</span>
+          </template>
+        </DescriptionList>
       </DetailSection>
 
       <DetailSection v-if="asset.status === 'retired'" :title="t('asset.disposalInfo')">
@@ -846,15 +990,31 @@ function retryDetail() {
             class="asset-network-row"
           >
             <span>{{ displayValue(roleLabel(network.role)) }}</span>
-            <span class="asset-detail-technical">{{
-              displayValue(network.address)
-            }}</span>
-            <span class="asset-network-row__flags">
+            <span class="asset-network-row__address">
+              <span class="asset-detail-technical">{{
+                displayValue(network.address)
+              }}</span>
+              <button
+                v-if="hasContent(network.address)"
+                type="button"
+                class="asset-inline-copy"
+                :title="t('common.copyValue', { value: network.address })"
+                :aria-label="t('common.copyValue', { value: network.address })"
+                @click="copyText(network.address)"
+              >
+                <el-icon aria-hidden="true"><CopyDocument /></el-icon>
+              </button>
+            </span>
+            <span
+              v-if="network.is_primary || (network.status && network.status !== 'active')"
+              class="asset-network-row__flags"
+            >
               <el-tag v-if="network.is_primary" size="small">{{
                 t("asset.networkPrimary")
               }}</el-tag>
-              <span v-else>{{ t("common.no") }}</span>
-              <span>{{ networkStatusLabel(network.status) }}</span>
+              <span v-if="network.status && network.status !== 'active'">{{
+                networkStatusLabel(network.status)
+              }}</span>
             </span>
             <p v-if="hasContent(network.notes)">{{ network.notes }}</p>
           </article>
@@ -920,19 +1080,6 @@ function retryDetail() {
         />
       </DetailSection>
 
-      <DetailSection v-if="isDrawer && attachmentContext?.canView" :title="t('attachment.title')" :collapsible="false">
-        <AttachmentSection
-          :asset-id="asset.id"
-          scope="asset"
-          :request="attachmentContext.request"
-          :download="attachmentContext.download"
-          :confirm-action="attachmentContext.confirmAction"
-          :can-view="attachmentContext.canView"
-          :can-manage="attachmentContext.canManage && !asset?.archived_at"
-          :show-heading="false"
-        />
-      </DetailSection>
-
       <DetailSection
         v-if="!isDrawer && responsibilityActionContext"
         :title="t('asset.assignedPerson')"
@@ -948,238 +1095,214 @@ function retryDetail() {
           !isDrawer && responsibilityHistoryContext && showResponsibilityHistory
         "
         :context="responsibilityHistoryContext"
-        :collapsible="isDrawer"
+        :collapsible="false"
       />
-      <template
-        v-for="group in isDrawer
-          ? ['supplement', 'financial']
-          : ['financial', 'supplement']"
-        :key="group"
-      >
-        <template v-if="group === 'supplement'">
-          <DetailSection
-            v-if="!isDrawer || tags.length"
-            :title="t('asset.tags')"
-            :collapsible="false"
-            :summary="itemCount(tags.length)"
+      <template v-if="!isDrawer">
+        <DetailSection
+          :title="t('asset.procurementInfo')"
+          :collapsible="false"
+          :summary="procurementSummaryText"
+        >
+          <div
+            v-if="procurementRecords.length"
+            class="asset-detail-record-list"
           >
-            <div v-if="tags.length" class="asset-detail-tags">
-              <el-tag
-                v-for="tag in tags"
-                :key="tag.id"
-                :type="tag.is_active ? undefined : 'info'"
-              >
-                {{ tag.name
-                }}<template v-if="!tag.is_active">
-                  ({{ t("status.inactive") }})</template
-                >
-              </el-tag>
-            </div>
-            <DescriptionList
-              v-else
-              class="asset-detail-description-list"
-              :items="emptyTagsFields"
-              :columns="descriptionColumns"
-              :layout="descriptionLayout"
-            />
-          </DetailSection>
+            <article
+              v-for="(record, index) in procurementRecords"
+              :key="record.id"
+              class="asset-detail-record-card"
+            >
+              <h4 class="asset-detail-record-card__title">
+                {{
+                  recordTitle(
+                    t("asset.procurementInfo"),
+                    index,
+                    procurementRecords.length,
+                  )
+                }}
+              </h4>
+              <DescriptionList
+                class="asset-detail-description-list"
+                :items="procurementRecordFields(record)"
+                :columns="descriptionColumns"
+                :layout="descriptionLayout"
+              />
+            </article>
+          </div>
+          <DescriptionList
+            v-else
+            class="asset-detail-description-list"
+            :items="procurementRecordFields(null)"
+            :columns="descriptionColumns"
+            :layout="descriptionLayout"
+          />
+        </DetailSection>
 
-          <DetailSection
-            v-if="!isDrawer || customFieldCount"
-            :title="t('asset.customFields')"
-            :collapsible="false"
-            :summary="itemCount(customFieldCount)"
+        <DetailSection
+          :title="t('asset.maintenanceInfo')"
+          :collapsible="false"
+          :summary="maintenanceSummaryDate"
+        >
+          <div
+            v-if="maintenanceRecords.length"
+            class="asset-detail-record-list"
           >
-            <div
-              v-if="currentFieldGroups.length"
-              class="asset-detail-custom-groups"
+            <article
+              v-for="(record, index) in maintenanceRecords"
+              :key="record.id"
+              class="asset-detail-record-card"
             >
-              <section
-                v-for="group in currentFieldGroups"
-                :key="group.name"
-                class="asset-detail-custom-group"
+              <h4 class="asset-detail-record-card__title">
+                {{
+                  recordTitle(
+                    t("asset.maintenanceInfo"),
+                    index,
+                    maintenanceRecords.length,
+                  )
+                }}
+              </h4>
+              <DescriptionList
+                class="asset-detail-description-list"
+                :items="maintenanceRecordFields(record)"
+                :columns="descriptionColumns"
+                :layout="descriptionLayout"
               >
-                <h4>{{ group.name }}</h4>
-                <DescriptionList
-                  class="asset-detail-description-list"
-                  :items="dynamicFieldItems(group.fields)"
-                  :columns="descriptionColumns"
-                  :layout="descriptionLayout"
-                >
-                  <template
-                    v-for="field in group.fields"
-                    #[`value-field-${field.id}`]
-                  >
-                    <DynamicFieldDisplay :field="field" :value="field.value" />
-                  </template>
-                </DescriptionList>
-              </section>
-            </div>
-            <DescriptionList
-              v-else
-              class="asset-detail-description-list"
-              :items="[
-                makeField('custom-fields-empty', t('asset.customFields'), null),
-              ]"
-              :columns="descriptionColumns"
-              :layout="descriptionLayout"
-            />
-          </DetailSection>
+                <template #value-maintenance-status="{ item }">
+                  <StatusTag
+                    v-if="maintenanceStateFor(item.raw)"
+                    :tone="maintenanceStateFor(item.raw)!.type"
+                    :label="maintenanceStateFor(item.raw)!.label"
+                  />
+                  <span v-else class="asset-detail-empty-value">{{
+                    item.value
+                  }}</span>
+                </template>
+              </DescriptionList>
+            </article>
+          </div>
+          <DescriptionList
+            v-else
+            class="asset-detail-description-list"
+            :items="maintenanceRecordFields(null)"
+            :columns="descriptionColumns"
+            :layout="descriptionLayout"
+          >
+            <template #value-maintenance-status="{ item }">
+              <StatusTag
+                v-if="maintenanceStateFor(item.raw)"
+                :tone="maintenanceStateFor(item.raw)!.type"
+                :label="maintenanceStateFor(item.raw)!.label"
+              />
+              <span v-else class="asset-detail-empty-value">{{
+                item.value
+              }}</span>
+            </template>
+          </DescriptionList>
+        </DetailSection>
 
-          <DetailSection
-            v-if="!isDrawer || hasContent(asset.notes)"
-            :title="t('common.notes')"
+        <DetailSection
+          :title="t('asset.depreciation')"
+          :collapsible="false"
+          :summary="depreciationStatusLabel(depreciationStatus)"
+        >
+          <DescriptionList
+            class="asset-detail-description-list"
+            :items="depreciationFields"
+            :columns="descriptionColumns"
+            :layout="descriptionLayout"
           >
-            <p
-              :class="[
-                'detail-notes',
-                { 'asset-detail-empty-value': !hasContent(asset.notes) },
-              ]"
-            >
-              {{ displayValue(asset.notes) }}
-            </p>
-          </DetailSection>
-        </template>
-        <template v-else>
-          <DetailSection
-            :title="t('asset.procurementInfo')"
-            :collapsible="isDrawer"
-            :summary="itemCount(procurementRecordCount)"
-          >
-            <div
-              v-if="procurementRecords.length"
-              class="asset-detail-record-list"
-            >
-              <article
-                v-for="(record, index) in procurementRecords"
-                :key="record.id"
-                class="asset-detail-record-card"
-              >
-                <h4 class="asset-detail-record-card__title">
-                  {{
-                    recordTitle(
-                      t("asset.procurementInfo"),
-                      index,
-                      procurementRecords.length,
-                    )
-                  }}
-                </h4>
-                <DescriptionList
-                  class="asset-detail-description-list"
-                  :items="procurementRecordFields(record)"
-                  :columns="descriptionColumns"
-                  :layout="descriptionLayout"
-                />
-              </article>
-            </div>
-            <p
-              v-else-if="isDrawer && !procurementRecordCount"
-              class="asset-detail-footnote"
-            >
-              {{ t("asset.noProcurementRecords") }}
-            </p>
-            <DescriptionList
-              v-else
-              class="asset-detail-description-list"
-              :items="procurementRecordFields(null)"
-              :columns="descriptionColumns"
-              :layout="descriptionLayout"
-            />
-          </DetailSection>
-
-          <DetailSection
-            :title="t('asset.maintenanceInfo')"
-            :collapsible="isDrawer"
-            :summary="itemCount(maintenanceRecords.length)"
-          >
-            <div
-              v-if="maintenanceRecords.length"
-              class="asset-detail-record-list"
-            >
-              <article
-                v-for="(record, index) in maintenanceRecords"
-                :key="record.id"
-                class="asset-detail-record-card"
-              >
-                <h4 class="asset-detail-record-card__title">
-                  {{
-                    recordTitle(
-                      t("asset.maintenanceInfo"),
-                      index,
-                      maintenanceRecords.length,
-                    )
-                  }}
-                </h4>
-                <DescriptionList
-                  class="asset-detail-description-list"
-                  :items="maintenanceRecordFields(record)"
-                  :columns="descriptionColumns"
-                  :layout="descriptionLayout"
-                >
-                  <template #value-maintenance-status="{ item }">
-                    <StatusTag
-                      v-if="maintenanceStateFor(item.raw)"
-                      :tone="maintenanceStateFor(item.raw)!.type"
-                      :label="maintenanceStateFor(item.raw)!.label"
-                    />
-                    <span v-else class="asset-detail-empty-value">{{
-                      item.value
-                    }}</span>
-                  </template>
-                </DescriptionList>
-              </article>
-            </div>
-            <p v-else-if="isDrawer" class="asset-detail-footnote">
-              {{ t("asset.noMaintenanceRecords") }}
-            </p>
-            <DescriptionList
-              v-else
-              class="asset-detail-description-list"
-              :items="maintenanceRecordFields(null)"
-              :columns="descriptionColumns"
-              :layout="descriptionLayout"
-            >
-              <template #value-maintenance-status="{ item }">
-                <StatusTag
-                  v-if="maintenanceStateFor(item.raw)"
-                  :tone="maintenanceStateFor(item.raw)!.type"
-                  :label="maintenanceStateFor(item.raw)!.label"
-                />
-                <span v-else class="asset-detail-empty-value">{{
-                  item.value
-                }}</span>
-              </template>
-            </DescriptionList>
-          </DetailSection>
-
-          <DetailSection
-            :title="t('asset.depreciation')"
-            :collapsible="isDrawer"
-            :summary="depreciationStatusLabel(depreciationStatus)"
-          >
-            <p
-              v-if="isDrawer && depreciationStatus === 'unconfigured'"
-              class="asset-detail-footnote"
-            >
-              {{ depreciationStatusLabel(depreciationStatus) }}
-            </p>
-            <DescriptionList
-              v-else
-              class="asset-detail-description-list"
-              :items="depreciationFields"
-              :columns="descriptionColumns"
-              :layout="descriptionLayout"
-            >
-              <template #value-depreciation-status>
-                <StatusTag
-                  :tone="depreciationStatusTone(depreciationStatus)"
-                  :label="depreciationStatusLabel(depreciationStatus)"
-                />
-              </template>
-            </DescriptionList>
-          </DetailSection>
-        </template>
+            <template #value-depreciation-status>
+              <StatusTag
+                :tone="depreciationStatusTone(depreciationStatus)"
+                :label="depreciationStatusLabel(depreciationStatus)"
+              />
+            </template>
+          </DescriptionList>
+        </DetailSection>
       </template>
+
+      <DetailSection
+        v-if="!isDrawer || tags.length"
+        :title="t('asset.tags')"
+        :collapsible="false"
+        :summary="itemCount(tags.length)"
+      >
+        <div v-if="tags.length" class="asset-detail-tags">
+          <el-tag
+            v-for="tag in tags"
+            :key="tag.id"
+            :type="tag.is_active ? undefined : 'info'"
+          >
+            {{ tag.name
+            }}<template v-if="!tag.is_active">
+              ({{ t("status.inactive") }})</template
+            >
+          </el-tag>
+        </div>
+        <DescriptionList
+          v-else
+          class="asset-detail-description-list"
+          :items="emptyTagsFields"
+          :columns="descriptionColumns"
+          :layout="descriptionLayout"
+        />
+      </DetailSection>
+
+      <DetailSection
+        v-if="!isDrawer || customFieldCount"
+        :title="t('asset.customFields')"
+        :collapsible="false"
+        :summary="itemCount(customFieldCount)"
+      >
+        <div
+          v-if="currentFieldGroups.length"
+          class="asset-detail-custom-groups"
+        >
+          <section
+            v-for="group in currentFieldGroups"
+            :key="group.name"
+            class="asset-detail-custom-group"
+          >
+            <h4>{{ group.name }}</h4>
+            <DescriptionList
+              class="asset-detail-description-list"
+              :items="dynamicFieldItems(group.fields)"
+              :columns="descriptionColumns"
+              :layout="descriptionLayout"
+            >
+              <template
+                v-for="field in group.fields"
+                #[`value-field-${field.id}`]
+              >
+                <DynamicFieldDisplay :field="field" :value="field.value" />
+              </template>
+            </DescriptionList>
+          </section>
+        </div>
+        <DescriptionList
+          v-else
+          class="asset-detail-description-list"
+          :items="[
+            makeField('custom-fields-empty', t('asset.customFields'), null),
+          ]"
+          :columns="descriptionColumns"
+          :layout="descriptionLayout"
+        />
+      </DetailSection>
+
+      <DetailSection
+        v-if="!isDrawer || hasContent(asset.notes)"
+        :title="t('common.notes')"
+      >
+        <p
+          :class="[
+            'detail-notes',
+            { 'asset-detail-empty-value': !hasContent(asset.notes) },
+          ]"
+        >
+          {{ displayValue(asset.notes) }}
+        </p>
+      </DetailSection>
 
       <DetailSection v-if="!isDrawer" :title="t('asset.systemInfo')">
         <DescriptionList
@@ -1190,27 +1313,10 @@ function retryDetail() {
         />
       </DetailSection>
 
-      <AssetResponsibilityHistory
-        v-if="
-          isDrawer && responsibilityHistoryContext && showResponsibilityHistory
-        "
-        class="asset-detail-responsibility-history"
-        compact
-        :context="responsibilityHistoryContext"
-        collapsible
-      />
-
       <DetailSection
-        v-if="!isDrawer || !showInventoryHistory || !inventoryHistoryContext"
-        :class="{ 'asset-detail-history': isDrawer }"
-        :title="
-          t(
-            isDrawer && showInventoryHistory
-              ? 'asset.inventoryRecords'
-              : 'asset.relatedRecords',
-          )
-        "
-        :collapsible="isDrawer"
+        v-if="!isDrawer"
+        :title="t('asset.relatedRecords')"
+        :collapsible="false"
         :summary="itemCount(inventoryRecordCount)"
       >
         <DescriptionList
@@ -1238,38 +1344,235 @@ function retryDetail() {
       </DetailSection>
 
       <AssetInventoryHistory
-        v-if="inventoryHistoryContext && showInventoryHistory"
-        :class="{ 'asset-detail-history': isDrawer }"
+        v-if="!isDrawer && inventoryHistoryContext && showInventoryHistory"
         :context="inventoryHistoryContext"
-        :collapsible="isDrawer"
-        :compact="isDrawer"
-      >
-        <DescriptionList
-          v-if="isDrawer && inventoryRecordCount > 0"
-          :items="relatedRecordFields.slice(1)"
-          :columns="1"
-          layout="compact"
-        >
-          <template #value-latest-inventory="{ item }">
-            <span class="asset-detail-inline-value">
+        :collapsible="false"
+        :compact="false"
+      />
+      </template>
+
+      <template v-if="isDrawer && activeDetailTab === 'financial'">
+        <DetailSection :title="t('asset.maintenanceInfo')" :collapsible="false">
+          <template #action>
+            <div class="asset-detail-section-meta">
               <StatusTag
-                v-if="latestInventoryRecord"
-                :tone="inventoryStatusType(latestInventoryRecord.status)"
-                :label="inventoryRecordLabel(latestInventoryRecord)"
+                v-if="primaryMaintenanceState"
+                :tone="primaryMaintenanceState.type"
+                :label="primaryMaintenanceState.label"
               />
-              <span>{{ item.value }}</span>
-            </span>
+              <span class="asset-detail-section-summary">{{ maintenanceSummaryDate }}</span>
+            </div>
           </template>
-        </DescriptionList>
-      </AssetInventoryHistory>
+          <div
+            v-if="maintenanceRecords.length"
+            class="asset-detail-record-list"
+          >
+            <article
+              v-for="(record, index) in maintenanceRecords"
+              :key="record.id"
+              class="asset-detail-record-card"
+            >
+              <h4 v-if="maintenanceRecords.length > 1" class="asset-detail-record-card__title">
+                {{
+                  recordTitle(
+                    t("asset.maintenanceInfo"),
+                    index,
+                    maintenanceRecords.length,
+                  )
+                }}
+              </h4>
+              <DescriptionList
+                class="asset-detail-description-list"
+                :items="maintenanceRecordFields(record)"
+                :columns="descriptionColumns"
+                :layout="descriptionLayout"
+              >
+                <template #value-maintenance-status="{ item }">
+                  <StatusTag
+                    v-if="maintenanceStateFor(item.raw)"
+                    :tone="maintenanceStateFor(item.raw)!.type"
+                    :label="maintenanceStateFor(item.raw)!.label"
+                  />
+                  <span v-else class="asset-detail-empty-value">{{
+                    item.value
+                  }}</span>
+                </template>
+              </DescriptionList>
+            </article>
+          </div>
+          <p v-else class="asset-detail-footnote">
+            {{ t("asset.noMaintenanceRecords") }}
+          </p>
+        </DetailSection>
+
+        <DetailSection :title="t('asset.procurementInfo')" :collapsible="false">
+          <template #action>
+            <span class="asset-detail-section-summary">{{ procurementSummaryText }}</span>
+          </template>
+          <div
+            v-if="procurementRecords.length"
+            class="asset-detail-record-list"
+          >
+            <article
+              v-for="(record, index) in procurementRecords"
+              :key="record.id"
+              class="asset-detail-record-card"
+            >
+              <h4 v-if="procurementRecords.length > 1" class="asset-detail-record-card__title">
+                {{
+                  recordTitle(
+                    t("asset.procurementInfo"),
+                    index,
+                    procurementRecords.length,
+                  )
+                }}
+              </h4>
+              <DescriptionList
+                class="asset-detail-description-list"
+                :items="procurementRecordFields(record)"
+                :columns="descriptionColumns"
+                :layout="descriptionLayout"
+              />
+            </article>
+          </div>
+          <p v-else-if="!procurementRecordCount" class="asset-detail-footnote">
+            {{ t("asset.noProcurementRecords") }}
+          </p>
+          <DescriptionList
+            v-else
+            class="asset-detail-description-list"
+            :items="procurementRecordFields(null)"
+            :columns="descriptionColumns"
+            :layout="descriptionLayout"
+          />
+        </DetailSection>
+
+        <DetailSection :title="t('asset.depreciation')" :collapsible="false">
+          <template #action>
+            <div class="asset-detail-section-meta">
+              <span v-if="depreciationNetSummary" class="asset-detail-section-summary">{{
+                depreciationNetSummary
+              }}</span>
+              <StatusTag
+                :tone="depreciationStatusTone(depreciationStatus)"
+                :label="depreciationStatusLabel(depreciationStatus)"
+              />
+            </div>
+          </template>
+          <p
+            v-if="depreciationStatus === 'unconfigured'"
+            class="asset-detail-footnote"
+          >
+            {{ depreciationStatusLabel(depreciationStatus) }}
+          </p>
+          <DescriptionList
+            v-else
+            class="asset-detail-description-list"
+            :items="depreciationFields"
+            :columns="descriptionColumns"
+            :layout="descriptionLayout"
+          >
+            <template #value-depreciation-status>
+              <StatusTag
+                :tone="depreciationStatusTone(depreciationStatus)"
+                :label="depreciationStatusLabel(depreciationStatus)"
+              />
+            </template>
+          </DescriptionList>
+        </DetailSection>
+      </template>
+
+      <div
+        v-if="isDrawer && activeDetailTab === 'attachments' && attachmentContext?.canView"
+        class="asset-detail-tab-section"
+      >
+        <AttachmentSection
+          :asset-id="asset.id"
+          scope="asset"
+          :request="attachmentContext.request"
+          :download="attachmentContext.download"
+          :confirm-action="attachmentContext.confirmAction"
+          :can-view="attachmentContext.canView"
+          :can-manage="attachmentContext.canManage && !asset?.archived_at"
+          :show-heading="false"
+        />
+      </div>
+
+      <template v-if="isDrawer && activeDetailTab === 'history'">
+        <AssetResponsibilityHistory
+          v-if="responsibilityHistoryContext && showResponsibilityHistory"
+          class="asset-detail-responsibility-history"
+          compact
+          :context="responsibilityHistoryContext"
+          :collapsible="showAuditHistory"
+        />
+
+        <AssetInventoryHistory
+          v-if="inventoryHistoryContext && showInventoryHistory"
+          class="asset-detail-history"
+          :context="inventoryHistoryContext"
+          :collapsible="showAuditHistory"
+          compact
+        >
+          <DescriptionList
+            v-if="inventoryRecordCount > 0"
+            :items="relatedRecordFields.slice(1)"
+            :columns="1"
+            layout="compact"
+          >
+            <template #value-latest-inventory="{ item }">
+              <span class="asset-detail-inline-value">
+                <StatusTag
+                  v-if="latestInventoryRecord"
+                  :tone="inventoryStatusType(latestInventoryRecord.status)"
+                  :label="inventoryRecordLabel(latestInventoryRecord)"
+                />
+                <span>{{ item.value }}</span>
+              </span>
+            </template>
+          </DescriptionList>
+        </AssetInventoryHistory>
+
+        <DetailSection
+          v-else-if="inventoryRecordCount > 0"
+          class="asset-detail-history"
+          :title="t('asset.inventoryRecords')"
+          :collapsible="showAuditHistory"
+          :summary="itemCount(inventoryRecordCount)"
+        >
+          <DescriptionList
+            class="asset-detail-description-list"
+            :items="relatedRecordFields"
+            :columns="descriptionColumns"
+            :layout="descriptionLayout"
+          >
+            <template #value-latest-inventory="{ item }">
+              <span class="asset-detail-inline-value">
+                <StatusTag
+                  v-if="latestInventoryRecord"
+                  :tone="inventoryStatusType(latestInventoryRecord.status)"
+                  :label="inventoryRecordLabel(latestInventoryRecord)"
+                />
+                <span v-if="latestInventoryRecord">{{
+                  formatDateTime(latestInventoryRecord.checked_at)
+                }}</span>
+                <span v-else class="asset-detail-empty-value">{{
+                  item.value
+                }}</span>
+              </span>
+            </template>
+          </DescriptionList>
+        </DetailSection>
+
+        <AssetAuditHistory
+          v-if="auditHistoryContext && showAuditHistory"
+          :context="auditHistoryContext"
+          :collapsible="false"
+        />
       </template>
 
       <AssetAuditHistory
-        v-if="
-          auditHistoryContext &&
-          showAuditHistory &&
-          (!isDrawer || activeDetailTab === 'history')
-        "
+        v-if="!isDrawer && auditHistoryContext && showAuditHistory"
         :context="auditHistoryContext"
         :collapsible="false"
       />

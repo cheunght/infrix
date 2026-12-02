@@ -183,7 +183,7 @@ export function useRepairs(deps: RepairsDeps) {
     faultFormErrors.value = {};
     const selected = typeof assetId === "number" ? deps.assets.value.find((item) => item.id === assetId) : undefined;
     faultForm.value = {
-      asset: selected ? String(selected.id) : "",
+      asset: typeof assetId === "number" ? String(selected ? selected.id : assetId) : "",
       occurred_at: nowDateTimeLocal(),
       reason: "",
       description: "",

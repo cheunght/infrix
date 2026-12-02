@@ -69,11 +69,21 @@ const assetAttachmentContext = computed<AssetAttachmentContext>(() => ({
 
 const canEditAsset = computed(() => props.assetContext.can("assets.manage"));
 const canDisposeAsset = computed(() => canEditAsset.value && detailAsset.value?.status !== "retired");
+const canReportFaultAsset = computed(
+  () => props.assetContext.can("faults.manage") && !detailAsset.value?.archived_at && detailAsset.value?.status !== "retired",
+);
 const locateRackHandler = computed(() =>
   props.locateAssetInRack && props.assetContext.can("racks.view")
     ? props.locateAssetInRack
     : null,
 );
+
+function reportFaultForCurrentAsset() {
+  const assetId = detailAsset.value?.id;
+  if (assetId && canReportFaultAsset.value) {
+    props.repairs.openFaultModal(assetId);
+  }
+}
 
 function openAssetDisposalDialog() {
   if (!detailAsset.value || !canDisposeAsset.value) return;
@@ -110,6 +120,7 @@ function editCurrentAsset() {
     :error="detailError"
     :can-edit="canEditAsset"
     :can-dispose="canDisposeAsset"
+    :can-report-fault="canReportFaultAsset"
     :retry="retryAssetDetail"
     :responsibility-context="assets"
     :responsibility-history-context="assets"
@@ -119,6 +130,7 @@ function editCurrentAsset() {
     :locate-rack="locateRackHandler"
     @edit="editCurrentAsset"
     @dispose="openAssetDisposalDialog"
+    @report-fault="reportFaultForCurrentAsset"
     @closed="detailAsset = null"
   />
   <AssetDisposalDialog

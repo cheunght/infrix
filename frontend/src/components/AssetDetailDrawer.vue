@@ -2,7 +2,8 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
-import { Delete, Edit, Grid } from "@element-plus/icons-vue";
+import { CopyDocument, Delete, Edit, Grid, MoreFilled, Warning } from "@element-plus/icons-vue";
+import { ElMessage } from "element-plus/es/components/message/index.mjs";
 import AssetDetailContent from "./AssetDetailContent.vue";
 import AssetQrDialog from "./AssetQrDialog.vue";
 import type { AssetDetail } from "../types";
@@ -23,6 +24,7 @@ const props = defineProps<{
   error: string;
   canEdit?: boolean;
   canDispose?: boolean;
+  canReportFault?: boolean;
   retry?: () => void | Promise<void>;
   responsibilityContext?: AssetResponsibilityContext | null;
   responsibilityHistoryContext?: AssetResponsibilityHistoryContext | null;
@@ -45,14 +47,37 @@ const emit = defineEmits<{
   closed: [];
   edit: [];
   dispose: [];
+  "report-fault": [];
 }>();
 
-const assetIdentityMeta = computed(() => {
+const assetSummarySubline = computed(() => {
   const asset = props.asset;
   if (!asset) return "";
-  const parts = [asset.asset_no ? `${t("asset.code")} ${asset.asset_no}` : ""];
-  return parts.filter(Boolean).join(" · ");
+  const model = asset.model_name || asset.model_text || "";
+  return [asset.device_type_name, asset.manufacturer_name, model].filter(Boolean).join(" · ");
 });
+
+const hasSecondaryActions = computed(() => {
+  const asset = props.asset;
+  if (!asset || asset.archived_at || asset.status === "retired") return false;
+  return Boolean(props.canReportFault || props.canDispose);
+});
+
+async function copyAssetNo() {
+  const value = props.asset?.asset_no?.trim();
+  if (!value) return;
+  try {
+    await navigator.clipboard.writeText(value);
+    ElMessage.success(t("common.copied"));
+  } catch {
+    ElMessage.error(t("common.copyFailed"));
+  }
+}
+
+function handleMoreCommand(command: string) {
+  if (command === "report-fault") emit("report-fault");
+  else if (command === "dispose") emit("dispose");
+}
 </script>
 
 <template>
@@ -82,13 +107,21 @@ const assetIdentityMeta = computed(() => {
               :label="statusLabel(asset.status)"
             />
           </div>
-          <p
-            v-if="assetIdentityMeta"
-            class="asset-drawer-meta"
-            :title="assetIdentityMeta"
-          >
-            {{ assetIdentityMeta }}
-          </p>
+          <div v-if="asset && (asset.asset_no || assetSummarySubline)" class="asset-drawer-meta">
+            <button
+              v-if="asset.asset_no"
+              type="button"
+              class="asset-copy-chip"
+              :title="t('common.copyValue', { value: asset.asset_no })"
+              @click="copyAssetNo"
+            >
+              <span>{{ asset.asset_no }}</span>
+              <el-icon aria-hidden="true"><CopyDocument /></el-icon>
+            </button>
+            <span v-if="assetSummarySubline" class="asset-drawer-subline" :title="assetSummarySubline">
+              {{ assetSummarySubline }}
+            </span>
+          </div>
         </div>
         <div v-if="asset" class="asset-drawer-actions">
           <el-button
@@ -101,15 +134,6 @@ const assetIdentityMeta = computed(() => {
             >{{ t("common.edit") }}</el-button
           >
           <el-button
-            v-if="canDispose && !asset.archived_at && asset.status !== 'retired'"
-            text
-            type="danger"
-            :icon="Delete"
-            :disabled="loading"
-            @click="emit('dispose')"
-            >{{ t("asset.disposeAsset") }}</el-button
-          >
-          <el-button
             text
             type="primary"
             :icon="Grid"
@@ -117,6 +141,34 @@ const assetIdentityMeta = computed(() => {
             @click="showQrDialog = true"
             >{{ t("asset.printLabels") }}</el-button
           >
+          <el-dropdown
+            v-if="hasSecondaryActions"
+            trigger="click"
+            placement="bottom-end"
+            @command="handleMoreCommand"
+          >
+            <el-button text :icon="MoreFilled" :aria-label="t('common.more')" :disabled="loading" />
+            <template #dropdown>
+              <el-dropdown-menu>
+                <el-dropdown-item
+                  v-if="canReportFault && !asset.archived_at && asset.status !== 'retired'"
+                  command="report-fault"
+                  :icon="Warning"
+                >
+                  {{ t("asset.registerFault") }}
+                </el-dropdown-item>
+                <el-dropdown-item
+                  v-if="canDispose && !asset.archived_at && asset.status !== 'retired'"
+                  command="dispose"
+                  :icon="Delete"
+                  :divided="Boolean(canReportFault)"
+                  class="infrix-dropdown-item--danger"
+                >
+                  {{ t("asset.disposeAsset") }}
+                </el-dropdown-item>
+              </el-dropdown-menu>
+            </template>
+          </el-dropdown>
         </div>
       </div>
     </template>
@@ -144,7 +196,7 @@ const assetIdentityMeta = computed(() => {
   display: flex;
   flex-wrap: wrap;
   gap: 8px 20px;
-  padding: 16px 0;
+  padding: 14px 0;
   border-bottom: 1px solid var(--el-border-color-lighter);
   overflow-wrap: anywhere;
 }
@@ -162,7 +214,7 @@ const assetIdentityMeta = computed(() => {
 }
 .asset-detail-drawer .el-drawer__header {
   margin-bottom: 0;
-  padding: 24px;
+  padding: 20px 24px 16px;
   border-bottom: 1px solid var(--el-border-color-lighter);
 }
 .asset-detail-drawer .el-drawer__body {
@@ -175,23 +227,52 @@ const assetIdentityMeta = computed(() => {
   flex: 1 1 260px;
 }
 .asset-detail-drawer .asset-drawer-meta {
-  font-size: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  font-size: var(--font-size-xs);
+  color: var(--el-text-color-secondary);
   margin-top: 6px;
+}
+.asset-detail-drawer .asset-copy-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 7px;
+  border: 1px solid var(--el-border-color-light);
+  border-radius: var(--radius-sm);
+  background: var(--el-fill-color-light);
+  color: var(--el-text-color-primary);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: var(--font-size-xs);
+  cursor: pointer;
+  transition: border-color 0.15s ease, color 0.15s ease;
+}
+.asset-detail-drawer .asset-copy-chip:hover {
+  border-color: var(--el-color-primary-light-5);
+  color: var(--el-color-primary);
+}
+.asset-detail-drawer .asset-drawer-subline {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .asset-detail-drawer .detail-section-shell {
   border-bottom: 1px solid var(--el-border-color-lighter);
-  padding: 20px 0;
+  padding: 18px 0;
 }
 .asset-detail-drawer .detail-section-shell--collapsible {
   padding: 0;
   border-bottom: 0;
 }
 .asset-detail-drawer .detail-section-shell h3 {
-  font-size: 14px;
+  font-size: var(--font-size-base);
   font-weight: 600;
 }
 .asset-detail-drawer .el-descriptions {
-  font-size: 14px;
+  font-size: var(--font-size-base);
   font-weight: 400;
 }
 .asset-detail-drawer .asset-responsibility-panel {
@@ -217,15 +298,15 @@ const assetIdentityMeta = computed(() => {
 }
 .asset-network-list {
   display: grid;
-  gap: 8px;
+  gap: 4px;
 }
 .asset-network-row {
   display: grid;
-  grid-template-columns: 100px minmax(0, 1fr) auto;
-  align-items: baseline;
-  gap: 8px 16px;
-  padding: 10px 0;
-  font-size: 14px;
+  grid-template-columns: 96px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px 16px;
+  padding: 8px 0;
+  font-size: var(--font-size-base);
   overflow-wrap: anywhere;
 }
 .asset-network-row > * {
@@ -234,24 +315,62 @@ const assetIdentityMeta = computed(() => {
 .asset-network-row + .asset-network-row {
   border-top: 1px solid var(--el-border-color-lighter);
 }
+.asset-network-row__address {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
 .asset-network-row__flags {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 8px;
-  font-size: 12px;
+  font-size: var(--font-size-xs);
   color: var(--el-text-color-secondary);
 }
 .asset-network-row p {
   grid-column: 2 / -1;
   margin: 0;
   white-space: pre-wrap;
+  font-size: var(--font-size-xs);
   color: var(--el-text-color-secondary);
+}
+.asset-inline-copy {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px 4px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--el-text-color-placeholder);
+  cursor: pointer;
+  transition: color 0.15s ease, background-color 0.15s ease;
+}
+.asset-inline-copy:hover {
+  color: var(--el-color-primary);
+  background: var(--el-fill-color-light);
+}
+.asset-detail-drawer .asset-detail-section-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.asset-detail-drawer .asset-detail-section-summary {
+  color: var(--el-text-color-secondary);
+  font-size: var(--font-size-xs);
+  font-weight: 400;
+}
+.asset-detail-drawer .asset-detail-tab-section {
+  padding: 18px 0;
+  border-bottom: 1px solid var(--el-border-color-lighter);
 }
 .asset-detail-footnote,
 .asset-detail-footer {
   margin: 0;
   color: var(--el-text-color-secondary);
-  font-size: 12px;
+  font-size: var(--font-size-xs);
   font-weight: 400;
   line-height: 1.6;
 }
@@ -259,7 +378,7 @@ const assetIdentityMeta = computed(() => {
   display: flex;
   flex-wrap: wrap;
   gap: 8px 24px;
-  padding-top: 20px;
+  padding-top: 18px;
 }
 @media (max-width: 767px) {
   .asset-detail-drawer {
