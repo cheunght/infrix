@@ -4,6 +4,8 @@
 
 Infrix is a self-hosted Enterprise IT Asset Management (ITAM) and data center rack visualization platform built with Django and Vue 3. It brings hardware lifecycles, visual rack planning, warranty & repair operations, software licenses, spare parts, inventory audits, and access governance into one bilingual (`en-US` / `zh-CN`) workbench.
 
+![Infrix Dashboard](docs/images/dashboard.jpg)
+
 ## Key Capabilities
 
 - **Operations Workbench & Notifications**: Unified dashboard KPI strip with device-type drilldown, actionable attention views (open faults, warranty & license expirations, low spare stock, overdue inventory), and a real-time notification drawer.
