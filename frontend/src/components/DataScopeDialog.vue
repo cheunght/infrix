@@ -78,7 +78,7 @@ async function save() {
 </script>
 
 <template>
-  <FormDialogShell :model-value="modelValue" :title="`${t('dataScope.title')} · ${user?.username || ''}`" :description="t('dataScope.description')" size="large" :saving="saving" :show-close="!saving" :close-on-click-modal="!saving" :close-on-press-escape="!saving" :close-disabled="saving" @update:model-value="emit('update:modelValue', $event)">
+  <FormDialogShell :model-value="modelValue" :title="`${t('dataScope.title')} · ${user?.username || ''}`" :description="t('dataScope.description')" size="large" :saving="saving" :show-close="!saving" :close-on-click-modal="false" :close-on-press-escape="!saving" :close-disabled="saving" @update:model-value="emit('update:modelValue', $event)">
     <el-alert v-if="error" :title="error" type="error" :closable="false" show-icon />
     <el-alert v-if="protectedAdmin" :title="t('dataScope.adminHint')" type="info" :closable="false" />
     <el-form v-if="form" v-loading="loading" label-position="top" :disabled="saving || protectedAdmin">

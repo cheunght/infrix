@@ -359,7 +359,7 @@ function formatRepairDateTime(value: string | null | undefined): string {
     :saving="faultSaving"
     :error="faultError"
     :show-close="!faultSaving"
-    :close-on-click-modal="!faultSaving"
+    :close-on-click-modal="false"
     :close-on-press-escape="!faultSaving"
     :close-disabled="faultSaving"
   >
@@ -393,7 +393,7 @@ function formatRepairDateTime(value: string | null | undefined): string {
     :pending="repairSaving"
     :error="repairError"
     :show-close="!repairSaving"
-    :close-on-click-modal="!repairSaving"
+    :close-on-click-modal="false"
     :close-on-press-escape="!repairSaving"
     :close-disabled="repairSaving"
   >
@@ -549,7 +549,7 @@ function formatRepairDateTime(value: string | null | undefined): string {
     :pending="repairPartUsageSaving"
     :error="repairPartUsageError"
     :show-close="!repairPartUsageSaving"
-    :close-on-click-modal="!repairPartUsageSaving"
+    :close-on-click-modal="false"
     :close-on-press-escape="!repairPartUsageSaving"
     :close-disabled="repairPartUsageSaving"
   >

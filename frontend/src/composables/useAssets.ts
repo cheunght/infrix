@@ -34,7 +34,7 @@ import type {
   ServerRoom,
   Tag,
 } from "../types";
-import type { AssetFilters, AssetFormState, CapabilityFn, RequestFn } from "../page-context";
+import type { AssetFilters, AssetFormState, CapabilityFn, ConfirmActionFn, RequestFn } from "../page-context";
 import { ASSET_STATUS_OPTIONS, isAssetStatus } from "../business-enums";
 import {
   DEPRECIATION_METHOD_STRAIGHT_LINE,
@@ -304,7 +304,7 @@ export interface AssetsDeps {
   download: (path: string, filename?: string) => Promise<void>;
   beginLoad: () => number;
   isCurrentLoad: (version: number) => boolean;
-  confirmAction: (message: string) => Promise<boolean>;
+  confirmAction: ConfirmActionFn;
   authenticated: Ref<boolean>;
   page: Ref<Page>;
   actionMessage: Ref<string>;
@@ -1987,11 +1987,11 @@ export function useAssets(deps: AssetsDeps) {
     },
   );
 
-  async function saveAsset(discardIncompatibleCustomValues = false) {
-    if (!deps.can("assets.manage")) return;
+  async function saveAsset(discardIncompatibleCustomValues = false, keepOpen = false): Promise<boolean> {
+    if (!deps.can("assets.manage")) return false;
     if (assetFormSaving.value || assetFormLoading.value || assetFormLoadError.value ||
-        assetCustomSchemaLoading.value || assetCustomSchemaError.value) return;
-    if (assetModalMode.value === "edit" && !editingAsset.value) return;
+        assetCustomSchemaLoading.value || assetCustomSchemaError.value) return false;
+    if (assetModalMode.value === "edit" && !editingAsset.value) return false;
     const editor = assetFormRequestId.value;
     const editingAssetId = editingAsset.value?.id || null;
     assetFormFieldErrors.value = {};
@@ -2005,7 +2005,7 @@ export function useAssets(deps: AssetsDeps) {
     );
     if (existingDepreciation && !assetForm.value.depreciation_enabled) {
       const confirmed = await deps.confirmAction(tr("asset.clearDepreciationConfirm"));
-      if (!confirmed || assetFormRequestId.value !== editor) return;
+      if (!confirmed || assetFormRequestId.value !== editor) return false;
     }
     assetFormSaving.value = true;
     try {
@@ -2085,7 +2085,7 @@ export function useAssets(deps: AssetsDeps) {
         )
       ) {
         setActionMessage(tr("asset.rackPlacementIncomplete"), "error");
-        return;
+        return false;
       }
       const method = editingAsset.value ? "PATCH" : "POST";
       const path = editingAsset.value ? `/assets/${editingAsset.value.id}/` : "/assets/";
@@ -2130,12 +2130,32 @@ export function useAssets(deps: AssetsDeps) {
         }),
       });
       const wasEditing = Boolean(editingAssetId);
+      const continueCreating = keepOpen && !wasEditing;
       if (assetFormRequestId.value === editor) {
-        showAssetModal.value = false;
-        editingAsset.value = null;
-        assetForm.value = emptyAssetForm();
-        depreciationStartTouched.value = false;
-        assetCustomFieldUserEditedKeys.clear();
+        if (continueCreating) {
+          assetModalMode.value = "new";
+          editingAsset.value = null;
+          assetForm.value = {
+            ...assetForm.value,
+            asset_no: "",
+            name: "",
+            serial_number: "",
+            assigned_person: "",
+            assignment_reason: "",
+            rack_start_u: "",
+            rack_end_u: "",
+            business_ip: "",
+            management_ip: "",
+            oob_ip: "",
+            notes: "",
+          };
+        } else {
+          showAssetModal.value = false;
+          editingAsset.value = null;
+          assetForm.value = emptyAssetForm();
+          depreciationStartTouched.value = false;
+          assetCustomFieldUserEditedKeys.clear();
+        }
       }
       await loadAssets();
       let refreshFailed = Boolean(assetListError.value);
@@ -2147,22 +2167,27 @@ export function useAssets(deps: AssetsDeps) {
         await openAssetDetail(editingAssetId);
         refreshFailed = refreshFailed || Boolean(deps.detailError.value);
       }
-      setActionMessage(
-        refreshFailed
-          ? tr("asset.savedRefreshFailed")
-          : wasEditing
-            ? tr("asset.updated")
-            : tr("asset.saved"),
-        refreshFailed ? "error" : "success",
-      );
+      if (continueCreating) {
+        ElMessage.success(tr("asset.savedContinueNext"));
+      } else {
+        setActionMessage(
+          refreshFailed
+            ? tr("asset.savedRefreshFailed")
+            : wasEditing
+              ? tr("asset.updated")
+              : tr("asset.saved"),
+          refreshFailed ? "error" : "success",
+        );
+      }
+      return true;
     } catch (error) {
-      if (assetFormRequestId.value !== editor) return;
+      if (assetFormRequestId.value !== editor) return false;
       const conflictDetails = error instanceof ApiError && error.status === 409 && error.details && typeof error.details === "object"
         ? error.details as { code?: string; fields?: Array<{ name?: string }> }
         : null;
       if (conflictDetails?.code === "asset_revision_conflict") {
         assetFormLoadError.value = tr("asset.revisionConflict");
-        return;
+        return false;
       }
       if (!discardIncompatibleCustomValues && conflictDetails?.code === "custom_field_conflict") {
         const fields = (conflictDetails.fields || []).map((field) => field.name).filter(Boolean).join("、");
@@ -2171,16 +2196,16 @@ export function useAssets(deps: AssetsDeps) {
             ? tr("asset.customFieldConflictConfirm", { fields })
             : tr("asset.customFieldConflictConfirmWithoutNames"),
         );
-        if (assetFormRequestId.value !== editor) return;
+        if (assetFormRequestId.value !== editor) return false;
         if (confirmed) {
           assetFormSaving.value = false;
-          await saveAsset(true);
-          return;
+          return await saveAsset(true, keepOpen);
         }
       }
       const parsed = extractAssetFormErrors(error);
       assetFormFieldErrors.value = parsed.fields;
       setActionMessage(parsed.message, "error");
+      return false;
     } finally {
       assetFormSaving.value = false;
     }

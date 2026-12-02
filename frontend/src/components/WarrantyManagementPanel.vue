@@ -10,6 +10,7 @@ import { formatSystemDate } from "../system-settings";
 import type { Asset, MaintenanceSummary } from "../types";
 import BatchMaintenanceRenewDialog from "./BatchMaintenanceRenewDialog.vue";
 import PagedTable from "./PagedTable.vue";
+import PageContainer from "./page/PageContainer.vue";
 import PageContent from "./page/PageContent.vue";
 import PageToolbar from "./page/PageToolbar.vue";
 import ResourceState from "./ResourceState.vue";
@@ -32,6 +33,7 @@ const router = useRouter();
 
 const summary = ref<MaintenanceSummary | null>(null);
 const summaryLoading = ref(false);
+const summaryError = ref("");
 const rows = ref<Asset[]>([]);
 const total = ref(0);
 const page = ref(1);
@@ -68,10 +70,11 @@ function syncRouteWarrantyQuery(nextBucket: WarrantyBucket) {
 
 async function loadSummary() {
   summaryLoading.value = true;
+  summaryError.value = "";
   try {
     summary.value = await props.request<MaintenanceSummary>("/assets/maintenance-summary/");
-  } catch {
-    // Keep previous summary or null silently; table error banner handles hard failures.
+  } catch (error) {
+    summaryError.value = normalizeApiError(error).message || t("warranty.summaryLoadFailed");
   } finally {
     summaryLoading.value = false;
   }
@@ -122,8 +125,9 @@ function applyFilters() {
   void loadAssets(1);
 }
 
-function toggleBucket(target: Exclude<WarrantyBucket, "">) {
-  bucket.value = bucket.value === target ? "" : target;
+function selectBucket(target: WarrantyBucket) {
+  if (bucket.value === target) return;
+  bucket.value = target;
   applyFilters();
 }
 
@@ -215,14 +219,15 @@ function modelText(asset: Asset): string {
 
 const hasFilters = computed(() => Boolean(search.value.trim() || bucket.value || provider.value.trim()));
 
-const summaryCards = computed(() => {
+const bucketFilters = computed(() => {
   const data = summary.value;
   return [
-    { key: "expired" as const, label: t("warranty.bucketExpired"), count: data?.expired ?? 0, tone: "danger" },
-    { key: "within_30_days" as const, label: t("warranty.bucket30Days"), count: data?.within_30_days ?? 0, tone: "warning" },
-    { key: "within_90_days" as const, label: t("warranty.bucket90Days"), count: data?.within_90_days ?? 0, tone: "primary" },
-    { key: "active" as const, label: t("warranty.bucketActive"), count: data?.active ?? 0, tone: "success" },
-    { key: "none" as const, label: t("warranty.bucketNone"), count: data?.none ?? 0, tone: "neutral" },
+    { key: "" as WarrantyBucket, label: t("warranty.bucketAll"), count: data?.total_assets, dot: "" },
+    { key: "expired" as WarrantyBucket, label: t("warranty.bucketExpired"), count: data?.expired, dot: "danger" },
+    { key: "within_30_days" as WarrantyBucket, label: t("warranty.bucket30Days"), count: data?.within_30_days, dot: "warning" },
+    { key: "within_90_days" as WarrantyBucket, label: t("warranty.bucket90Days"), count: data?.within_90_days, dot: "primary" },
+    { key: "active" as WarrantyBucket, label: t("warranty.bucketActive"), count: data?.active, dot: "success" },
+    { key: "none" as WarrantyBucket, label: t("warranty.bucketNone"), count: data?.none, dot: "" },
   ];
 });
 
@@ -250,87 +255,100 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="warranty-panel">
-    <section class="warranty-kpi-strip" :aria-busy="summaryLoading">
-      <button
-        v-for="card in summaryCards"
-        :key="card.key"
-        type="button"
-        class="warranty-kpi-card"
-        :class="[`warranty-kpi-card--${card.tone}`, { 'is-active': bucket === card.key }]"
-        @click="toggleBucket(card.key)"
-      >
-        <span class="warranty-kpi-card__label">{{ card.label }}</span>
-        <strong class="warranty-kpi-card__value">{{ summary ? card.count : '—' }}</strong>
-      </button>
-    </section>
-
-    <PageToolbar>
-      <template #search>
-        <SearchField
-          v-model="search"
-          :placeholder="t('warranty.searchPlaceholder')"
-          :aria-label="t('warranty.searchPlaceholder')"
-          :loading="loading"
-          @search="applyFilters"
-        />
-      </template>
-      <template #filters>
-        <div class="page-toolbar__filter-group">
-          <el-select
-            v-model="bucket"
-            class="toolbar-filter--sm"
-            :placeholder="t('warranty.allBuckets')"
-            clearable
-            @change="applyFilters"
+  <PageContainer>
+    <template #toolbar>
+      <PageToolbar>
+        <template #search>
+          <SearchField
+            v-model="search"
+            :placeholder="t('warranty.searchPlaceholder')"
+            :aria-label="t('warranty.searchPlaceholder')"
+            :loading="loading"
+            @search="applyFilters"
+          />
+        </template>
+        <template #filters>
+          <div class="page-toolbar__filter-group">
+            <el-select
+              v-if="summary?.providers?.length"
+              v-model="provider"
+              class="toolbar-filter--md"
+              :placeholder="t('warranty.allProviders')"
+              clearable
+              filterable
+              @change="applyFilters"
+            >
+              <el-option
+                v-for="item in summary.providers"
+                :key="item.name"
+                :label="`${item.name} (${item.count})`"
+                :value="item.name"
+              />
+            </el-select>
+            <el-select v-model="ordering" class="toolbar-filter--sm" @change="applyFilters">
+              <el-option :label="t('warranty.sortExpiryAsc')" value="maintenance_expiry" />
+              <el-option :label="t('warranty.sortExpiryDesc')" value="-maintenance_expiry" />
+              <el-option :label="t('warranty.sortAssetNo')" value="asset_no" />
+            </el-select>
+          </div>
+        </template>
+        <template v-if="can('assets.manage')" #primary>
+          <el-tooltip
+            :disabled="selectedRows.length > 0"
+            :content="t('warranty.selectAtLeastOneHint')"
+            placement="bottom"
           >
-            <el-option :label="t('warranty.bucketExpired')" value="expired" />
-            <el-option :label="t('warranty.bucket30Days')" value="within_30_days" />
-            <el-option :label="t('warranty.bucket90Days')" value="within_90_days" />
-            <el-option :label="t('warranty.bucketActive')" value="active" />
-            <el-option :label="t('warranty.bucketNone')" value="none" />
-          </el-select>
-          <el-select
-            v-if="summary?.providers?.length"
-            v-model="provider"
-            class="toolbar-filter--md"
-            :placeholder="t('warranty.allProviders')"
-            clearable
-            filterable
-            @change="applyFilters"
-          >
-            <el-option
-              v-for="item in summary.providers"
-              :key="item.name"
-              :label="`${item.name} (${item.count})`"
-              :value="item.name"
-            />
-          </el-select>
-          <el-select v-model="ordering" class="toolbar-filter--sm" @change="applyFilters">
-            <el-option :label="t('warranty.sortExpiryAsc')" value="maintenance_expiry" />
-            <el-option :label="t('warranty.sortExpiryDesc')" value="-maintenance_expiry" />
-            <el-option :label="t('warranty.sortAssetNo')" value="asset_no" />
-          </el-select>
-        </div>
-      </template>
-      <template v-if="can('assets.manage')" #primary>
-        <el-button
-          type="primary"
-          class="page-primary-action"
-          :icon="RefreshRight"
-          :disabled="!selectedRows.length"
-          @click="openBatchRenew"
-        >
-          {{
-            selectedRows.length
-              ? t('warranty.batchRenewWithCount', { count: selectedRows.length })
-              : t('warranty.batchRenew')
-          }}
-        </el-button>
-      </template>
-    </PageToolbar>
+            <span class="warranty-tooltip-wrap">
+              <el-button
+                type="primary"
+                class="page-primary-action"
+                :icon="RefreshRight"
+                :disabled="!selectedRows.length"
+                @click="openBatchRenew"
+              >
+                {{
+                  selectedRows.length
+                    ? t('warranty.batchRenewWithCount', { count: selectedRows.length })
+                    : t('warranty.batchRenew')
+                }}
+              </el-button>
+            </span>
+          </el-tooltip>
+        </template>
+      </PageToolbar>
+    </template>
 
     <PageContent surface>
+      <el-alert
+        v-if="summaryError"
+        type="warning"
+        show-icon
+        :closable="false"
+        :title="summaryError"
+        class="warranty-summary-alert"
+      >
+        <template #default>
+          <el-button link type="primary" :loading="summaryLoading" @click="loadSummary">{{ t('common.retry') }}</el-button>
+        </template>
+      </el-alert>
+
+      <div class="warranty-bucket-strip" role="tablist" :aria-busy="summaryLoading">
+        <button
+          v-for="item in bucketFilters"
+          :key="item.key || 'all'"
+          type="button"
+          role="tab"
+          :aria-selected="bucket === item.key"
+          class="warranty-bucket-pill"
+          :class="{ 'is-active': bucket === item.key }"
+          @click="selectBucket(item.key)"
+        >
+          <span v-if="item.dot" class="warranty-bucket-pill__dot" :class="`is-${item.dot}`" aria-hidden="true" />
+          <span>{{ item.label }}</span>
+          <span v-if="item.count !== undefined" class="warranty-bucket-pill__count">{{ item.count }}</span>
+        </button>
+      </div>
+
       <ResourceState :error="errorMessage && !rows.length ? errorMessage : ''" @retry="loadAssets(page)">
         <template #error="{ error }">
           <el-alert :title="t('warranty.loadFailed')" :description="error" type="error" show-icon :closable="false" />
@@ -391,14 +409,22 @@ onBeforeUnmount(() => {
             </el-table-column>
             <el-table-column v-if="can('assets.manage')" :label="t('common.operation')" fixed="right" width="90">
               <template #default="{ row }">
-                <el-button
-                  link
-                  type="primary"
-                  :disabled="row.status === 'retired'"
-                  @click="openSingleRenew(row)"
+                <el-tooltip
+                  :disabled="row.status !== 'retired'"
+                  :content="t('warranty.retiredCannotRenew')"
+                  placement="left"
                 >
-                  {{ t('warranty.renewAction') }}
-                </el-button>
+                  <span class="warranty-tooltip-wrap">
+                    <el-button
+                      link
+                      type="primary"
+                      :disabled="row.status === 'retired'"
+                      @click="openSingleRenew(row)"
+                    >
+                      {{ t('warranty.renewAction') }}
+                    </el-button>
+                  </span>
+                </el-tooltip>
               </template>
             </el-table-column>
           </el-table>
@@ -412,77 +438,85 @@ onBeforeUnmount(() => {
       :assets="renewTargets"
       @renewed="handleRenewed"
     />
-  </div>
+  </PageContainer>
 </template>
 
 <style scoped>
-.warranty-panel {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
+.warranty-tooltip-wrap {
+  display: inline-flex;
 }
 
-.warranty-kpi-strip {
-  display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 12px;
+.warranty-summary-alert {
+  margin-bottom: 12px;
 }
 
-.warranty-kpi-card {
+.warranty-bucket-strip {
   display: flex;
-  flex-direction: column;
-  align-items: flex-start;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--el-border-color-lighter);
+}
+
+.warranty-bucket-pill {
+  display: inline-flex;
+  align-items: center;
   gap: 6px;
-  padding: 12px 14px;
+  height: 28px;
+  padding: 0 11px;
   border: 1px solid var(--el-border-color-light);
-  border-left-width: 3px;
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-pill);
   background: var(--el-bg-color);
-  cursor: pointer;
-  text-align: left;
-  transition: border-color 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease;
-}
-
-.warranty-kpi-card:hover {
-  border-color: var(--el-color-primary-light-5);
-}
-
-.warranty-kpi-card.is-active {
-  background: var(--el-color-primary-light-9);
-  border-color: var(--el-color-primary);
-  box-shadow: 0 0 0 1px var(--el-color-primary-light-5);
-}
-
-.warranty-kpi-card--danger {
-  border-left-color: var(--el-color-danger);
-}
-
-.warranty-kpi-card--warning {
-  border-left-color: var(--el-color-warning);
-}
-
-.warranty-kpi-card--primary {
-  border-left-color: var(--el-color-primary);
-}
-
-.warranty-kpi-card--success {
-  border-left-color: var(--el-color-success);
-}
-
-.warranty-kpi-card--neutral {
-  border-left-color: var(--el-text-color-placeholder);
-}
-
-.warranty-kpi-card__label {
   font-size: var(--font-size-xs);
+  color: var(--el-text-color-regular);
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
+}
+
+.warranty-bucket-pill:hover {
+  border-color: var(--el-color-primary-light-5);
+  color: var(--el-color-primary);
+}
+
+.warranty-bucket-pill.is-active {
+  border-color: var(--el-color-primary);
+  background: var(--el-color-primary-light-9);
+  color: var(--el-color-primary);
+  font-weight: 600;
+}
+
+.warranty-bucket-pill__dot {
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-pill);
+  flex-shrink: 0;
+}
+
+.warranty-bucket-pill__dot.is-danger {
+  background: var(--el-color-danger);
+}
+
+.warranty-bucket-pill__dot.is-warning {
+  background: var(--el-color-warning);
+}
+
+.warranty-bucket-pill__dot.is-primary {
+  background: var(--el-color-primary);
+}
+
+.warranty-bucket-pill__dot.is-success {
+  background: var(--el-color-success);
+}
+
+.warranty-bucket-pill__count {
+  font-variant-numeric: tabular-nums;
   color: var(--el-text-color-secondary);
 }
 
-.warranty-kpi-card__value {
-  font-size: var(--font-size-lg);
-  font-weight: 700;
-  color: var(--el-text-color-primary);
-  line-height: 1.2;
+.warranty-bucket-pill.is-active .warranty-bucket-pill__count {
+  color: var(--el-color-primary);
 }
 
 .warranty-cell-stack {
@@ -507,17 +541,5 @@ onBeforeUnmount(() => {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-@media (max-width: 960px) {
-  .warranty-kpi-strip {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-}
-
-@media (max-width: 600px) {
-  .warranty-kpi-strip {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
 }
 </style>

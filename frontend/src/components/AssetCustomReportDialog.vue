@@ -180,6 +180,7 @@ const activePresetKey = ref<string>("full");
 const templateName = ref("");
 const showSaveTemplateInput = ref(false);
 const savedTemplates = ref<AssetReportTemplate[]>(loadSavedTemplates());
+const recentlyDeletedTemplate = ref<AssetReportTemplate | null>(null);
 
 function loadSavedTemplates(): AssetReportTemplate[] {
   if (typeof window === "undefined") return [];
@@ -366,9 +367,20 @@ function saveCurrentTemplate() {
 }
 
 function deleteSavedTemplate(id: string) {
+  const target = savedTemplates.value.find((item) => item.id === id) || null;
   const updated = savedTemplates.value.filter((item) => item.id !== id);
   persistSavedTemplates(updated);
   if (activePresetKey.value === `saved:${id}`) activePresetKey.value = "";
+  recentlyDeletedTemplate.value = target;
+}
+
+function undoDeleteTemplate() {
+  if (!recentlyDeletedTemplate.value) return;
+  const restored = recentlyDeletedTemplate.value;
+  const updated = [restored, ...savedTemplates.value.filter((item) => item.id !== restored.id)].slice(0, MAX_SAVED_TEMPLATES);
+  persistSavedTemplates(updated);
+  recentlyDeletedTemplate.value = null;
+  ElMessage.success(t("assetReport.templateRestored", { name: restored.name }));
 }
 
 function toggleColumn(key: string, checked: boolean) {
@@ -444,7 +456,7 @@ async function handleExport() {
     size="large"
     :saving="exporting"
     :show-close="!exporting"
-    :close-on-click-modal="!exporting"
+    :close-on-click-modal="false"
     :close-on-press-escape="!exporting"
     :close-disabled="exporting"
     @update:model-value="emit('update:modelValue', $event)"
@@ -477,7 +489,7 @@ async function handleExport() {
           </div>
         </div>
 
-        <div v-if="savedTemplates.length || showSaveTemplateInput" class="report-presets__row">
+        <div v-if="savedTemplates.length || showSaveTemplateInput || recentlyDeletedTemplate" class="report-presets__row">
           <span class="report-presets__label">{{ t('assetReport.savedTemplates') }}</span>
           <div class="report-presets__chips">
             <el-tag
@@ -492,6 +504,10 @@ async function handleExport() {
             >
               {{ tpl.name }} ({{ tpl.columns.length }})
             </el-tag>
+            <span v-if="recentlyDeletedTemplate" class="report-undo-inline">
+              <span>{{ t('assetReport.templateDeletedHint', { name: recentlyDeletedTemplate.name }) }}</span>
+              <el-button link type="primary" size="small" @click="undoDeleteTemplate">{{ t('assetReport.undoDelete') }}</el-button>
+            </span>
           </div>
         </div>
       </section>
@@ -711,6 +727,14 @@ async function handleExport() {
 
 .report-saved-tag {
   cursor: pointer;
+}
+
+.report-undo-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--font-size-xs);
+  color: var(--el-text-color-secondary);
 }
 
 .report-builder__grid {

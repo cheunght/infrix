@@ -55,6 +55,12 @@ import type {
 
 export type RequestFn = <T>(path: string, options?: RequestInit) => Promise<T>;
 export type CapabilityFn = (capability: string) => boolean;
+export type ConfirmActionOptions = {
+  dangerous?: boolean;
+  title?: string;
+  confirmText?: string;
+};
+export type ConfirmActionFn = (message: string, options?: ConfirmActionOptions) => Promise<boolean>;
 export type ActionFn = (...args: never[]) => void | Promise<void>;
 
 export interface AssetFormState {
@@ -280,7 +286,7 @@ export interface AssetFormContext {
   tagListLoading: Ref<boolean>;
   tagListError: Ref<string>;
   retryTagList: () => void | Promise<boolean>;
-  saveAsset: () => void | Promise<void>;
+  saveAsset: (discardIncompatibleCustomValues?: boolean, keepOpen?: boolean) => void | Promise<boolean | void>;
 }
 
 export interface AssetResponsibilityHistoryContext {
@@ -299,7 +305,7 @@ export interface AssetResponsibilityHistoryContext {
 export interface AssetAttachmentContext {
   request: RequestFn;
   download: (path: string, filename?: string) => Promise<void>;
-  confirmAction: (message: string) => Promise<boolean>;
+  confirmAction: ConfirmActionFn;
   canView: boolean;
   canManage: boolean;
 }
@@ -638,7 +644,7 @@ export interface InventoryContext {
 export interface SystemMaintenanceDependencies {
   request: RequestFn;
   downloadFile: (path: string, filename?: string) => Promise<void>;
-  confirmAction: (message: string) => Promise<boolean>;
+  confirmAction: ConfirmActionFn;
   can: CapabilityFn;
   formatDateTime: (value: string | null) => string;
   reload: () => void;
@@ -651,7 +657,7 @@ export interface SettingsContext extends CustomFieldContext, TagContext {
   downloadFile: (path: string, filename?: string) => Promise<void>;
   actionMessage: Ref<string>;
   actionMessageType: Ref<ActionMessageType | null>;
-  confirmAction: (message: string) => Promise<boolean>;
+  confirmAction: ConfirmActionFn;
   openAssetDetail: (assetId: number) => void | Promise<void>;
   loading: Ref<boolean>;
   settingsSection: Ref<SettingsSection>;

@@ -357,7 +357,7 @@ const rackQuery = computed(() => ({ is_active: true, room: form.roomId || undefi
     :error="error"
     :close-disabled="pending"
     :show-close="!pending"
-    :close-on-click-modal="!pending"
+    :close-on-click-modal="false"
     :close-on-press-escape="!pending"
     @update:model-value="emit('update:modelValue', $event)"
     @close="close"

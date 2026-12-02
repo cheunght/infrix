@@ -85,7 +85,11 @@ async function beforeClose(done: () => void) {
     </template>
 
     <div class="form-dialog__body" :aria-busy="loading || saving || undefined">
-      <el-alert v-if="error" :title="error" type="error" :closable="false" show-icon class="form-dialog__alert" />
+      <el-alert v-if="error" :title="error" type="error" :closable="false" show-icon class="form-dialog__alert">
+        <template v-if="$slots['error-action']" #default>
+          <slot name="error-action" />
+        </template>
+      </el-alert>
       <div v-if="loading" class="form-dialog__loading" role="status" aria-live="polite">
         <slot name="loading">
           <el-skeleton :rows="loadingRows" animated />

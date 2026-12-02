@@ -10,6 +10,7 @@ import PageContainer from "./page/PageContainer.vue";
 import PageContent from "./page/PageContent.vue";
 import PageToolbar from "./page/PageToolbar.vue";
 import StatusTag from "./StatusTag.vue";
+import ActiveFilterBar, { type ActiveFilterChip } from "./ActiveFilterBar.vue";
 import { statusTone } from "../status";
 import { businessOptionLabel, LICENSE_STATUS_OPTIONS } from "../business-enums";
 import ResourceState from "./ResourceState.vue";
@@ -56,6 +57,31 @@ const licenseFilterDraft = reactive<{ status: LicenseStatus | ""; manufacturer: 
 const activeLicenseFilterCount = computed(() =>
   Number(Boolean(licenseStatus.value)) + Number(Boolean(licenseManufacturer.value)),
 );
+const activeLicenseFilterChips = computed<ActiveFilterChip[]>(() => {
+  const chips: ActiveFilterChip[] = [];
+  if (licenseStatus.value) {
+    chips.push({
+      key: "status",
+      label: `${t("common.status")}: ${businessOptionLabel(LICENSE_STATUS_OPTIONS, licenseStatus.value)}`,
+    });
+  }
+  if (licenseManufacturer.value) {
+    const vendor = context.licenseManufacturerFilterOptions.value.find(
+      (item) => String(item.id) === licenseManufacturer.value,
+    );
+    chips.push({
+      key: "manufacturer",
+      label: `${t("license.vendor")}: ${vendor?.name || licenseManufacturer.value}`,
+    });
+  }
+  return chips;
+});
+
+function removeLicenseFilterChip(key: string) {
+  if (key === "status") licenseStatus.value = "";
+  else if (key === "manufacturer") licenseManufacturer.value = "";
+  searchLicenses();
+}
 
 function mapManufacturer(item: Record<string, unknown>): SearchableSelectOption {
   return {
@@ -138,6 +164,11 @@ function formatLicenseExpiry(value: string | null | undefined): string {
       </template>
 
       <PageContent surface class="license-list-card">
+        <ActiveFilterBar
+          :chips="activeLicenseFilterChips"
+          @remove="removeLicenseFilterChip"
+          @clear="resetLicenseFilters"
+        />
         <ResourceState :error="licenseListError" @retry="retryLicenseList">
           <template #error="{ error }">
             <el-alert :title="t('license.licenseLoadFailed')" :description="error" type="error" show-icon :closable="false" />
@@ -221,6 +252,7 @@ function formatLicenseExpiry(value: string | null | undefined): string {
             <span v-if="licenseListLoading">{{ t('common.loadingData') }}</span>
             <el-empty v-else :image-size="56" :description="licenseHasFilters ? t('license.noMatchingLicenses') : t('license.noLicenses')">
               <el-button v-if="licenseHasFilters" link type="primary" @click="resetLicenseFilters">{{ t('common.clearFilters') }}</el-button>
+              <el-button v-else-if="can('licenses.manage')" type="primary" size="small" @click="openLicenseModal()">{{ t('license.addLicense') }}</el-button>
             </el-empty>
           </template>
           </el-table>

@@ -16,6 +16,7 @@ import PageContainer from "./page/PageContainer.vue";
 import PageContent from "./page/PageContent.vue";
 import PageTabs, { pageTabPanelAttrs, type PageTabItem } from "./page/PageTabs.vue";
 import PageToolbar from "./page/PageToolbar.vue";
+import ActiveFilterBar, { type ActiveFilterChip } from "./ActiveFilterBar.vue";
 import TableIconButton from "./TableIconButton.vue";
 import ToolbarIconButton from "./page/ToolbarIconButton.vue";
 import { normalizeApiError } from "../error-handling";
@@ -108,6 +109,38 @@ const activeAuditFilterCount = computed(() =>
   Number(Boolean(auditFilters.value.action)) +
   Number(Boolean(auditFilters.value.start || auditFilters.value.end)),
 );
+const activeAuditFilterChips = computed<ActiveFilterChip[]>(() => {
+  const chips: ActiveFilterChip[] = [];
+  if (auditFilters.value.resource_type) {
+    chips.push({
+      key: "resource_type",
+      label: `${t("settings.resource")}: ${resourceLabel(auditFilters.value.resource_type)}`,
+    });
+  }
+  if (auditFilters.value.action) {
+    chips.push({
+      key: "action",
+      label: `${t("settings.action")}: ${auditFilters.value.action}`,
+    });
+  }
+  if (auditFilters.value.start || auditFilters.value.end) {
+    chips.push({
+      key: "date",
+      label: `${t("common.time")}: ${auditFilters.value.start || "..."} ~ ${auditFilters.value.end || "..."}`,
+    });
+  }
+  return chips;
+});
+
+function removeAuditFilterChip(key: string) {
+  if (key === "resource_type") auditFilters.value.resource_type = "";
+  else if (key === "action") auditFilters.value.action = "";
+  else if (key === "date") {
+    auditFilters.value.start = "";
+    auditFilters.value.end = "";
+  }
+  void searchAuditLogs();
+}
 const auditDraftDateError = computed(() =>
   auditFilterDraft.start && auditFilterDraft.end && auditFilterDraft.start > auditFilterDraft.end
     ? t("settings.auditInvalidDateRange")
@@ -268,6 +301,11 @@ function openAuditDetail(log: AuditLog) {
       </template>
       <PageContent surface>
         <template v-if="auditTab === 'audit'">
+          <ActiveFilterBar
+            :chips="activeAuditFilterChips"
+            @remove="removeAuditFilterChip"
+            @clear="clearAuditFilters"
+          />
           <el-alert v-if="auditListError" :title="t('settings.auditLoadFailed')" type="error" show-icon :closable="false">
             <template #default>
               <span>{{ auditListError }}</span>

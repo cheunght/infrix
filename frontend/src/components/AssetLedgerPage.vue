@@ -2,7 +2,7 @@
 <script setup lang="ts">
 import { computed, nextTick, reactive, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
-import { CopyDocument, Delete, Edit, Filter, Operation, Plus, Printer } from "@element-plus/icons-vue";
+import { ArrowDown, CopyDocument, Delete, Download, Edit, Filter, Operation, Plus, Printer, Upload } from "@element-plus/icons-vue";
 import type { Asset, AssetBatchAssignmentAction, AssetCustomFilter, CustomFieldFilterOperator, PersonOption } from "../types";
 import PagedTable from "./PagedTable.vue";
 import SearchField from "./SearchField.vue";
@@ -10,6 +10,7 @@ import PageContainer from "./page/PageContainer.vue";
 import PageContent from "./page/PageContent.vue";
 import PageToolbar from "./page/PageToolbar.vue";
 import StatusTag from "./StatusTag.vue";
+import ActiveFilterBar from "./ActiveFilterBar.vue";
 import { statusTone } from "../status";
 import ResourceState from "./ResourceState.vue";
 import ActionDialogShell from "./ActionDialogShell.vue";
@@ -19,7 +20,6 @@ import AssetCustomReportDialog from "./AssetCustomReportDialog.vue";
 import BulkEditAssetDialog from "./BulkEditAssetDialog.vue";
 import DynamicFieldDisplay from "./fields/DynamicFieldDisplay.vue";
 import ToolbarIconButton from "./page/ToolbarIconButton.vue";
-import ImportExportActions from "./page/ImportExportActions.vue";
 import SearchableSelect, { type SearchableSelectOption } from "./SearchableSelect.vue";
 import type { AssetLedgerContext } from "../page-context";
 import { ASSET_STATUS_OPTIONS, businessOptionLabel, isAssetStatus } from "../business-enums";
@@ -587,24 +587,38 @@ async function openAllQrDialog() {
                     </div>
                   </div>
                 </el-popover>
-                <el-tooltip
-                  v-if="can('assets.view') && assetCount"
-                  :content="t('asset.printFilteredLabels', { count: assetCount })"
-                  placement="bottom"
-                  :enterable="false"
+                <el-button
+                  v-if="can('assets.export')"
+                  :icon="Download"
+                  :loading="exportingAssets"
+                  :disabled="exportingAssets"
+                  @click="openReportDialog('filtered')"
+                >{{ t('asset.exportData') }}</el-button>
+                <el-dropdown
+                  v-if="can('assets.manage') || (can('assets.view') && assetCount)"
+                  trigger="click"
+                  placement="bottom-end"
                 >
-                  <span class="asset-ledger-print-action"><el-button
-                    :icon="Printer"
-                    :aria-label="t('asset.printFilteredLabels', { count: assetCount })"
-                    :loading="assetLabelPrintLoading"
-                    :disabled="assetLabelPrintLoading"
-                    @click="openAllQrDialog"
-                  >{{ t('asset.printLabelsShort') }}</el-button></span>
-                </el-tooltip>
-            </div>
-            <span v-if="can('assets.manage') || can('assets.export')" class="asset-ledger-action-divider" aria-hidden="true" />
-            <div v-if="can('assets.manage') || can('assets.export')" class="asset-ledger-action-group asset-ledger-action-group--data" role="group" :aria-label="t('asset.dataTools')">
-              <ImportExportActions :can-import="can('assets.manage')" :can-export="can('assets.export')" :exporting="exportingAssets" @import="openImportDialog" @export="openReportDialog('filtered')" />
+                  <el-button :loading="assetLabelPrintLoading">
+                    {{ t('common.tools') }}
+                    <el-icon class="el-icon--right"><ArrowDown /></el-icon>
+                  </el-button>
+                  <template #dropdown>
+                    <el-dropdown-menu>
+                      <el-dropdown-item v-if="can('assets.manage')" :icon="Upload" @click="openImportDialog">
+                        {{ t('common.import') }}
+                      </el-dropdown-item>
+                      <el-dropdown-item
+                        v-if="can('assets.view') && assetCount"
+                        :icon="Printer"
+                        :disabled="assetLabelPrintLoading"
+                        @click="openAllQrDialog"
+                      >
+                        {{ t('asset.printFilteredLabels', { count: assetCount }) }}
+                      </el-dropdown-item>
+                    </el-dropdown-menu>
+                  </template>
+                </el-dropdown>
             </div>
           </template>
           <template v-if="can('assets.manage')" #primary>
@@ -619,9 +633,17 @@ async function openAllQrDialog() {
             <span>{{ t('asset.currentPageSelection') }}</span>
           </div>
           <div class="asset-selection-bar__actions">
-            <el-button v-if="can('assets.manage') && !assetFilters.archived" type="primary" plain :disabled="assetBatchDeleteSaving || assetBatchAssignmentSaving || selectedAssetIds.length > 100" @click="openBatchAssignment('assign')">{{ t('asset.batchAssignPerson') }}</el-button>
-            <el-button v-if="can('assets.manage') && !assetFilters.archived" type="primary" plain :disabled="assetBatchDeleteSaving || assetBatchAssignmentSaving || selectedAssetIds.length > 100" @click="openBatchAssignment('transfer')">{{ t('asset.batchTransferPerson') }}</el-button>
-            <el-button v-if="can('assets.manage') && !assetFilters.archived" type="primary" plain :disabled="assetBatchDeleteSaving || assetBatchAssignmentSaving || selectedAssetIds.length > 100" @click="openBulkEdit">{{ t('asset.bulkEdit') }}</el-button>
+            <el-tooltip
+              :disabled="selectedAssetIds.length <= 100"
+              :content="t('asset.batchLimitTooltip', { max: 100 })"
+              placement="top"
+            >
+              <span class="asset-selection-bar__batch-group">
+                <el-button v-if="can('assets.manage') && !assetFilters.archived" type="primary" plain :disabled="assetBatchDeleteSaving || assetBatchAssignmentSaving || selectedAssetIds.length > 100" @click="openBatchAssignment('assign')">{{ t('asset.batchAssignPerson') }}</el-button>
+                <el-button v-if="can('assets.manage') && !assetFilters.archived" type="primary" plain :disabled="assetBatchDeleteSaving || assetBatchAssignmentSaving || selectedAssetIds.length > 100" @click="openBatchAssignment('transfer')">{{ t('asset.batchTransferPerson') }}</el-button>
+                <el-button v-if="can('assets.manage') && !assetFilters.archived" type="primary" plain :disabled="assetBatchDeleteSaving || assetBatchAssignmentSaving || selectedAssetIds.length > 100" @click="openBulkEdit">{{ t('asset.bulkEdit') }}</el-button>
+              </span>
+            </el-tooltip>
             <el-button :disabled="assetBatchDeleteSaving || assetBatchAssignmentSaving || !selectedQrAssets.length" @click="openSelectedQrDialog">{{ t('asset.printLabels') }}</el-button>
             <el-button v-if="can('assets.export')" :disabled="assetBatchDeleteSaving || assetBatchAssignmentSaving || exportingAssets || selectedAssetIds.length > 500" @click="openReportDialog('selected')">{{ t('assetReport.exportSelected') }}</el-button>
             <el-button v-if="can('faults.manage') && !assetFilters.archived && selectedAssetIds.length === 1" :disabled="assetBatchDeleteSaving || assetBatchAssignmentSaving" @click="registerFaultFromSelection">{{ t('asset.registerFault') }}</el-button>
@@ -629,11 +651,11 @@ async function openAllQrDialog() {
             <el-button link :disabled="assetBatchDeleteSaving || assetBatchAssignmentSaving" @click="clearAssetSelection">{{ t('common.cancel') }}</el-button>
           </div>
         </div>
-        <div v-if="activeFilterChips.length" class="asset-active-filters" aria-live="polite">
-          <span class="asset-active-filters__label">{{ t('asset.activeFilters') }}</span>
-          <el-tag v-for="chip in activeFilterChips" :key="chip.key" closable @close="removeFilterChip(chip.key)">{{ chip.label }}</el-tag>
-          <el-button link type="primary" @click="resetAssetFilters">{{ t('common.clearFilters') }}</el-button>
-        </div>
+        <ActiveFilterBar
+          :chips="activeFilterChips"
+          @remove="removeFilterChip"
+          @clear="resetAssetFilters"
+        />
         <ResourceState :error="assetListError" @retry="searchLedger">
           <template #error="{ error }">
             <el-alert :title="t('common.dataLoadFailed')" :description="error" type="error" show-icon :closable="false" />
@@ -655,6 +677,10 @@ async function openAllQrDialog() {
               <span v-if="assetListLoading">{{ t('common.loadingData') }}</span>
               <el-empty v-else :image-size="56" :description="hasAssetFilters ? t('asset.noMatchingAssets') : t('asset.noAssetsShort')">
                 <el-button v-if="hasAssetFilters" link type="primary" @click="resetAssetFilters">{{ t('common.clearFilters') }}</el-button>
+                <div v-else-if="can('assets.manage') && !assetFilters.archived" class="empty-state-actions">
+                  <el-button type="primary" size="small" @click="openNewAssetModal">{{ t('asset.addAsset') }}</el-button>
+                  <el-button size="small" @click="openImportDialog">{{ t('common.import') }}</el-button>
+                </div>
               </el-empty>
             </template>
             <el-table-column type="selection" width="48" />
@@ -939,3 +965,17 @@ async function openAllQrDialog() {
     :run-export="exportAssets"
   />
 </template>
+
+<style scoped>
+.asset-selection-bar__batch-group {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.empty-state-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+</style>

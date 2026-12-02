@@ -157,7 +157,7 @@ async function submitRenew() {
     size="medium"
     :saving="saving"
     :show-close="!saving"
-    :close-on-click-modal="!saving"
+    :close-on-click-modal="false"
     :close-on-press-escape="!saving"
     :close-disabled="saving"
     @update:model-value="emit('update:modelValue', $event)"

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
+import { ElMessage } from "element-plus/es/components/message/index.mjs";
 import { rackStatusLabel } from "../business-enums";
 import { normalizeApiError } from "../error-handling";
 import { statusLabel } from "../status";
@@ -193,11 +194,13 @@ async function runExport() {
     const posterOptions = buildPosterOptions();
     if (format.value === "png" && props.currentRack) {
       await downloadRackPosterPng(props.currentRack, posterOptions, 2);
+      ElMessage.success(t("common.downloadStarted"));
       emit("update:modelValue", false);
       return;
     }
     if (format.value === "svg" && props.currentRack) {
       downloadRackPosterSvg(props.currentRack, posterOptions);
+      ElMessage.success(t("common.downloadStarted"));
       emit("update:modelValue", false);
       return;
     }

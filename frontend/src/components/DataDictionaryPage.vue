@@ -250,7 +250,7 @@ onMounted(() => {
     size="small"
     :saving="dictionarySaving"
     :show-close="!dictionarySaving"
-    :close-on-click-modal="!dictionarySaving"
+    :close-on-click-modal="false"
     :close-on-press-escape="!dictionarySaving"
     :close-disabled="dictionarySaving"
   >

@@ -21,6 +21,7 @@ import ImportExportActions from "./page/ImportExportActions.vue";
 import SearchableSelect, { type SearchableSelectOption } from "./SearchableSelect.vue";
 import ReferenceImportReview from "./ReferenceImportReview.vue";
 import { useUnsavedDialogGuard } from "../composables/useUnsavedDialogGuard";
+import { validateFormAndScroll } from "../form-validation";
 
 const props = defineProps<{ context: PageContext }>();
 const { t } = useI18n();
@@ -283,8 +284,7 @@ function applyModelFilters() {
 
 async function saveModel() {
   if (!canManage.value || saving.value) return;
-  const valid = await formRef.value?.validate().catch(() => false);
-  if (valid !== true) return;
+  if (!(await validateFormAndScroll(formRef.value))) return;
   saving.value = true;
   formErrors.value = {};
   try {
@@ -565,7 +565,7 @@ onMounted(() => void loadAll());
     </template>
   </el-drawer>
 
-  <FormDialogShell v-model="showModal" :title="editing ? t('assetModel.editTitle') : t('assetModel.createTitle')" :description="t('assetModel.description')" size="large" :saving="saving" :show-close="!saving" :close-disabled="saving" :close-on-click-modal="!saving" :close-on-press-escape="!saving" :confirm-close="modelDialogGuard.confirmClose">
+  <FormDialogShell v-model="showModal" :title="editing ? t('assetModel.editTitle') : t('assetModel.createTitle')" :description="t('assetModel.description')" size="large" :saving="saving" :show-close="!saving" :close-disabled="saving" :close-on-click-modal="false" :close-on-press-escape="!saving" :confirm-close="modelDialogGuard.confirmClose">
     <el-form ref="formRef" class="dialog-grid-form" :model="form" :rules="formRules" label-position="top" :validate-on-rule-change="false" @submit.prevent="saveModel">
       <section class="form-dialog__section">
         <h3 class="form-dialog__section-title">{{ t('assetModel.title') }}</h3>

@@ -447,7 +447,7 @@ function triggerDisableNow() {
       size="small"
       :saving="handoffSaving"
       :show-close="!handoffSaving"
-      :close-on-click-modal="!handoffSaving"
+      :close-on-click-modal="false"
       :close-on-press-escape="!handoffSaving"
       :close-disabled="handoffSaving"
     >

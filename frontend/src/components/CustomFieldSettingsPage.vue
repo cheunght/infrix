@@ -380,7 +380,7 @@ async function submitCustomFieldOption() {
     </template>
   </el-drawer>
 
-  <FormDialogShell v-model="c.showCustomFieldModal" class="custom-field-dialog" :title="c.editingCustomField ? t('customField.editTitle') : t('customField.createTitle')" size="large" :saving="c.customFieldSaving" :show-close="!c.customFieldSaving" :close-disabled="c.customFieldSaving" :close-on-click-modal="!c.customFieldSaving" :close-on-press-escape="!c.customFieldSaving">
+  <FormDialogShell v-model="c.showCustomFieldModal" class="custom-field-dialog" :title="c.editingCustomField ? t('customField.editTitle') : t('customField.createTitle')" size="large" :saving="c.customFieldSaving" :show-close="!c.customFieldSaving" :close-disabled="c.customFieldSaving" :close-on-click-modal="false" :close-on-press-escape="!c.customFieldSaving">
     <el-form ref="customFieldFormRef" class="horizontal-form custom-field-form" :model="c.customFieldForm" :rules="customFieldFormRules" label-position="right" :validate-on-rule-change="false" @submit.prevent="submitCustomField">
       <section class="form-dialog__section custom-field-form-section custom-field-form-section--basic">
         <h3 class="form-dialog__section-title">{{ t('customField.definition') }}</h3>
@@ -437,7 +437,7 @@ async function submitCustomFieldOption() {
     <template #footer><el-button :disabled="c.customFieldSaving" @click="c.showCustomFieldModal = false">{{ t('common.cancel') }}</el-button><el-button type="primary" :loading="c.customFieldSaving" :disabled="c.customFieldSaving" @click="submitCustomField">{{ c.editingCustomField ? t('common.save') : t('common.create') }}</el-button></template>
   </FormDialogShell>
 
-  <FormDialogShell v-model="c.showCustomFieldOptionModal" class="custom-field-option-dialog" :title="t('customField.optionTitle') + (c.editingCustomField ? `: ${c.editingCustomField.name}` : '')" size="medium" :saving="c.customFieldOptionSaving" :show-close="!c.customFieldOptionSaving" :close-disabled="c.customFieldOptionSaving" :close-on-click-modal="!c.customFieldOptionSaving" :close-on-press-escape="!c.customFieldOptionSaving">
+  <FormDialogShell v-model="c.showCustomFieldOptionModal" class="custom-field-option-dialog" :title="t('customField.optionTitle') + (c.editingCustomField ? `: ${c.editingCustomField.name}` : '')" size="medium" :saving="c.customFieldOptionSaving" :show-close="!c.customFieldOptionSaving" :close-disabled="c.customFieldOptionSaving" :close-on-click-modal="false" :close-on-press-escape="!c.customFieldOptionSaving">
     <section class="form-dialog__section">
       <h3 class="form-dialog__section-title">{{ t('customField.existingOptions') }}</h3>
       <el-alert v-if="c.customFieldOptionError" :title="t('customField.optionLoadFailed')" type="error" show-icon :closable="false">

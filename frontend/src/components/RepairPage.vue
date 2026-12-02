@@ -165,70 +165,70 @@ function repairActionIcon(fault: FaultEvent) {
       />
     </template>
 
-    <template v-if="activeTab === 'faults' && canViewFaults" #toolbar>
-      <PageToolbar>
-        <template #search>
-          <SearchField
-            v-model="repairKeyword"
-            :placeholder="t('repair.listSearchPlaceholder')"
-            :aria-label="t('repair.listSearchPlaceholder')"
-            @search="searchRepairs"
-          />
-        </template>
-        <template #filters>
-          <div class="page-toolbar__filter-group">
-            <el-select
-              v-model="repairStatus"
-              class="toolbar-filter--sm"
-              :placeholder="t('common.all') + t('common.status')"
-              clearable
-              @change="onRepairStatusChange"
-            >
-              <el-option :label="t('status.open')" value="false" />
-              <el-option :label="t('status.closed')" value="true" />
-            </el-select>
-            <el-date-picker
-              v-model="repairDateRange"
-              type="daterange"
-              value-format="YYYY-MM-DD"
-              :format="dateDisplayFormat"
-              :start-placeholder="t('repair.dateRangeStart')"
-              :end-placeholder="t('repair.dateRangeEnd')"
-              class="repair-date-range"
-              clearable
+    <PageContainer v-if="activeTab === 'faults' && canViewFaults">
+      <template #toolbar>
+        <PageToolbar>
+          <template #search>
+            <SearchField
+              v-model="repairKeyword"
+              :placeholder="t('repair.listSearchPlaceholder')"
+              :aria-label="t('repair.listSearchPlaceholder')"
+              @search="searchRepairs"
             />
-          </div>
-        </template>
-        <template v-if="can('faults.export')" #actions>
-          <el-button
-            v-if="can('faults.export')"
-            :icon="Download"
-            :aria-label="t('asset.exportData')"
-            :loading="exportingRepairs"
-            :disabled="exportingRepairs"
-            @click="exportRepairs"
-          >{{ t('asset.exportData') }}</el-button>
-        </template>
-        <template v-if="can('faults.manage')" #primary>
-          <el-button v-if="can('faults.manage')" class="page-primary-action" type="primary" @click="openFaultModal()">
-            {{ t('repair.addFault') }}
-          </el-button>
-        </template>
-      </PageToolbar>
-    </template>
-
-    <template v-if="activeTab === 'faults' && canViewFaults">
-      <RepairAnalyticsStrip
-        :request="context.request"
-        :keyword="analyticsKeyword"
-        :status="analyticsStatus"
-        :start="analyticsStart"
-        :end="analyticsEnd"
-        :refresh-token="analyticsRefreshToken"
-        @filter-model="handleModelFilter"
-      />
+          </template>
+          <template #filters>
+            <div class="page-toolbar__filter-group">
+              <el-select
+                v-model="repairStatus"
+                class="toolbar-filter--sm"
+                :placeholder="t('common.all') + t('common.status')"
+                clearable
+                @change="onRepairStatusChange"
+              >
+                <el-option :label="t('status.open')" value="false" />
+                <el-option :label="t('status.closed')" value="true" />
+              </el-select>
+              <el-date-picker
+                v-model="repairDateRange"
+                type="daterange"
+                value-format="YYYY-MM-DD"
+                :format="dateDisplayFormat"
+                :start-placeholder="t('repair.dateRangeStart')"
+                :end-placeholder="t('repair.dateRangeEnd')"
+                class="repair-date-range"
+                clearable
+              />
+            </div>
+          </template>
+          <template v-if="can('faults.export')" #actions>
+            <el-button
+              v-if="can('faults.export')"
+              :icon="Download"
+              :aria-label="t('asset.exportData')"
+              :loading="exportingRepairs"
+              :disabled="exportingRepairs"
+              @click="exportRepairs"
+            >{{ t('asset.exportData') }}</el-button>
+          </template>
+          <template v-if="can('faults.manage')" #primary>
+            <el-button v-if="can('faults.manage')" class="page-primary-action" type="primary" @click="openFaultModal()">
+              {{ t('repair.addFault') }}
+            </el-button>
+          </template>
+        </PageToolbar>
+      </template>
 
       <PageContent surface>
+        <RepairAnalyticsStrip
+          :request="context.request"
+          :keyword="analyticsKeyword"
+          :status="analyticsStatus"
+          :start="analyticsStart"
+          :end="analyticsEnd"
+          :refresh-token="analyticsRefreshToken"
+          @filter-model="handleModelFilter"
+        />
+
         <ResourceState :error="repairListError && !repairRows.length ? repairListError : ''" @retry="retryRepairList">
           <template #error="{ error }">
             <el-alert :title="t('repair.faultLoadFailed')" :description="error" type="error" show-icon :closable="false" />
@@ -258,6 +258,7 @@ function repairActionIcon(fault: FaultEvent) {
                 <span v-if="repairListLoading">{{ t('common.loadingData') }}</span>
                 <el-empty v-else :image-size="56" :description="hasRepairFilters ? t('repair.noMatching') : t('repair.noFaults')">
                   <el-button v-if="hasRepairFilters" link type="primary" @click="resetRepairFilters">{{ t('common.clearFilters') }}</el-button>
+                  <el-button v-else-if="can('faults.manage')" type="primary" size="small" @click="openFaultModal()">{{ t('repair.addFault') }}</el-button>
                 </el-empty>
               </template>
               <el-table-column :label="t('repair.fault')" min-width="240">
@@ -308,7 +309,7 @@ function repairActionIcon(fault: FaultEvent) {
           </PagedTable>
         </ResourceState>
       </PageContent>
-    </template>
+    </PageContainer>
 
     <WarrantyManagementPanel
       v-else-if="activeTab === 'warranty' && canViewWarranty"

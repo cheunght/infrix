@@ -1,8 +1,9 @@
 <!-- UX Reference: standard create/edit form. Reuse interaction patterns, not asset-specific fields. -->
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from "vue";
+import { computed, nextTick, reactive, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
-import type { FormInstance, FormRules } from "element-plus";
+import { ArrowDown, ArrowUp } from "@element-plus/icons-vue";
+import type { FormInstance, FormRules, InputInstance } from "element-plus";
 import type { AssetFormContext } from "../page-context";
 import type { AssetModel, CustomFieldSchema, CustomFieldSet, DataCenter, DictionaryItem, PersonOption, Rack, ServerRoom, Tag } from "../types";
 import { normalizeApiError } from "../error-handling";
@@ -512,12 +513,138 @@ function handleDialogClosed() {
   clearAssetFormErrors();
 }
 
-async function submitAsset() {
+const LOCATION_FIELDS = [
+  "rack_mounted",
+  "asset_data_center",
+  "data_center",
+  "server_room_id",
+  "rack_id",
+  "rack_start_u",
+  "rack_end_u",
+  "business_ip",
+  "management_ip",
+  "oob_ip",
+] as const;
+
+const FINANCE_FIELDS = [
+  "purchase_date",
+  "purchase_amount",
+  "supplier",
+  "purchase_order_no",
+  "procurement_notes",
+  "maintenance_provider",
+  "maintenance_contract_no",
+  "maintenance_start_date",
+  "maintenance_expiry_date",
+  "maintenance_notes",
+  "notes",
+  "depreciation_start_date",
+  "depreciation_years",
+  "residual_rate",
+  "configuration",
+] as const;
+
+const assetNoInputRef = ref<InputInstance>();
+const sectionOpen = reactive({
+  location: false,
+  finance: false,
+});
+
+const locationFilledCount = computed(() => {
+  const f = assetForm.value;
+  return [
+    f.rack_mounted ? "mounted" : "",
+    f.asset_data_center,
+    f.data_center,
+    f.rack_id,
+    f.business_ip,
+    f.management_ip,
+    f.oob_ip,
+  ].filter((val) => Boolean(String(val || "").trim())).length;
+});
+
+const financeFilledCount = computed(() => {
+  const f = assetForm.value;
+  return [
+    f.purchase_date,
+    f.purchase_amount,
+    f.supplier,
+    f.purchase_order_no,
+    f.procurement_notes,
+    f.maintenance_provider,
+    f.maintenance_contract_no,
+    f.maintenance_start_date,
+    f.maintenance_expiry_date,
+    f.maintenance_notes,
+    f.notes,
+    f.depreciation_enabled ? "enabled" : "",
+  ].filter((val) => Boolean(String(val || "").trim())).length;
+});
+
+function syncDefaultSectionExpansion() {
+  sectionOpen.location = locationFilledCount.value > 0;
+  sectionOpen.finance = financeFilledCount.value > 0;
+}
+
+function expandSectionsForFieldKeys(keys: string[]) {
+  const locationSet = new Set<string>(LOCATION_FIELDS);
+  const financeSet = new Set<string>(FINANCE_FIELDS);
+  if (keys.some((key) => locationSet.has(key))) sectionOpen.location = true;
+  if (keys.some((key) => financeSet.has(key))) sectionOpen.finance = true;
+}
+
+watch(
+  () => Object.keys(assetFormFieldErrors.value),
+  (keys) => {
+    if (keys.length) expandSectionsForFieldKeys(keys);
+  },
+);
+
+watch(
+  [showAssetModal, assetFormLoading],
+  ([open, loading]) => {
+    if (open && !loading) {
+      syncDefaultSectionExpansion();
+    }
+  },
+  { immediate: true },
+);
+
+async function runValidatedSubmit(keepOpen = false) {
   if (assetFormLoading.value || assetFormLoadError.value || assetCustomSchemaLoading.value || assetCustomSchemaError.value || assetFormSaving.value || !formRef.value) return;
   clearAssetFormErrors();
-  const valid = await formRef.value.validate().catch(() => false);
-  if (valid === false) return;
-  await saveAsset();
+  let valid = true;
+  let firstInvalid = "";
+  try {
+    await formRef.value.validate();
+  } catch (invalidFields) {
+    valid = false;
+    if (invalidFields && typeof invalidFields === "object") {
+      const keys = Object.keys(invalidFields);
+      expandSectionsForFieldKeys(keys);
+      firstInvalid = keys[0] || "";
+    }
+  }
+  if (!valid) {
+    await nextTick();
+    if (firstInvalid) formRef.value.scrollToField(firstInvalid);
+    return;
+  }
+  const ok = await saveAsset(false, keepOpen);
+  if (ok && keepOpen) {
+    await nextTick();
+    formRef.value?.clearValidate();
+    assetDialogGuard.resetBaseline();
+    assetNoInputRef.value?.focus();
+  }
+}
+
+async function submitAsset() {
+  await runValidatedSubmit(false);
+}
+
+async function submitAssetAndContinue() {
+  await runValidatedSubmit(true);
 }
 
 watch(showAssetModal, (open) => {
@@ -556,7 +683,9 @@ const assetDialogGuard = useUnsavedDialogGuard({
   >
     <div v-if="assetFormLoadError" class="asset-form-load-error">
       <el-alert :title="t('assetForm.loadFailed')" :description="assetFormLoadError" type="error" :closable="false" show-icon />
-      <el-button type="primary" plain @click="retryAssetFormLoad">{{ t('common.retry') }}</el-button>
+      <el-button type="primary" plain @click="retryAssetFormLoad">
+        {{ editingAsset ? t('common.reloadLatest') : t('common.retry') }}
+      </el-button>
     </div>
 
     <el-form
@@ -574,7 +703,7 @@ const assetDialogGuard = useUnsavedDialogGuard({
         <h3 class="form-dialog__section-title">{{ t('assetForm.basicInfo') }}</h3>
         <div class="asset-form__grid">
         <el-form-item :label="t('asset.code')" prop="asset_no" required :error="fieldError('asset_no')">
-          <el-input v-model="assetForm.asset_no" :disabled="!!editingAsset" autocomplete="off" />
+          <el-input ref="assetNoInputRef" v-model="assetForm.asset_no" :disabled="!!editingAsset" autocomplete="off" />
         </el-form-item>
         <el-form-item :label="t('asset.name')" prop="name" required :error="fieldError('name')">
           <el-input v-model="assetForm.name" />
@@ -681,8 +810,22 @@ const assetDialogGuard = useUnsavedDialogGuard({
         </div>
       </section>
 
-      <section class="form-dialog__section">
-        <h3 class="form-dialog__section-title">{{ t('assetForm.rackAndNetwork') }}</h3>
+      <section class="form-dialog__section form-dialog__section--collapsible">
+        <button
+          type="button"
+          class="asset-form-section-toggle"
+          :aria-expanded="sectionOpen.location"
+          @click="sectionOpen.location = !sectionOpen.location"
+        >
+          <span class="asset-form-section-toggle__left">
+            <h3 class="form-dialog__section-title">{{ t('assetForm.rackAndNetwork') }}</h3>
+            <span class="asset-form-section-toggle__badge">
+              {{ locationFilledCount ? t('assetForm.sectionFilledCount', { count: locationFilledCount }) : t('assetForm.sectionOptionalEmpty') }}
+            </span>
+          </span>
+          <el-icon class="asset-form-section-toggle__icon"><ArrowUp v-if="sectionOpen.location" /><ArrowDown v-else /></el-icon>
+        </button>
+        <div v-show="sectionOpen.location" class="asset-form-section-body">
         <div class="asset-form__grid">
           <el-form-item :class="{ 'asset-form__field--full': assetForm.rack_mounted }" :label="t('assetForm.rackMounted')">
             <el-select v-model="rackMountedSelectValue" :placeholder="t('assetForm.selectRackStatus')">
@@ -756,10 +899,25 @@ const assetDialogGuard = useUnsavedDialogGuard({
           <el-form-item :label="t('asset.managementIp')" prop="management_ip" :error="fieldError('management_ip')"><el-input v-model="assetForm.management_ip" placeholder="10.0.1.10" /></el-form-item>
           <el-form-item :label="t('asset.oobIp')" prop="oob_ip" :error="fieldError('oob_ip')"><el-input v-model="assetForm.oob_ip" placeholder="10.0.2.10" /></el-form-item>
         </div>
+        </div>
       </section>
 
-      <section class="form-dialog__section">
-        <h3 class="form-dialog__section-title">{{ t('assetForm.procurementMaintenanceDepreciation') }}</h3>
+      <section class="form-dialog__section form-dialog__section--collapsible">
+        <button
+          type="button"
+          class="asset-form-section-toggle"
+          :aria-expanded="sectionOpen.finance"
+          @click="sectionOpen.finance = !sectionOpen.finance"
+        >
+          <span class="asset-form-section-toggle__left">
+            <h3 class="form-dialog__section-title">{{ t('assetForm.procurementMaintenanceDepreciation') }}</h3>
+            <span class="asset-form-section-toggle__badge">
+              {{ financeFilledCount ? t('assetForm.sectionFilledCount', { count: financeFilledCount }) : t('assetForm.sectionOptionalEmpty') }}
+            </span>
+          </span>
+          <el-icon class="asset-form-section-toggle__icon"><ArrowUp v-if="sectionOpen.finance" /><ArrowDown v-else /></el-icon>
+        </button>
+        <div v-show="sectionOpen.finance" class="asset-form-section-body">
         <div class="asset-form__grid">
         <el-form-item :label="t('asset.purchaseDate')" prop="purchase_date" :error="fieldError('purchase_date')"><el-date-picker v-model="assetForm.purchase_date" type="date" :format="systemDatePickerFormat()" value-format="YYYY-MM-DD" /></el-form-item>
         <el-form-item :label="t('asset.purchaseAmount')" prop="purchase_amount" :error="fieldError('purchase_amount')">
@@ -800,6 +958,7 @@ const assetDialogGuard = useUnsavedDialogGuard({
               <FieldHelp :text="residualRateHelp" />
             </el-form-item>
           </div>
+        </div>
         </div>
       </section>
 
@@ -870,6 +1029,16 @@ const assetDialogGuard = useUnsavedDialogGuard({
 
     <template #footer>
       <el-button :disabled="assetFormSaving" @click="assetDialogGuard.requestClose(closeDialog)">{{ t('common.cancel') }}</el-button>
+      <el-button
+        v-if="assetModalMode !== 'edit'"
+        plain
+        type="primary"
+        :loading="assetFormSaving"
+        :disabled="assetFormLoading || !!assetFormLoadError || assetCustomSchemaLoading || !!assetCustomSchemaError"
+        @click="submitAssetAndContinue"
+      >
+        {{ t('assetForm.saveAndCreateNext') }}
+      </el-button>
       <el-button type="primary" :loading="assetFormSaving" :disabled="assetFormLoading || !!assetFormLoadError || assetCustomSchemaLoading || !!assetCustomSchemaError" @click="submitAsset">
         {{ assetModalMode === 'edit' ? t('common.save') : t('common.create') }}
       </el-button>
@@ -896,3 +1065,50 @@ const assetDialogGuard = useUnsavedDialogGuard({
     <template #footer><el-button :disabled="quickModelSaving" @click="showQuickModel = false">{{ t('common.cancel') }}</el-button><el-button type="primary" :loading="quickModelSaving" :disabled="!quickModelForm.name.trim() || !quickModelForm.manufacturer || !quickModelForm.device_type" @click="saveQuickModel">{{ t('common.create') }}</el-button></template>
   </FormDialogShell>
 </template>
+
+<style scoped>
+.asset-form-section-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: 6px 8px;
+  margin: -6px -8px 0;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  cursor: pointer;
+  text-align: left;
+  transition: background-color 0.15s ease;
+}
+
+.asset-form-section-toggle:hover {
+  background: var(--el-fill-color-light);
+}
+
+.asset-form-section-toggle__left {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.asset-form-section-toggle__left .form-dialog__section-title {
+  margin: 0;
+}
+
+.asset-form-section-toggle__badge {
+  font-size: var(--font-size-xs);
+  color: var(--el-text-color-secondary);
+  padding: 1px 7px;
+  border-radius: var(--radius-pill);
+  background: var(--el-fill-color);
+}
+
+.asset-form-section-toggle__icon {
+  color: var(--el-text-color-secondary);
+}
+
+.asset-form-section-body {
+  margin-top: 12px;
+}
+</style>

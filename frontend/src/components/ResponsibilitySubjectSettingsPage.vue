@@ -221,7 +221,7 @@ function clearFilters() {
       size="medium"
       :saving="saving"
       :show-close="!saving"
-      :close-on-click-modal="!saving"
+      :close-on-click-modal="false"
       :close-on-press-escape="!saving"
       :close-disabled="saving"
     >

@@ -233,7 +233,7 @@ watch(
       :description="dialogDescription"
       size="small"
       :saving="saving"
-      :close-on-click-modal="!saving"
+      :close-on-click-modal="false"
       :close-on-press-escape="!saving"
       :show-close="!saving"
       :close-disabled="saving"

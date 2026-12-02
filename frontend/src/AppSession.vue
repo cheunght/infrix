@@ -103,9 +103,28 @@ const router = useRouter();
 const { t } = useI18n();
 const page = ref<Page>(route.meta.page || "dashboard");
 const customFieldSchemaVersion = ref(0);
+const pageParentTitle = computed(() => {
+  const currentPage = route.meta.page;
+  if (currentPage === "ledger" || currentPage === "spares" || currentPage === "asset-config") {
+    return t("nav.assets");
+  }
+  if (currentPage === "racks") {
+    return t("nav.racks");
+  }
+  if (currentPage === "settings") {
+    return t("nav.settings");
+  }
+  if (currentPage === "repairs" && route.query.tab === "warranty") {
+    return t("nav.repairs");
+  }
+  return "";
+});
 const pageTitle = computed(() => {
   if (route.meta.page === "asset-config") {
     return t("nav.assetConfiguration");
+  }
+  if (route.meta.page === "repairs" && route.query.tab === "warranty") {
+    return t("repair.tabWarranty");
   }
   const titleKey = route.meta.titleKey;
   if (titleKey) return t(titleKey);
@@ -960,18 +979,25 @@ function toggleSidebar() {
   if (!sidebarCollapsed.value) openActiveSidebarSubmenu();
 }
 
-async function confirmAction(message: string) {
+async function confirmAction(
+  message: string,
+  options?: { dangerous?: boolean; title?: string; confirmText?: string },
+) {
   const normalizedMessage = message.trim();
-  const isDelete = /^(确定删除|Delete)\b/.test(normalizedMessage);
-  const dialogMessage = isDelete
-    ? `${normalizedMessage.replace(/^(确定删除|Delete)\s*/, "").replace(/(?:吗？|\?)\s*$/, "")}\n${t("common.deleteWarning")}`
-    : message;
+  const inferredDelete = /^(确定删除|Delete)\b/.test(normalizedMessage);
+  const isDangerous = options?.dangerous ?? inferredDelete;
+  const dialogMessage =
+    options?.dangerous === undefined && inferredDelete
+      ? `${normalizedMessage.replace(/^(确定删除|Delete)\s*/, "").replace(/(?:吗？|\?)\s*$/, "")}\n${t("common.deleteWarning")}`
+      : message;
+  const dialogTitle = options?.title || (isDangerous ? t("common.deleteConfirmTitle") : t("common.confirmAction"));
+  const confirmButtonText = options?.confirmText || (isDangerous ? t("common.delete") : t("common.confirm"));
   try {
-    await ElMessageBox.confirm(dialogMessage, isDelete ? t("common.deleteConfirmTitle") : t("common.confirmAction"), {
-      type: isDelete ? "error" : "warning",
-      confirmButtonText: isDelete ? t("common.delete") : t("common.confirm"),
+    await ElMessageBox.confirm(dialogMessage, dialogTitle, {
+      type: isDangerous ? "error" : "warning",
+      confirmButtonText,
       cancelButtonText: t("common.cancel"),
-      confirmButtonClass: isDelete ? "el-button--danger" : undefined,
+      confirmButtonClass: isDangerous ? "el-button--danger" : undefined,
     });
     return true;
   } catch {
@@ -1452,6 +1478,7 @@ watch(hasOpenGlobalOverlay, (isOpen) => {
         ref="headerRef"
         v-model:asset-lookup="assetLookup"
         :page-title="pageTitle"
+        :parent-title="pageParentTitle"
         :request="request"
         :can="can"
         :username="username"

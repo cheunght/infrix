@@ -70,12 +70,73 @@ defineExpose({ focus, blur });
     @clear="() => { emit('clear'); emit('search'); }"
   >
     <template #prefix>
-      <el-icon class="el-input__icon" :class="{ 'is-loading': showLoading }">
-        <Loading v-if="showLoading" /><Search v-else />
-      </el-icon>
+      <button
+        type="button"
+        class="infrix-search-field__trigger"
+        :title="t('common.search')"
+        :aria-label="t('common.search')"
+        :disabled="disabled || loading"
+        tabindex="-1"
+        @click="emit('search')"
+      >
+        <el-icon class="el-input__icon" :class="{ 'is-loading': showLoading }">
+          <Loading v-if="showLoading" /><Search v-else />
+        </el-icon>
+      </button>
     </template>
     <template v-if="props.shortcut && !modelValue" #suffix>
       <kbd class="infrix-search-field__shortcut" aria-hidden="true">{{ props.shortcut }}</kbd>
     </template>
+    <template v-else-if="modelValue && !loading" #suffix>
+      <button
+        type="button"
+        class="infrix-search-field__submit"
+        :title="t('common.searchEnterHint')"
+        :aria-label="t('common.search')"
+        :disabled="disabled"
+        tabindex="-1"
+        @click="emit('search')"
+      >
+        ↵
+      </button>
+    </template>
   </el-input>
 </template>
+
+<style scoped>
+.infrix-search-field__trigger,
+.infrix-search-field__submit {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  transition: color 0.15s ease, background-color 0.15s ease;
+}
+
+.infrix-search-field__trigger:hover:not(:disabled),
+.infrix-search-field__submit:hover:not(:disabled) {
+  color: var(--el-color-primary);
+}
+
+.infrix-search-field__trigger:disabled,
+.infrix-search-field__submit:disabled {
+  cursor: default;
+}
+
+.infrix-search-field__submit {
+  height: 20px;
+  min-width: 20px;
+  padding: 0 4px;
+  border-radius: var(--radius-sm);
+  font-size: var(--font-size-xs);
+  color: var(--el-text-color-secondary);
+}
+
+.infrix-search-field__submit:hover:not(:disabled) {
+  background: var(--el-fill-color-light);
+}
+</style>

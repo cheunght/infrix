@@ -402,7 +402,7 @@ const userDialogGuard = useUnsavedDialogGuard({
       size="small"
       :saving="departmentSaving"
       :show-close="!departmentSaving"
-      :close-on-click-modal="!departmentSaving"
+      :close-on-click-modal="false"
       :close-on-press-escape="!departmentSaving"
       :close-disabled="departmentSaving"
     >
@@ -424,7 +424,7 @@ const userDialogGuard = useUnsavedDialogGuard({
     />
 
     <DataScopeDialog v-model="showDataScope" :user="scopeUser" :request="context.request" />
-    <FormDialogShell v-model="showUserModal" :title="editingUser ? t('settings.editUser') : t('settings.addUser')" size="large" :saving="userSaving" :show-close="!userSaving" :close-on-click-modal="!userSaving" :close-on-press-escape="!userSaving" :close-disabled="userSaving" :confirm-close="userDialogGuard.confirmClose">
+    <FormDialogShell v-model="showUserModal" :title="editingUser ? t('settings.editUser') : t('settings.addUser')" size="large" :saving="userSaving" :show-close="!userSaving" :close-on-click-modal="false" :close-on-press-escape="!userSaving" :close-disabled="userSaving" :confirm-close="userDialogGuard.confirmClose">
       <el-form ref="userFormRef" :model="userForm" :rules="userFormRules" :validate-on-rule-change="false" label-position="top" class="dialog-grid-form user-account-form" @submit.prevent="saveUser">
         <section class="form-dialog__section">
           <h3 class="form-dialog__section-title">{{ t('overlay.accountInformation') }}</h3>

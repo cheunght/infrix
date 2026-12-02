@@ -84,7 +84,7 @@ async function submitRoom() {
     size="medium"
     :saving="dataCenterSaving"
     :show-close="!dataCenterSaving"
-    :close-on-click-modal="!dataCenterSaving"
+    :close-on-click-modal="false"
     :close-on-press-escape="!dataCenterSaving"
     :close-disabled="dataCenterSaving"
   >
@@ -115,7 +115,7 @@ async function submitRoom() {
     size="medium"
     :saving="roomSaving"
     :show-close="!roomSaving"
-    :close-on-click-modal="!roomSaving"
+    :close-on-click-modal="false"
     :close-on-press-escape="!roomSaving"
     :close-disabled="roomSaving"
   >

@@ -1,4 +1,6 @@
 import { ref, type Ref } from "vue";
+import { ElMessage } from "element-plus/es/components/message/index.mjs";
+import { i18n } from "../i18n";
 import {
   ApiError,
   apiBase,
@@ -111,6 +113,7 @@ export function useApiClient({
         authenticated.value = false;
       },
     });
+    ElMessage.success(String(i18n.global.t("common.downloadStarted")));
   }
 
   function dispose() {

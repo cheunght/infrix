@@ -14,6 +14,7 @@ import ActionDialogShell from "./ActionDialogShell.vue";
 import FieldHelp from "./FieldHelp.vue";
 import FormDialogShell from "./FormDialogShell.vue";
 import StatusTag from "./StatusTag.vue";
+import ActiveFilterBar, { type ActiveFilterChip } from "./ActiveFilterBar.vue";
 import TableIconButton from "./TableIconButton.vue";
 import ToolbarIconButton from "./page/ToolbarIconButton.vue";
 import SearchableSelect, { type SearchableSelectOption } from "./SearchableSelect.vue";
@@ -21,6 +22,7 @@ import type { DataCenter, DictionaryItem, ServerRoom, SparePart, SparePartCatego
 import type { SpareContext } from "../page-context";
 import type { StockOperationType } from "../types";
 import { useUnsavedDialogGuard } from "../composables/useUnsavedDialogGuard";
+import { validateFormAndScroll } from "../form-validation";
 import {
   SPARE_UNIT_OPTIONS,
   STOCK_OPERATION_OPTIONS,
@@ -102,6 +104,36 @@ const activeSpareFilterCount = computed(() =>
   Number(Boolean(spareListDataCenter.value)) +
   Number(Boolean(spareListRoom.value)),
 );
+const activeSpareFilterChips = computed<ActiveFilterChip[]>(() => {
+  const chips: ActiveFilterChip[] = [];
+  if (spareCategory.value) {
+    const item = (spareCategories.value as SparePartCategory[]).find((row) => String(row.id) === spareCategory.value);
+    chips.push({ key: "category", label: `${t("spare.spareType")}: ${item?.name || spareCategory.value}` });
+  }
+  if (spareManufacturer.value) {
+    const item = (manufacturers.value as DictionaryItem[]).find((row) => String(row.id) === spareManufacturer.value);
+    chips.push({ key: "manufacturer", label: `${t("asset.manufacturer")}: ${item?.name || spareManufacturer.value}` });
+  }
+  if (spareListDataCenter.value) {
+    const item = (dataCenters.value as DataCenter[]).find((row) => String(row.id) === spareListDataCenter.value);
+    chips.push({ key: "dataCenter", label: `${t("common.dataCenter")}: ${item?.name || spareListDataCenter.value}` });
+  }
+  if (spareListRoom.value) {
+    const item = (spareRooms.value as ServerRoom[]).find((row) => String(row.id) === spareListRoom.value);
+    chips.push({ key: "room", label: `${t("common.room")}: ${item?.name || spareListRoom.value}` });
+  }
+  return chips;
+});
+
+function removeSpareFilterChip(key: string) {
+  if (key === "category") spareCategory.value = "";
+  else if (key === "manufacturer") spareManufacturer.value = "";
+  else if (key === "dataCenter") {
+    spareListDataCenter.value = "";
+    spareListRoom.value = "";
+  } else if (key === "room") spareListRoom.value = "";
+  searchSpareParts();
+}
 const selectedFilterCategoryOption = computed(() => optionFrom(spareCategories.value as SparePartCategory[], spareFilterDraft.category, mapCategory));
 const selectedFilterManufacturerOption = computed(() => optionFrom(manufacturers.value as DictionaryItem[], spareFilterDraft.manufacturer, mapDictionary));
 const selectedFilterDataCenterOption = computed(() => optionFrom(dataCenters.value as DataCenter[], spareFilterDraft.dataCenter, mapDataCenter));
@@ -126,10 +158,10 @@ const showSpareFilters = ref(false);
 const spareFilterDraft = reactive({ category: "", manufacturer: "", dataCenter: "", room: "" });
 const sparePartFormRef = ref<FormInstance>();
 const sparePartRules = computed<FormRules>(() => ({
-  code: [{ required: true, message: t("validation.required", { field: t("spare.spareCode") }), trigger: "submit" }],
-  name: [{ required: true, message: t("validation.required", { field: t("spare.spareName") }), trigger: "submit" }],
-  category: [{ required: true, message: t("validation.selectRequired", { field: t("spare.spareType") }), trigger: "submit" }],
-  unit: [{ required: true, message: t("validation.selectRequired", { field: t("spare.unit") }), trigger: "submit" }],
+  code: [{ required: true, whitespace: true, message: t("validation.required", { field: t("spare.spareCode") }), trigger: "blur" }],
+  name: [{ required: true, whitespace: true, message: t("validation.required", { field: t("spare.spareName") }), trigger: "blur" }],
+  category: [{ required: true, message: t("validation.selectRequired", { field: t("spare.spareType") }), trigger: "change" }],
+  unit: [{ required: true, message: t("validation.selectRequired", { field: t("spare.unit") }), trigger: "change" }],
   initial_data_center: [{
     validator: (_rule, value, callback) => {
       if (Number(sparePartForm.value.initial_quantity || 0) > 0 && !value) {
@@ -138,7 +170,7 @@ const sparePartRules = computed<FormRules>(() => ({
       }
       callback();
     },
-    trigger: "submit",
+    trigger: "change",
   }],
 }));
 
@@ -310,13 +342,8 @@ function refreshExpandedPart() {
   if (transactionDrawerOpen.value) void loadTransactions();
 }
 async function handleSaveSparePart() {
-  if (!sparePartFormRef.value) return;
-  try {
-    const valid = await sparePartFormRef.value.validate();
-    if (valid) await saveSparePart();
-  } catch {
-    // Element Plus renders field errors; no request is sent when invalid.
-  }
+  if (!(await validateFormAndScroll(sparePartFormRef.value))) return;
+  await saveSparePart();
 }
 function handleSparePartModalOpened() { nextTick(() => sparePartFormRef.value?.clearValidate()); }
 const sparePartDialogGuard = useUnsavedDialogGuard({
@@ -355,6 +382,11 @@ watch(showSpareOperationModal, (open, wasOpen) => { if (!open && wasOpen) refres
         </PageToolbar>
       </template>
       <PageContent surface class="spare-list-content">
+        <ActiveFilterBar
+          :chips="activeSpareFilterChips"
+          @remove="removeSpareFilterChip"
+          @clear="resetSpareFilters"
+        />
         <ResourceState :error="spareListError" @retry="retrySpareList">
           <template #error="{ error }">
             <el-alert :title="t('common.dataLoadFailed')" :description="error" type="error" show-icon :closable="false" />
@@ -366,6 +398,7 @@ watch(showSpareOperationModal, (open, wasOpen) => { if (!open && wasOpen) refres
               <span v-if="spareListLoading">{{ t('common.loadingData') }}</span>
               <el-empty v-else :image-size="56" :description="hasSpareFilters ? t('spare.noMatchingSpares') : t('spare.noSpares')">
                 <el-button v-if="hasSpareFilters" link type="primary" @click="resetSpareFilters">{{ t('common.clearFilters') }}</el-button>
+                <el-button v-else-if="can('spares.manage')" type="primary" size="small" @click="openSparePartModal()">{{ t('spare.addSpare') }}</el-button>
               </el-empty>
             </template>
             <el-table-column type="expand" width="46">
@@ -504,7 +537,7 @@ watch(showSpareOperationModal, (open, wasOpen) => { if (!open && wasOpen) refres
       size="large"
       :saving="spareSaving"
       :error="sparePartFormError"
-      :close-on-click-modal="!spareSaving"
+      :close-on-click-modal="false"
       :close-on-press-escape="!spareSaving"
       :show-close="!spareSaving"
       :close-disabled="spareSaving"

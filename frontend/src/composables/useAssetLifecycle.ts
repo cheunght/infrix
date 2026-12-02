@@ -3,14 +3,14 @@ import { isAbortError } from "../api";
 import { i18n } from "../i18n";
 import { clearFieldError, fieldErrorsToText, normalizeApiError, type ActionMessageType } from "../error-handling";
 import type { Asset, AssetDetail, AssetDisposalInput, AssetBatchAssignmentAction, AssetBatchAssignmentResponse, AssetBatchDeleteResponse } from "../types";
-import type { CapabilityFn, RequestFn } from "../page-context";
+import type { CapabilityFn, ConfirmActionFn, RequestFn } from "../page-context";
 const tr = (key: string, params?: Record<string, unknown>): string => String(params ? i18n.global.t(key, params) : i18n.global.t(key));
 const RESPONSIBILITY_ACTION_FIELDS = ["target_person", "reason"] as const;
 const ASSET_DISPOSAL_FIELDS = ["disposed_on", "reason", "method", "notes"] as const;
 interface AssetLifecycleDeps {
   can: CapabilityFn;
   request: RequestFn;
-  confirmAction: (message: string) => Promise<boolean>;
+  confirmAction: ConfirmActionFn;
   selectedAssetIds: Ref<number[]>;
   refreshList: (force?: boolean) => Promise<boolean>;
   refreshDetail: (id: number) => Promise<unknown>;
@@ -185,7 +185,11 @@ export function useAssetLifecycle(deps: AssetLifecycleDeps) {
 
   async function deleteAsset(asset: Asset) {
     if (!deps.can("assets.manage")) return;
-    if (!(await deps.confirmAction(tr("asset.deleteConfirm", { asset: asset.asset_no })))) return;
+    if (!(await deps.confirmAction(tr("asset.deleteConfirm", { asset: asset.asset_no }), {
+      dangerous: false,
+      title: tr("asset.archiveConfirmTitle"),
+      confirmText: tr("asset.archiveAction"),
+    }))) return;
     try {
       await deps.request(`/assets/${asset.id}/`, { method: "DELETE" });
       deps.selectedAssetIds.value = deps.selectedAssetIds.value.filter((id) => id !== asset.id);
@@ -202,7 +206,11 @@ export function useAssetLifecycle(deps: AssetLifecycleDeps) {
     if (!deps.can("assets.manage")) return;
     const ids = [...deps.selectedAssetIds.value];
     if (!ids.length || assetBatchDeleteSaving.value) return;
-    if (!(await deps.confirmAction(tr("asset.batchDeleteConfirm", { count: ids.length })))) return;
+    if (!(await deps.confirmAction(tr("asset.batchDeleteConfirm", { count: ids.length }), {
+      dangerous: false,
+      title: tr("asset.archiveConfirmTitle"),
+      confirmText: tr("asset.archiveAction"),
+    }))) return;
     assetBatchDeleteSaving.value = true;
     assetBatchDeleteResult.value = null;
     showAssetBatchDeleteResult.value = false;

@@ -288,6 +288,7 @@ function handleRoomCommand(row: LocationTreeRow, command: string) {
           <span v-if="locationManagementLoading">{{ t('common.loadingData') }}</span>
           <el-empty v-else :image-size="56" :description="emptyDescription">
             <el-button v-if="hasLocationFilters" link type="primary" @click="context.resetLocationFilters">{{ t('common.clearFilters') }}</el-button>
+            <el-button v-else-if="can('racks.manage')" type="primary" size="small" @click="context.openDataCenterModal()">{{ t('location.createDataCenter') }}</el-button>
           </el-empty>
         </template>
         <el-table-column :label="t('common.name')" min-width="210">

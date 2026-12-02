@@ -137,7 +137,7 @@ async function submitProfile() {
     class="profile-settings-dialog"
     :loading="profileLoading"
     :show-close="!profileSaving"
-    :close-on-click-modal="!profileSaving"
+    :close-on-click-modal="false"
     :close-on-press-escape="!profileSaving"
     :close-disabled="profileSaving"
   >
@@ -212,7 +212,7 @@ async function submitProfile() {
     :pending="passwordSaving"
     :error="passwordError"
     :show-close="!passwordChangeRequired && !passwordSaving"
-    :close-on-click-modal="!passwordChangeRequired && !passwordSaving"
+    :close-on-click-modal="false"
     :close-on-press-escape="!passwordChangeRequired && !passwordSaving"
     :close-disabled="passwordSaving"
   >

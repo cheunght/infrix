@@ -99,6 +99,7 @@ const {
           <span v-if="taskListLoading">{{ t('common.loadingData') }}</span>
           <el-empty v-else-if="!taskListError" :image-size="56" :description="taskHasFilters ? t('inventory.noMatchingTasks') : t('inventory.noTasks')">
             <el-button v-if="taskHasFilters" link type="primary" @click="resetTaskFilters">{{ t('common.clearFilters') }}</el-button>
+            <el-button v-else-if="can('inventory.manage')" type="primary" size="small" :loading="taskCreating" @click="openNewTask">{{ t('inventory.addTask') }}</el-button>
           </el-empty>
           <span v-else />
         </template>

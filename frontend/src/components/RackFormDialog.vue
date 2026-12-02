@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
+import { validateFormAndScroll } from "../form-validation";
 import type { FormInstance, FormRules } from "element-plus";
 import type { Rack, RackFormState, ServerRoom } from "../types";
 import type { RackManagementContext } from "../page-context";
@@ -113,8 +114,7 @@ function closeDialog() {
 async function submitRack() {
   if (rackSaving.value || !formRef.value) return;
   clearRackFormErrors();
-  const valid = await formRef.value.validate().catch(() => false);
-  if (valid === false) return;
+  if (!(await validateFormAndScroll(formRef.value))) return;
   await saveRack();
 }
 
@@ -129,7 +129,7 @@ watch(showRackModal, (open) => {
     :title="editingRack ? t('rackForm.editTitle') : t('rackForm.createTitle')"
     size="medium"
     :saving="rackSaving"
-    :close-on-click-modal="!rackSaving"
+    :close-on-click-modal="false"
     :close-on-press-escape="!rackSaving"
     :show-close="!rackSaving"
     :close-disabled="rackSaving"
