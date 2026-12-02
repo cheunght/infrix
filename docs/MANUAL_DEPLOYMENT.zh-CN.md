@@ -39,7 +39,7 @@ python3 -m venv /opt/infrix/backend/.venv
 
 ### Node.js 和 npm
 
-从源码构建前端需要 Node.js 20、22 或 24+ 和 npm：
+从源码构建前端需要 Node.js 22 或 24+ 和 npm：
 
 ```bash
 cd /opt/infrix/frontend

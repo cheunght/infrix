@@ -556,15 +556,17 @@ node_major=0
 if command -v node >/dev/null 2>&1; then
   node_major="$(env -u NODE_OPTIONS node --version | sed 's/^v//' | cut -d. -f1)"
 fi
-if [[ "$node_major" -ne 20 && "$node_major" -ne 22 && "$node_major" -lt 24 ]] || ! command -v npm >/dev/null 2>&1; then
-  dnf module reset -y nodejs || true
-  if ! dnf module enable -y nodejs:22; then
-    dnf module enable -y nodejs:20 || true
+if [[ "$node_major" -ne 22 && "$node_major" -lt 24 ]]; then
+  if [[ "$node_major" == 0 ]] || ! dnf module switch-to -y nodejs:22; then
+    dnf module reset -y nodejs || true
+    dnf module enable -y nodejs:22
   fi
   dnf install -y nodejs npm
+elif ! command -v npm >/dev/null 2>&1; then
+  dnf install -y npm
 fi
 node_major="$(env -u NODE_OPTIONS node --version | sed 's/^v//' | cut -d. -f1)"
-[[ "$node_major" -eq 20 || "$node_major" -eq 22 || "$node_major" -ge 24 ]] || fail "Node.js 版本必须为 20、22 或 >= 24，当前为 $(env -u NODE_OPTIONS node --version)。"
+[[ "$node_major" -eq 22 || "$node_major" -ge 24 ]] || fail "Node.js 版本必须为 22 或 >= 24，当前为 $(env -u NODE_OPTIONS node --version)。"
 command -v npm >/dev/null 2>&1 || fail "未找到 npm。"
 
 # 受限内存的 Rocky VM 可能让 Node.js 自动将 V8 堆上限压到约 512 MB，

@@ -501,9 +501,7 @@ def _batch_error_code(error, fallback):
 
 
 class PersonViewSet(SharedReferenceWriteMixin, AuditedModelViewSetMixin, ScopedModelViewSet):
-    queryset = Person.objects.select_related("department", "account").annotate(
-        asset_count=Count("assigned_assets", distinct=True),
-    ).order_by("name", "employee_no", "id")
+    queryset = Person.objects.select_related("department", "account").order_by("name", "employee_no", "id")
     serializer_class = PersonSerializer
     permission_classes = [BusinessRolePermission]
     permission_resource = "settings"
@@ -561,6 +559,11 @@ class PersonViewSet(SharedReferenceWriteMixin, AuditedModelViewSetMixin, ScopedM
             )
         else:
             queryset = super().get_queryset()
+            user = self.request.user
+            if scope_for(user).global_read and (can(user, "assets.view") or can(user, "assets.manage")):
+                queryset = queryset.annotate(asset_count=Count(
+                    "assigned_assets", filter=Q(assigned_assets__archived_at__isnull=True),
+                ))
         if self.action in {"retrieve", "update", "partial_update", "destroy", "assets", "handoff"}:
             return queryset
         active = self.request.query_params.get("is_active", "true").strip().lower()
@@ -587,7 +590,8 @@ class PersonViewSet(SharedReferenceWriteMixin, AuditedModelViewSetMixin, ScopedM
     def assets(self, request, pk=None):
         person = self.get_object()
         base_qs = Asset.objects.filter(assigned_person_id=person.pk)
-        total_assigned_count = base_qs.count()
+        asset_scope = scope_for(request.user)
+        can_handoff = asset_scope.global_write and can(request.user, "assets.manage")
         visible_qs = visible_assets(
             request,
             base_qs.select_related(
@@ -604,7 +608,6 @@ class PersonViewSet(SharedReferenceWriteMixin, AuditedModelViewSetMixin, ScopedM
             ),
         ).order_by("asset_no", "id")
         visible_count = visible_qs.count()
-        restricted_count = max(0, total_assigned_count - visible_count)
 
         search = request.query_params.get("search", "").strip()
         if search:
@@ -655,15 +658,16 @@ class PersonViewSet(SharedReferenceWriteMixin, AuditedModelViewSetMixin, ScopedM
                 "model_name": model_name,
                 "location_label": location_label,
                 "has_open_fault": bool(asset.has_open_fault),
-                "can_handoff": not bool(block_reason),
+                "can_handoff": can_handoff and not block_reason,
                 "block_reason": block_reason,
             })
 
         return Response({
             "person": PersonSerializer(person, context=self.get_serializer_context()).data,
-            "total_assigned_count": total_assigned_count,
+            "total_assigned_count": visible_count,
             "visible_count": visible_count,
-            "restricted_count": restricted_count,
+            "restricted_count": 0,
+            "scope_restricted": not asset_scope.global_read,
             "results": rows,
         })
 

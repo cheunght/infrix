@@ -52,7 +52,7 @@ Do not install application requirements into the system Python or use
 
 ### Node.js and npm
 
-Building the frontend from source requires npm and Node.js 20, 22, or 24+:
+Building the frontend from source requires npm and Node.js 22 or 24+:
 
 ```bash
 cd /opt/infrix/frontend

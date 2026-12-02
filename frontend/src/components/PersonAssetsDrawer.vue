@@ -34,8 +34,7 @@ const loadError = ref("");
 const loadedPerson = ref<Person | null>(null);
 const assets = ref<PersonAssetItem[]>([]);
 const totalAssignedCount = ref(0);
-const visibleCount = ref(0);
-const restrictedCount = ref(0);
+const scopeRestricted = ref(false);
 const searchKeyword = ref("");
 const selectedIds = ref<number[]>([]);
 
@@ -84,16 +83,17 @@ const filteredAssets = computed(() => {
 
 const handoffableAssets = computed(() => assets.value.filter((item) => item.can_handoff));
 const blockedAssetsCount = computed(() => assets.value.filter((item) => !item.can_handoff).length);
+const maxHandoffAssets = 100;
 
 const handoffTargetIds = computed(() => {
   if (selectedIds.value.length) return selectedIds.value;
-  return handoffableAssets.value.map((item) => item.id);
+  return handoffableAssets.value.slice(0, maxHandoffAssets).map((item) => item.id);
 });
 
 const handoffButtonLabel = computed(() =>
   selectedIds.value.length
     ? t("personHandoff.handoffSelected", { count: selectedIds.value.length })
-    : t("personHandoff.handoffAll", { count: handoffableAssets.value.length }),
+    : t(handoffableAssets.value.length > maxHandoffAssets ? "personHandoff.handoffBatch" : "personHandoff.handoffAll", { count: handoffTargetIds.value.length }),
 );
 
 const failedResults = computed(() =>
@@ -101,7 +101,7 @@ const failedResults = computed(() =>
 );
 
 const canSubmitHandoff = computed(() => {
-  if (handoffSaving.value || !handoffTargetIds.value.length) return false;
+  if (handoffSaving.value || !handoffTargetIds.value.length || handoffTargetIds.value.length > maxHandoffAssets) return false;
   if (handoffAction.value === "transfer") {
     const parsed = Number(targetPersonId.value);
     return Number.isSafeInteger(parsed) && parsed > 0 && parsed !== activePerson.value?.id;
@@ -126,8 +126,7 @@ async function loadPersonAssets() {
     loadedPerson.value = response.person;
     assets.value = response.results || [];
     totalAssignedCount.value = response.total_assigned_count ?? assets.value.length;
-    visibleCount.value = response.visible_count ?? assets.value.length;
-    restrictedCount.value = response.restricted_count ?? 0;
+    scopeRestricted.value = Boolean(response.scope_restricted || response.restricted_count);
   } catch (error) {
     if (seq !== requestSequence) return;
     loadError.value = normalizeApiError(error).message || t("personHandoff.loadFailed");
@@ -139,14 +138,19 @@ async function loadPersonAssets() {
 watch(
   [() => props.modelValue, () => props.person?.id],
   ([open, personId]) => {
+    loadedPerson.value = null;
+    assets.value = [];
+    totalAssignedCount.value = 0;
+    scopeRestricted.value = false;
+    loading.value = false;
+    loadError.value = "";
+    selectedIds.value = [];
+    handoffResult.value = null;
+    showHandoffDialog.value = false;
+    requestSequence++;
     if (open && personId) {
       searchKeyword.value = "";
-      handoffResult.value = null;
       void loadPersonAssets();
-    } else if (!open) {
-      selectedIds.value = [];
-      handoffResult.value = null;
-      showHandoffDialog.value = false;
     }
   },
   { immediate: true },
@@ -175,7 +179,7 @@ function mapPersonOption(item: Record<string, unknown>): SearchableSelectOption 
 }
 
 function openHandoffDialog() {
-  if (!canManageAssets.value || !handoffTargetIds.value.length) return;
+  if (!canManageAssets.value || !handoffTargetIds.value.length || handoffTargetIds.value.length > maxHandoffAssets) return;
   handoffAction.value = "transfer";
   targetPersonId.value = "";
   handoffReason.value = "";
@@ -219,8 +223,10 @@ async function submitHandoff() {
         body: JSON.stringify(payload),
       },
     );
-    showHandoffDialog.value = false;
-    handoffResult.value = result;
+    if (props.modelValue && props.person?.id === person.id) {
+      showHandoffDialog.value = false;
+      handoffResult.value = result;
+    }
 
     if (result.failed === 0 && !result.disable_blocked_reason) {
       props.context.actionMessageType.value = "success";
@@ -238,9 +244,11 @@ async function submitHandoff() {
     }
 
     emit("updated");
-    await loadPersonAssets();
+    if (props.modelValue && props.person?.id === person.id) await loadPersonAssets();
   } catch (error) {
-    handoffError.value = normalizeApiError(error).message || t("personHandoff.submitFailed");
+    if (props.modelValue && props.person?.id === person.id) {
+      handoffError.value = normalizeApiError(error).message || t("personHandoff.submitFailed");
+    }
   } finally {
     handoffSaving.value = false;
   }
@@ -289,18 +297,18 @@ function triggerDisableNow() {
 
     <div class="person-assets-drawer__body">
       <el-alert
-        v-if="offboardingMode && activePerson?.is_active && totalAssignedCount > 0"
+        v-if="offboardingMode && !scopeRestricted && activePerson?.is_active && totalAssignedCount > 0"
         type="warning"
         show-icon
         :closable="false"
         :title="t('personHandoff.offboardingBanner', { count: totalAssignedCount })"
       />
       <el-alert
-        v-if="restrictedCount > 0"
+        v-if="scopeRestricted"
         type="info"
         show-icon
         :closable="false"
-        :title="t('personHandoff.restrictedHint', { count: restrictedCount })"
+        :title="t('personHandoff.visibleScopeHint')"
       />
       <el-alert
         v-if="handoffResult && (failedResults.length > 0 || handoffResult.disable_blocked_reason)"
@@ -337,7 +345,10 @@ function triggerDisableNow() {
       <template v-else>
         <div class="person-assets-drawer__toolbar">
           <div class="person-assets-drawer__summary">
-            <span>{{ t('personHandoff.summaryTotal', { count: totalAssignedCount }) }}</span>
+            <span>{{ t(scopeRestricted ? 'personHandoff.summaryVisible' : 'personHandoff.summaryTotal', { count: totalAssignedCount }) }}</span>
+            <span v-if="selectedIds.length > maxHandoffAssets" class="person-assets-drawer__blocked-hint">
+              {{ t('personHandoff.handoffLimit', { count: maxHandoffAssets }) }}
+            </span>
             <span v-if="blockedAssetsCount > 0" class="person-assets-drawer__blocked-hint">
               {{ t('personHandoff.blockedCountHint', { count: blockedAssetsCount }) }}
             </span>
@@ -356,6 +367,7 @@ function triggerDisableNow() {
               v-if="canManageAssets && handoffableAssets.length > 0"
               type="primary"
               size="small"
+              :disabled="selectedIds.length > maxHandoffAssets"
               @click="openHandoffDialog"
             >
               {{ handoffButtonLabel }}
@@ -417,7 +429,7 @@ function triggerDisableNow() {
           :description="searchKeyword.trim() ? t('common.noMatching', { resource: t('asset.title') }) : t('personHandoff.noAssets')"
         >
           <el-button
-            v-if="offboardingMode && activePerson?.is_active && canManagePeople && totalAssignedCount === 0"
+            v-if="offboardingMode && !scopeRestricted && activePerson?.is_active && canManagePeople && totalAssignedCount === 0"
             type="warning"
             @click="triggerDisableNow"
           >

@@ -41,10 +41,11 @@ async function loadSummary() {
     const query = params.toString();
     const url = query ? `/fault-events/summary/?${query}` : "/fault-events/summary/";
     const data = await props.request<RepairAnalyticsSummary>(url, { signal: nextController.signal });
-    if (seq !== reqSeq) return;
-    summary.value = data;
+    if (seq !== reqSeq || nextController.signal.aborted) return;
+    summary.value = data && Array.isArray(data.top_models) && Array.isArray(data.monthly_trend) ? data : null;
   } catch (error) {
     if (seq !== reqSeq || isAbortError(error)) return;
+    summary.value = null;
   } finally {
     if (seq === reqSeq) {
       loading.value = false;

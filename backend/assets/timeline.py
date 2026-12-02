@@ -349,7 +349,7 @@ def _event_type(log: AuditLog, payload: Mapping[str, Any]) -> str:
         return "lifecycle"
     if log.action in {"assign", "return", "transfer"} or extra.get("source") == "asset_assignment":
         return "assignment"
-    if extra.get("source") in {"fault_status_sync", "repair_record", "fault_event"} or any(
+    if log.action == "maintenance_renew" or extra.get("source") in {"fault_status_sync", "repair_record", "fault_event"} or any(
         key in extra for key in ("fault_id", "repair_id")
     ):
         return "maintenance"

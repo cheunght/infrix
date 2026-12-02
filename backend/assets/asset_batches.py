@@ -9,7 +9,7 @@ from rest_framework.exceptions import APIException, PermissionDenied, Validation
 
 from .asset_writes import _require_manager, archive_asset, assign_asset, return_asset, transfer_asset
 from .audit import asset_audit_snapshot, model_snapshot, write_audit_log
-from .data_scope import scoped
+from .data_scope import require_object, scoped
 from .models import Asset, AssetTag, DataCenter, MaintenanceContract, Person, Rack, ServerRoom, Tag
 from .organization_access import can
 from .physical_location import clear_asset_placement, lock_asset_location, place_asset
@@ -464,6 +464,7 @@ def batch_renew_maintenance(request, validated):
                 if not scoped(Asset.objects.filter(pk=asset_id), user=request.user, write=True).exists():
                     raise Asset.DoesNotExist
                 instance = Asset.objects.select_for_update().get(pk=asset_id)
+                require_object(instance, user=request.user)
                 asset_no = instance.asset_no
                 if instance.status == "retired":
                     raise DRFValidationError({"detail": "报废资产不支持续保", "code": "RETIRED_ASSET"})
@@ -477,7 +478,10 @@ def batch_renew_maintenance(request, validated):
                         base_date = existing.expiry_date
                     else:
                         base_date = explicit_start or today
-                    new_expiry = _add_months(base_date, extend_months)
+                    try:
+                        new_expiry = _add_months(base_date, extend_months)
+                    except ValueError as exc:
+                        raise DRFValidationError({"expiry_date": "续保后的到期日超出支持范围"}) from exc
 
                 if explicit_start is not None:
                     new_start = explicit_start

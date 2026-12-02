@@ -632,6 +632,7 @@ export type PersonAssetsResponse = {
   total_assigned_count: number;
   visible_count: number;
   restricted_count: number;
+  scope_restricted?: boolean;
   results: PersonAssetItem[];
 };
 export type PersonHandoffResultItem = {
