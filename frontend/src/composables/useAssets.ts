@@ -951,7 +951,7 @@ export function useAssets(deps: AssetsDeps) {
     const available = new Map(assetFilterCustomFieldSchema.value.map((field) => [field.key, field]));
     const validFilters = appliedCustomFilters.value.filter((filter) => {
       const field = available.get(filter.fieldKey);
-      return Boolean(field && filter.value.trim() && CUSTOM_FIELD_FILTER_OPERATORS[field.field_type]?.includes(filter.operator));
+      return Boolean(field && String(filter.value ?? "").trim() && CUSTOM_FIELD_FILTER_OPERATORS[field.field_type]?.includes(filter.operator));
     });
     const validKeys = new Set(validFilters.map((filter) => `custom__${filter.fieldKey}__${filter.operator}`));
     const invalidKeys = Array.from(assetCustomFilterQueryKeys).filter((key) => !validKeys.has(key));
@@ -992,10 +992,11 @@ export function useAssets(deps: AssetsDeps) {
     };
     const currentKeys = new Set<string>();
     for (const filter of assetFilterCustomSchemaLoaded.value ? appliedCustomFilters.value : []) {
-      if (!filter.fieldKey || !filter.value.trim()) continue;
+      const value = String(filter.value ?? "").trim();
+      if (!filter.fieldKey || !value) continue;
       const key = `custom__${filter.fieldKey}__${filter.operator}`;
       currentKeys.add(key);
-      updates[key] = filter.value.trim();
+      updates[key] = value;
     }
     for (const key of assetCustomFilterQueryKeys) {
       if (!currentKeys.has(key)) updates[key] = undefined;
@@ -1037,8 +1038,9 @@ export function useAssets(deps: AssetsDeps) {
     if (ordering) params.set("ordering", ordering);
     if (assetFilterCustomSchemaLoaded.value) {
       for (const filter of appliedCustomFilters.value) {
-        if (filter.fieldKey && filter.value.trim()) {
-          params.append(`custom__${filter.fieldKey}__${filter.operator}`, filter.value.trim());
+        const value = String(filter.value ?? "").trim();
+        if (filter.fieldKey && value) {
+          params.append(`custom__${filter.fieldKey}__${filter.operator}`, value);
         }
       }
     }
@@ -2561,8 +2563,9 @@ export function useAssets(deps: AssetsDeps) {
     clearAssetSelection();
     const deduped = new Map<string, AssetCustomFilter>();
     for (const filter of filters) {
-      if (!filter.fieldKey || !filter.value.trim()) continue;
-      deduped.set(`${filter.fieldKey}__${filter.operator}`, { ...filter, value: filter.value.trim() });
+      const value = String(filter.value ?? "").trim();
+      if (!filter.fieldKey || !value) continue;
+      deduped.set(`${filter.fieldKey}__${filter.operator}`, { ...filter, value });
     }
     appliedCustomFilters.value = Array.from(deduped.values()).slice(0, MAX_DYNAMIC_ASSET_FILTERS);
     draftCustomFilters.value = appliedCustomFilters.value.map((filter) => ({ ...filter }));

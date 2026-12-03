@@ -78,15 +78,17 @@ const availableLabel = computed(
     :error="o.searchError"
     size="large"
   >
-    <SearchField
-      v-model="o.search"
-      :placeholder="t('rackOps.searchPlaceholder')"
-      :loading="o.finding"
-      @search="o.searchAssets(1)"
-    />
-    <el-button :loading="o.finding" @click="o.searchAssets(1)">{{
-      t("common.search")
-    }}</el-button>
+    <div class="rack-find-asset-bar">
+      <SearchField
+        v-model="o.search"
+        :placeholder="t('rackOps.searchPlaceholder')"
+        :loading="o.finding"
+        @search="o.searchAssets(1)"
+      />
+      <el-button :loading="o.finding" @click="o.searchAssets(1)">{{
+        t("common.search")
+      }}</el-button>
+    </div>
     <PagedTable
       :current-page="o.searchPage"
       :page-size="20"

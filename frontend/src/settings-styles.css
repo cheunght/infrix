@@ -1191,32 +1191,12 @@
 .backup-restore-results {
   min-width: 0;
   max-width: 100%;
-  overflow-x: hidden;
 }
 
 .backup-restore-table {
   width: 100%;
   max-width: 100%;
   min-width: 0;
-  overflow: hidden;
-}
-
-.backup-restore-table .el-table__inner-wrapper,
-.backup-restore-table .el-table__header-wrapper,
-.backup-restore-table .el-table__body-wrapper {
-  box-sizing: border-box;
-  max-width: 100%;
-  min-width: 0;
-  overflow-x: hidden !important;
-}
-
-.backup-restore-table .el-table__header,
-.backup-restore-table .el-table__body {
-  box-sizing: border-box;
-  width: 100% !important;
-  max-width: 100%;
-  min-width: 0 !important;
-  table-layout: fixed;
 }
 
 .backup-restore-table .cell {

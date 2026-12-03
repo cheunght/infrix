@@ -172,7 +172,7 @@ function clearFilters() {
             <el-button v-if="hasFilters" link type="primary" @click="clearFilters">{{ t("common.clearFilters") }}</el-button>
           </el-empty>
         </template>
-        <el-table-column :label="t('settings.personName')" min-width="180" show-overflow-tooltip>
+        <el-table-column :label="t('settings.personName')" min-width="115" show-overflow-tooltip>
           <template #default="{ row }">
             <div class="person-name-cell">
               <el-button
@@ -189,22 +189,22 @@ function clearFilters() {
             </div>
           </template>
         </el-table-column>
-        <el-table-column :label="t('settings.personDepartment')" min-width="150" show-overflow-tooltip>
+        <el-table-column :label="t('settings.personDepartment')" min-width="88" show-overflow-tooltip>
           <template #default="{ row }">{{ row.department_name || "—" }}</template>
         </el-table-column>
-        <el-table-column prop="organization" :label="t('settings.personOrganization')" min-width="160" show-overflow-tooltip>
+        <el-table-column prop="organization" :label="t('settings.personOrganization')" min-width="88" show-overflow-tooltip>
           <template #default="{ row }">{{ row.organization || "—" }}</template>
         </el-table-column>
-        <el-table-column prop="contact" :label="t('settings.personContact')" min-width="150" show-overflow-tooltip>
+        <el-table-column prop="contact" :label="t('settings.personContact')" min-width="88" show-overflow-tooltip>
           <template #default="{ row }">{{ row.contact || "—" }}</template>
         </el-table-column>
-        <el-table-column :label="t('settings.personEmail')" min-width="210" show-overflow-tooltip>
+        <el-table-column :label="t('settings.personEmail')" min-width="125" show-overflow-tooltip>
           <template #default="{ row }">{{ emailLabel(row) }}</template>
         </el-table-column>
-        <el-table-column :label="t('settings.personAccount')" min-width="150" show-overflow-tooltip>
+        <el-table-column :label="t('settings.personAccount')" min-width="110" show-overflow-tooltip>
           <template #default="{ row }">{{ accountLabel(row) }}</template>
         </el-table-column>
-        <el-table-column prop="asset_count" :label="t('settings.personAssets')" width="96" align="center">
+        <el-table-column prop="asset_count" :label="t('settings.personAssets')" width="116" align="center">
           <template #default="{ row }">
             <el-button
               v-if="canViewAssets"
@@ -218,12 +218,12 @@ function clearFilters() {
             <span v-else>{{ row.asset_count || 0 }}</span>
           </template>
         </el-table-column>
-        <el-table-column :label="t('common.status')" width="112">
+        <el-table-column :label="t('common.status')" width="94">
           <template #default="{ row }">
             <StatusTag :tone="row.is_active ? 'success' : 'info'" :label="row.is_active ? t('status.active') : t('status.inactive')" />
           </template>
         </el-table-column>
-        <el-table-column v-if="canManage" :label="t('common.operation')" width="116" fixed="right">
+        <el-table-column v-if="canManage" :label="t('common.operation')" width="120" fixed="right">
           <template #default="{ row }">
             <div class="ep-table-actions">
               <el-button-group>

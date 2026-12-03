@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
+import { ASSET_STATUS_OPTIONS, businessOptionLabel } from "../business-enums";
 import { normalizeApiError } from "../error-handling";
+import { useUnsavedDialogGuard } from "../composables/useUnsavedDialogGuard";
 import type { RequestFn } from "../page-context";
 import type {
   Asset,
@@ -31,9 +33,13 @@ const emit = defineEmits<{
 
 const { t } = useI18n();
 
-type ChangeKey = "model" | "location" | "tags" | "purpose";
+const BULK_STATUS_OPTIONS = ASSET_STATUS_OPTIONS.filter((option) =>
+  ["in_use", "in_stock", "idle"].includes(option.value),
+);
 
 const form = reactive({
+  statusEnabled: false,
+  statusValue: "in_stock" as "in_use" | "in_stock" | "idle",
   modelEnabled: false,
   modelMode: "set" as "set" | "clear",
   modelId: "",
@@ -69,6 +75,7 @@ const result = ref<AssetBulkEditResponse | null>(null);
 
 const selectedCount = computed(() => props.selectedAssets.length);
 const enabledChangeCount = computed(() => [
+  form.statusEnabled,
   form.modelEnabled,
   form.locationEnabled,
   form.tagsEnabled,
@@ -87,6 +94,9 @@ function selectedOptionLabel(option: SearchableSelectOption | null, fallback: st
 
 const changeSummary = computed(() => {
   const summary: string[] = [];
+  if (form.statusEnabled) {
+    summary.push(`${t("asset.bulkEditStatus")} → ${businessOptionLabel(ASSET_STATUS_OPTIONS, form.statusValue)}`);
+  }
   if (form.modelEnabled) {
     summary.push(form.modelMode === "set"
       ? `${t("asset.bulkEditModel")} → ${selectedOptionLabel(selectedModelOption.value, form.modelId)}`
@@ -217,6 +227,8 @@ function handleTags(value: SearchableSelectValue | SearchableSelectValue[] | nul
 
 function resetForm() {
   Object.assign(form, {
+    statusEnabled: false,
+    statusValue: "in_stock",
     modelEnabled: false,
     modelMode: "set",
     modelId: "",
@@ -258,6 +270,7 @@ function validationError(): string {
     if (form.modelMode === "clear" && !form.clearDeviceTypeId) return t("asset.bulkEditDeviceTypeRequired");
   }
   if (form.locationEnabled && form.locationAction === "set") {
+    if (selectedCount.value > 1) return t("asset.bulkEditMultiAssetSlotConflict");
     if (!form.dataCenterId || !form.roomId || !form.rackId) return t("asset.bulkEditLocationRequired");
     const start = Number(form.startU);
     const end = Number(form.endU);
@@ -268,6 +281,10 @@ function validationError(): string {
 
 function buildChanges() {
   return {
+    status: {
+      enabled: form.statusEnabled,
+      value: form.statusValue,
+    },
     model: {
       enabled: form.modelEnabled,
       mode: form.modelMode,
@@ -330,13 +347,31 @@ async function submit() {
   }
 }
 
+const bulkEditGuard = useUnsavedDialogGuard({
+  visible: computed({
+    get: () => props.modelValue && step.value === "form",
+    set: (value) => {
+      if (!value) emit("update:modelValue", false);
+    },
+  }),
+  saving: pending,
+  snapshot: () => JSON.stringify(form),
+});
+
 function close() {
   if (pending.value) return;
+  if (step.value === "form") {
+    void bulkEditGuard.requestClose(() => emit("update:modelValue", false));
+    return;
+  }
   emit("update:modelValue", false);
 }
 
 watch(() => props.modelValue, (open) => {
-  if (open) resetForm();
+  if (open) {
+    resetForm();
+    bulkEditGuard.resetBaseline();
+  }
 });
 
 const modelQuery = computed(() => ({ is_active: true }));
@@ -359,8 +394,8 @@ const rackQuery = computed(() => ({ is_active: true, room: form.roomId || undefi
     :show-close="!pending"
     :close-on-click-modal="false"
     :close-on-press-escape="!pending"
+    :confirm-close="bulkEditGuard.confirmClose"
     @update:model-value="emit('update:modelValue', $event)"
-    @close="close"
   >
     <template v-if="step === 'form'">
       <div class="bulk-edit-asset__selected" aria-live="polite">
@@ -379,12 +414,24 @@ const rackQuery = computed(() => ({ is_active: true, room: form.roomId || undefi
       </div>
 
       <div class="bulk-edit-asset__fields">
+        <section class="bulk-edit-asset__field" :class="{ 'is-enabled': form.statusEnabled }">
+          <label class="bulk-edit-asset__check"><input v-model="form.statusEnabled" type="checkbox" /><span>{{ t('asset.bulkEditStatus') }}</span></label>
+          <div v-if="form.statusEnabled" class="bulk-edit-asset__controls">
+            <el-radio-group v-model="form.statusValue" size="small">
+              <el-radio-button v-for="option in BULK_STATUS_OPTIONS" :key="option.value" :label="option.value">
+                {{ businessOptionLabel(ASSET_STATUS_OPTIONS, option.value) }}
+              </el-radio-button>
+            </el-radio-group>
+            <p class="bulk-edit-asset__hint">{{ t('asset.bulkEditStatusHint') }}</p>
+          </div>
+        </section>
+
         <section class="bulk-edit-asset__field" :class="{ 'is-enabled': form.modelEnabled }">
           <label class="bulk-edit-asset__check"><input v-model="form.modelEnabled" type="checkbox" /><span>{{ t('asset.bulkEditModel') }}</span></label>
           <div v-if="form.modelEnabled" class="bulk-edit-asset__controls">
             <el-radio-group v-model="form.modelMode" size="small">
               <el-radio-button label="set">{{ t('asset.bulkEditSet') }}</el-radio-button>
-              <el-radio-button label="clear">{{ t('asset.bulkEditLocationClear') }}</el-radio-button>
+              <el-radio-button label="clear">{{ t('asset.bulkEditClear') }}</el-radio-button>
             </el-radio-group>
             <SearchableSelect
               v-if="form.modelMode === 'set'"
@@ -435,7 +482,7 @@ const rackQuery = computed(() => ({ is_active: true, room: form.roomId || undefi
           <div v-if="form.locationEnabled" class="bulk-edit-asset__controls">
             <el-radio-group v-model="form.locationAction" size="small">
               <el-radio-button label="set">{{ t('asset.bulkEditSet') }}</el-radio-button>
-              <el-radio-button label="clear">{{ t('asset.bulkEditClear') }}</el-radio-button>
+              <el-radio-button label="clear">{{ t('asset.bulkEditLocationClear') }}</el-radio-button>
             </el-radio-group>
             <template v-if="form.locationAction === 'set'">
               <SearchableSelect

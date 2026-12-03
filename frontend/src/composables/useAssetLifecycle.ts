@@ -248,12 +248,17 @@ export function useAssetLifecycle(deps: AssetLifecycleDeps) {
   async function batchAssignAssets(
     action: AssetBatchAssignmentAction,
     assetIds: number[],
-    targetPersonId: number,
+    targetPersonId: number | null,
     reason: string,
   ): Promise<boolean> {
     if (!deps.can("assets.manage") || assetBatchAssignmentSaving.value) return false;
     const ids = Array.from(new Set(assetIds));
-    if (!ids.length || ids.length > 100 || !Number.isSafeInteger(targetPersonId) || targetPersonId <= 0) {
+    const requiresPerson = action !== "return";
+    if (
+      !ids.length ||
+      ids.length > 100 ||
+      (requiresPerson && (!Number.isSafeInteger(targetPersonId) || (targetPersonId ?? 0) <= 0))
+    ) {
       assetBatchAssignmentError.value = ids.length > 100
         ? tr("asset.batchAssignmentLimit")
         : tr("asset.selectPerson");
@@ -265,15 +270,16 @@ export function useAssetLifecycle(deps: AssetLifecycleDeps) {
     assetBatchAssignmentResult.value = null;
     showAssetBatchAssignmentResult.value = false;
     try {
+      const payload: Record<string, unknown> = {
+        ids,
+        action,
+        reason: reason.trim(),
+      };
+      if (requiresPerson) payload.target_person = targetPersonId;
       const result = await deps.request<AssetBatchAssignmentResponse>("/assets/batch-assignment/", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          ids,
-          action,
-          target_person: targetPersonId,
-          reason: reason.trim(),
-        }),
+        body: JSON.stringify(payload),
       });
       assetBatchAssignmentResult.value = result;
       const succeededIds = result.results.filter((item) => item.success).map((item) => item.id);

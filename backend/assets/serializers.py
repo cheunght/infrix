@@ -18,7 +18,14 @@ import re
 from .asset_retention import active_asset_for_update
 from .models import AssetModel, AuditLog, Asset, AssetAssignmentEvent, AssetCustomValue, AssetDisposal, AssetNetworkAddress, AssetTag, Attachment, CustomField, CustomFieldOption, CustomFieldSet, CustomFieldSetItem, DataCenter, Department, DeviceType, DirectoryIdentity, FaultEvent, InventoryItem, InventoryTask, MaintenanceContract, Manufacturer, NotificationDelivery, Person, PersonalAccessToken, ProcurementRecord, Rack, RackUnitAllocation, RepairPartUsage, RepairRecord, ServerRoom, SoftwareLicense, SparePart, SparePartCategory, SpareStock, SpareStockTransaction, SystemSetting, Tag, UserSecurityProfile, DEFAULT_ASSET_STATUS_CHOICES, SYSTEM_CURRENCY_CHOICES, SYSTEM_DATE_FORMAT_CHOICES, SYSTEM_LOCALE_CHOICES, SMTP_SECURITY_MODE_CHOICES
 from .inventory_writes import inventory_task_can_delete, validate_inventory_resolution_request
-from .fieldsets import fieldset_items_queryset, raise_if_fieldset_conflicts, replace_fieldset_items, resolve_fieldset, validate_fieldset_items
+from .fieldsets import (
+    fieldset_items_queryset,
+    raise_if_fieldset_conflicts,
+    replace_fieldset_items,
+    resolve_effective_field_items,
+    resolve_fieldset,
+    validate_fieldset_items,
+)
 from .depreciation import calculate_asset_depreciation
 from .enum_contracts import (
     INVENTORY_ITEM_STATUS_LABELS,
@@ -709,6 +716,7 @@ class AssetBulkEditSerializer(serializers.Serializer):
     )
     changes = serializers.JSONField()
     CHANGE_KEYS = {
+        "status": {"enabled", "value"},
         "model": {"enabled", "mode", "asset_model", "device_type", "manufacturer", "model_text"},
         "location": {"enabled", "action", "data_center", "server_room", "rack", "start_u", "end_u"},
         "tags": {"enabled", "mode", "values"},
@@ -760,7 +768,12 @@ class AssetBulkEditSerializer(serializers.Serializer):
                 continue
             enabled_count += 1
 
-            if name == "model":
+            if name == "status":
+                status_value = raw_change.get("value")
+                if status_value not in {"in_use", "in_stock", "idle"}:
+                    raise serializers.ValidationError({"status.value": "批量修改状态仅支持使用中、库存或闲置"})
+                change["value"] = status_value
+            elif name == "model":
                 mode = raw_change.get("mode")
                 if mode not in {"set", "clear"}:
                     raise serializers.ValidationError({"model.mode": "必须选择设置或清除标准型号"})
@@ -1275,6 +1288,11 @@ class CustomFieldOptionSerializer(ResourceRevisionSerializerMixin, serializers.M
 
 class CustomFieldSerializer(ResourceRevisionSerializerMixin, serializers.ModelSerializer):
     options = CustomFieldOptionSerializer(many=True, read_only=True)
+    initial_options = serializers.ListField(
+        child=serializers.DictField(),
+        required=False,
+        write_only=True,
+    )
     assets_count = serializers.IntegerField(read_only=True)
     fieldsets_count = serializers.IntegerField(read_only=True, default=0)
     field_type_label = serializers.SerializerMethodField()
@@ -1310,12 +1328,24 @@ class CustomFieldSerializer(ResourceRevisionSerializerMixin, serializers.ModelSe
         from .reference_rules import validate_custom_field
         return validate_custom_field(attrs, instance=self.instance, initial_data=getattr(self, "initial_data", {}))
 
+    def create(self, validated_data):
+        initial_options = validated_data.pop("initial_options", None)
+        instance = super().create(validated_data)
+        if initial_options:
+            CustomFieldOption.objects.bulk_create([
+                CustomFieldOption(field=instance, **option)
+                for option in initial_options
+            ])
+        return instance
+
     class Meta:
         model = CustomField
         fields = [
             "id", "key", "name", "field_type", "field_type_label",
             "default_value", "is_active", "help_text", "placeholder",
-            "form_visible", "detail_visible", "list_visible", "filterable", "validation_config",
+            "form_visible", "detail_visible", "list_visible", "filterable",
+            "is_global", "global_required", "global_group", "global_sort_order",
+            "validation_config", "initial_options",
             "fieldsets_count", "assets_count", "options", "created_at", "updated_at",
         ]
         read_only_fields = ["id", "field_type_label", "fieldsets_count", "assets_count", "options", "created_at", "updated_at"]
@@ -1326,14 +1356,20 @@ class CustomFieldSetItemSerializer(serializers.ModelSerializer):
     field_name = serializers.CharField(source="field.name", read_only=True)
     field_type = serializers.CharField(source="field.field_type", read_only=True)
     field_is_active = serializers.BooleanField(source="field.is_active", read_only=True)
+    field_form_visible = serializers.BooleanField(source="field.form_visible", read_only=True)
+    field_is_global = serializers.BooleanField(source="field.is_global", read_only=True)
 
     class Meta:
         model = CustomFieldSetItem
         fields = [
             "id", "field", "field_key", "field_name", "field_type", "field_is_active",
+            "field_form_visible", "field_is_global",
             "required", "group", "sort_order",
         ]
-        read_only_fields = ["id", "field_key", "field_name", "field_type", "field_is_active"]
+        read_only_fields = [
+            "id", "field_key", "field_name", "field_type", "field_is_active",
+            "field_form_visible", "field_is_global",
+        ]
 
 
 class CustomFieldSetSerializer(ResourceRevisionSerializerMixin, serializers.ModelSerializer):
@@ -1447,6 +1483,7 @@ class CustomFieldRuntimeSchemaSerializer(serializers.ModelSerializer):
     list_visible = serializers.BooleanField(source="field.list_visible", read_only=True)
     filterable = serializers.BooleanField(source="field.filterable", read_only=True)
     is_active = serializers.BooleanField(source="field.is_active", read_only=True)
+    is_global = serializers.BooleanField(source="field.is_global", read_only=True)
     validation_config = serializers.JSONField(source="field.validation_config", read_only=True)
     options = CustomFieldRuntimeOptionSerializer(source="field.options", many=True, read_only=True)
 
@@ -1455,7 +1492,7 @@ class CustomFieldRuntimeSchemaSerializer(serializers.ModelSerializer):
         fields = [
             "id", "key", "name", "field_type", "required", "sort_order",
             "group", "default_value", "help_text", "placeholder", "form_visible", "detail_visible",
-            "list_visible", "filterable", "is_active", "validation_config", "options",
+            "list_visible", "filterable", "is_active", "is_global", "validation_config", "options",
         ]
 
     def to_representation(self, instance):
@@ -2012,14 +2049,13 @@ def _asset_custom_fields(obj):
         item.field_id: _raw_custom_value(item)
         for item in custom_values
     }
-    fieldset = obj.resolved_fieldset
-    if fieldset is None:
+    items = resolve_effective_field_items(
+        asset=obj,
+        include_inactive=True,
+        include_inactive_options=True,
+    )
+    if not items:
         return []
-    prefetched_items = getattr(fieldset, "_prefetched_objects_cache", {}).get("items")
-    if prefetched_items is None:
-        items = fieldset_items_queryset(include_inactive_options=True).filter(fieldset=fieldset)
-    else:
-        items = prefetched_items
     result = []
     for item in items:
         field = item.field
@@ -2045,6 +2081,7 @@ def _asset_custom_fields(obj):
             "form_visible": field.form_visible,
             "detail_visible": field.detail_visible,
             "list_visible": field.list_visible,
+            "is_global": field.is_global,
             "validation_config": validation_config,
             "is_active": field.is_active,
             "value": values_by_field.get(field.id),
@@ -2524,16 +2561,20 @@ class AssetListSerializer(ResolvedAssetMetadataMixin, serializers.ModelSerialize
         return [item.tag.name for item in _asset_tags_for_serialization(obj)]
 
     def get_custom_values(self, obj) -> dict[str, object]:
+        global_field_ids = self.context.get("_global_custom_field_ids")
+        if global_field_ids is None:
+            global_field_ids = set(CustomField.objects.filter(is_global=True).values_list("id", flat=True))
+            self.context["_global_custom_field_ids"] = global_field_ids
         fieldset = obj.resolved_fieldset
         if fieldset is None:
-            allowed_field_ids = set()
+            allowed_field_ids = set(global_field_ids)
         else:
             prefetched_items = getattr(fieldset, "_prefetched_objects_cache", {}).get("items")
             allowed_field_ids = (
                 {item.field_id for item in prefetched_items}
                 if prefetched_items is not None
                 else set(fieldset.items.values_list("field_id", flat=True))
-            )
+            ) | global_field_ids
         values = {}
         for item in getattr(obj, "list_custom_values", ()):
             field = item.field
@@ -2631,11 +2672,20 @@ class AssetDetailSerializer(ResolvedAssetMetadataMixin, serializers.ModelSeriali
     def get_tags(self, obj) -> list[dict[str, Any]]:
         return [{"id": item.tag_id, "name": item.tag.name, "is_active": item.tag.is_active} for item in _asset_tags_for_serialization(obj)]
 
+    def _cached_custom_fields(self, obj) -> list[dict[str, Any]]:
+        cache = getattr(self, "_custom_fields_cache", None)
+        if cache is None:
+            cache = {}
+            self._custom_fields_cache = cache
+        if obj.pk not in cache:
+            cache[obj.pk] = _asset_custom_fields(obj)
+        return cache[obj.pk]
+
     def get_custom_fields(self, obj) -> list[dict[str, Any]]:
-        return _asset_custom_fields(obj)
+        return self._cached_custom_fields(obj)
 
     def get_custom_values(self, obj) -> dict[str, Any]:
-        return _asset_custom_values(obj)
+        return {field["key"]: field["value"] for field in self._cached_custom_fields(obj) if field["value"] is not None}
 
     @extend_schema_field(DepreciationResponseSerializer)
     def get_depreciation(self, obj) -> dict[str, object]:

@@ -141,7 +141,7 @@ function completionPercent(row: InventoryTask): number {
           </el-empty>
           <span v-else />
         </template>
-        <el-table-column prop="name" :label="t('inventory.taskName')" min-width="250">
+        <el-table-column prop="name" :label="t('inventory.taskName')" min-width="175">
           <template #default="{ row }">
             <div class="inventory-task-identity">
               <div class="inventory-task-identity__top">
@@ -160,15 +160,15 @@ function completionPercent(row: InventoryTask): number {
             </div>
           </template>
         </el-table-column>
-        <el-table-column :label="t('inventory.scope')" min-width="190" show-overflow-tooltip>
+        <el-table-column :label="t('inventory.scope')" min-width="125" show-overflow-tooltip>
           <template #default="{ row }">{{ taskScope(row) }}</template>
         </el-table-column>
-        <el-table-column :label="t('common.status')" width="100" align="center">
+        <el-table-column :label="t('common.status')" width="106" align="center">
           <template #default="{ row }">
             <StatusTag :tone="statusTone(row.status)" :label="taskStatusLabel(row.status)" />
           </template>
         </el-table-column>
-        <el-table-column :label="t('inventory.progress')" width="168">
+        <el-table-column :label="t('inventory.progress')" width="144">
           <template #default="{ row }">
             <div class="inventory-progress-cell" :aria-label="`${t('inventory.checked')} ${row.summary.checked} / ${row.summary.total}`">
               <div class="inventory-progress-cell__top">
@@ -185,7 +185,7 @@ function completionPercent(row: InventoryTask): number {
             </div>
           </template>
         </el-table-column>
-        <el-table-column :label="t('inventory.exception')" width="104" align="center">
+        <el-table-column :label="t('inventory.exception')" width="92" align="center">
           <template #default="{ row }">
             <div class="inventory-exception-cell">
               <StatusTag
@@ -204,7 +204,7 @@ function completionPercent(row: InventoryTask): number {
         <el-table-column :label="t('inventory.createdAt')" width="156">
           <template #default="{ row }">{{ formatDateTime(row.created_at) }}</template>
         </el-table-column>
-        <el-table-column :label="t('common.operation')" fixed="right" width="116">
+        <el-table-column :label="t('common.operation')" fixed="right" width="120">
           <template #default="{ row }">
             <div class="ep-table-actions">
               <el-button-group>

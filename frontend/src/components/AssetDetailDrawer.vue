@@ -1,8 +1,8 @@
 <!-- UX Reference: standard detail drawer. Reuse interaction patterns, not asset-specific fields. -->
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
-import { CopyDocument, Delete, Edit, Grid, MoreFilled, Warning } from "@element-plus/icons-vue";
+import { ArrowDown, ArrowUp, CopyDocument, Delete, Edit, Grid, MoreFilled, Warning } from "@element-plus/icons-vue";
 import { ElMessage } from "element-plus/es/components/message/index.mjs";
 import AssetDetailContent from "./AssetDetailContent.vue";
 import AssetQrDialog from "./AssetQrDialog.vue";
@@ -32,6 +32,7 @@ const props = defineProps<{
   auditHistoryContext?: AssetAuditHistoryContext | null;
   attachmentContext?: AssetAttachmentContext | null;
   locateRack?: ((asset: AssetDetail) => void) | null;
+  siblingIds?: number[];
 }>();
 const { t } = useI18n();
 const showQrDialog = ref(false);
@@ -48,7 +49,50 @@ const emit = defineEmits<{
   edit: [];
   dispose: [];
   "report-fault": [];
+  navigate: [assetId: number];
 }>();
+
+const currentSiblingIndex = computed(() => {
+  const id = props.asset?.id;
+  if (!id || !props.siblingIds?.length) return -1;
+  return props.siblingIds.indexOf(id);
+});
+const prevSiblingId = computed(() =>
+  currentSiblingIndex.value > 0 ? props.siblingIds![currentSiblingIndex.value - 1] : null,
+);
+const nextSiblingId = computed(() =>
+  currentSiblingIndex.value >= 0 && currentSiblingIndex.value < (props.siblingIds?.length || 0) - 1
+    ? props.siblingIds![currentSiblingIndex.value + 1]
+    : null,
+);
+const showSiblingNav = computed(() => (props.siblingIds?.length || 0) > 1 && currentSiblingIndex.value >= 0);
+
+function goPrevSibling() {
+  if (prevSiblingId.value != null && !props.loading) emit("navigate", prevSiblingId.value);
+}
+
+function goNextSibling() {
+  if (nextSiblingId.value != null && !props.loading) emit("navigate", nextSiblingId.value);
+}
+
+function handleDrawerKeydown(event: KeyboardEvent) {
+  if (!props.modelValue || !showSiblingNav.value || props.loading || showQrDialog.value) return;
+  if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+  if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+  const target = event.target as HTMLElement | null;
+  if (target?.closest("input, textarea, select, [contenteditable='true'], .el-dialog")) return;
+  if (document.querySelector(".el-dialog:not([style*='display: none'])")) return;
+  if (event.key === "ArrowUp" && prevSiblingId.value != null) {
+    event.preventDefault();
+    goPrevSibling();
+  } else if (event.key === "ArrowDown" && nextSiblingId.value != null) {
+    event.preventDefault();
+    goNextSibling();
+  }
+}
+
+onMounted(() => window.addEventListener("keydown", handleDrawerKeydown));
+onBeforeUnmount(() => window.removeEventListener("keydown", handleDrawerKeydown));
 
 const assetSummarySubline = computed(() => {
   const asset = props.asset;
@@ -60,7 +104,7 @@ const assetSummarySubline = computed(() => {
 const hasSecondaryActions = computed(() => {
   const asset = props.asset;
   if (!asset || asset.archived_at || asset.status === "retired") return false;
-  return Boolean(props.canReportFault || props.canDispose);
+  return Boolean(props.canDispose);
 });
 
 async function copyAssetNo() {
@@ -124,6 +168,29 @@ function handleMoreCommand(command: string) {
           </div>
         </div>
         <div v-if="asset" class="asset-drawer-actions">
+          <div v-if="showSiblingNav" class="asset-drawer-sibling-nav" role="group" :aria-label="t('asset.switchAsset')">
+            <el-tooltip :content="t('asset.prevAsset')" placement="bottom">
+              <el-button
+                text
+                size="small"
+                :icon="ArrowUp"
+                :disabled="loading || prevSiblingId == null"
+                :aria-label="t('asset.prevAsset')"
+                @click="goPrevSibling"
+              />
+            </el-tooltip>
+            <span class="asset-drawer-sibling-counter">{{ currentSiblingIndex + 1 }} / {{ siblingIds!.length }}</span>
+            <el-tooltip :content="t('asset.nextAsset')" placement="bottom">
+              <el-button
+                text
+                size="small"
+                :icon="ArrowDown"
+                :disabled="loading || nextSiblingId == null"
+                :aria-label="t('asset.nextAsset')"
+                @click="goNextSibling"
+              />
+            </el-tooltip>
+          </div>
           <el-button
             v-if="canEdit && !asset?.archived_at"
             text
@@ -132,6 +199,15 @@ function handleMoreCommand(command: string) {
             :disabled="loading"
             @click="emit('edit')"
             >{{ t("common.edit") }}</el-button
+          >
+          <el-button
+            v-if="canReportFault && !asset.archived_at && asset.status !== 'retired'"
+            text
+            type="warning"
+            :icon="Warning"
+            :disabled="loading"
+            @click="emit('report-fault')"
+            >{{ t("asset.registerFault") }}</el-button
           >
           <el-button
             text
@@ -151,17 +227,9 @@ function handleMoreCommand(command: string) {
             <template #dropdown>
               <el-dropdown-menu>
                 <el-dropdown-item
-                  v-if="canReportFault && !asset.archived_at && asset.status !== 'retired'"
-                  command="report-fault"
-                  :icon="Warning"
-                >
-                  {{ t("asset.registerFault") }}
-                </el-dropdown-item>
-                <el-dropdown-item
                   v-if="canDispose && !asset.archived_at && asset.status !== 'retired'"
                   command="dispose"
                   :icon="Delete"
-                  :divided="Boolean(canReportFault)"
                   class="infrix-dropdown-item--danger"
                 >
                   {{ t("asset.disposeAsset") }}
@@ -218,7 +286,36 @@ function handleMoreCommand(command: string) {
   border-bottom: 1px solid var(--el-border-color-lighter);
 }
 .asset-detail-drawer .el-drawer__body {
-  padding: 8px 24px 24px;
+  padding: 0 24px 24px;
+}
+.asset-detail-drawer .page-tabs {
+  position: sticky;
+  top: 0;
+  z-index: 6;
+  padding-top: 6px;
+  margin-bottom: 6px;
+  background: var(--el-bg-color);
+}
+.asset-detail-drawer .asset-drawer-sibling-nav {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 4px;
+  margin-right: 4px;
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: var(--radius-sm);
+  background: var(--el-fill-color-light);
+}
+.asset-detail-drawer .asset-drawer-sibling-nav .el-button {
+  padding: 4px;
+  min-height: 24px;
+}
+.asset-detail-drawer .asset-drawer-sibling-counter {
+  padding: 0 4px;
+  font-size: var(--font-size-xs);
+  color: var(--el-text-color-secondary);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 .asset-detail-drawer .asset-drawer-heading {
   flex-wrap: wrap;

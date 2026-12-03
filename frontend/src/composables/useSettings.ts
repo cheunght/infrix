@@ -61,6 +61,7 @@ export function useSettings(deps: SettingsDeps) {
   const customFieldActive = ref("");
   const customFieldSearch = ref("");
   const customFieldType = ref("");
+  const customFieldGlobal = ref("");
   const customFieldForm = ref<CustomFieldForm>({
     key: "",
     name: "",
@@ -73,7 +74,12 @@ export function useSettings(deps: SettingsDeps) {
     detail_visible: true,
     list_visible: false,
     filterable: false,
+    is_global: false,
+    global_required: false,
+    global_group: "",
+    global_sort_order: 0,
     validation_config: {},
+    initial_options: [],
   });
   const customFieldOptionForm = ref<CustomFieldOptionForm>({
     value: "",
@@ -168,6 +174,7 @@ export function useSettings(deps: SettingsDeps) {
         () => {
           if (errors.value[field]) errors.value = clearFieldError(errors.value, field);
         },
+        { deep: field === "initial_options" || field === "validation_config" },
       );
     }
   }
@@ -175,6 +182,7 @@ export function useSettings(deps: SettingsDeps) {
   watchFormFieldErrors(customFieldForm, customFieldFormErrors, [
     "key", "name", "field_type", "default_value",
     "help_text", "placeholder", "form_visible", "detail_visible", "list_visible", "filterable",
+    "is_global", "global_required", "global_group", "global_sort_order", "initial_options",
     "validation_config",
   ]);
   watchFormFieldErrors(customFieldOptionForm, customFieldOptionFormErrors, ["value", "label", "sort_order"]);
@@ -234,6 +242,9 @@ export function useSettings(deps: SettingsDeps) {
     });
     if (customFieldSearch.value.trim()) params.set("search", customFieldSearch.value.trim());
     if (customFieldType.value) params.set("field_type", customFieldType.value);
+    if (customFieldGlobal.value === "true" || customFieldGlobal.value === "false") {
+      params.set("is_global", customFieldGlobal.value);
+    }
     customFieldListLoading.value = true;
     customFieldListError.value = "";
     try {
@@ -401,7 +412,12 @@ export function useSettings(deps: SettingsDeps) {
           detail_visible: field.detail_visible !== false,
           list_visible: field.list_visible === true,
           filterable: field.filterable === true,
+          is_global: field.is_global === true,
+          global_required: field.global_required === true,
+          global_group: field.global_group || "",
+          global_sort_order: Number(field.global_sort_order ?? 0),
           validation_config: { ...(field.validation_config || {}) },
+          initial_options: [],
         }
       : {
           key: "",
@@ -415,7 +431,12 @@ export function useSettings(deps: SettingsDeps) {
           detail_visible: true,
           list_visible: false,
           filterable: false,
+          is_global: false,
+          global_required: false,
+          global_group: "",
+          global_sort_order: 0,
           validation_config: {},
+          initial_options: [],
         };
     showCustomFieldModal.value = true;
   }
@@ -450,18 +471,34 @@ export function useSettings(deps: SettingsDeps) {
     let saved = false;
     try {
       const path = editingCustomField.value ? `/custom-fields/${editingCustomField.value.id}/` : "/custom-fields/";
-      customFieldForm.value.key = customFieldForm.value.key.trim().toLowerCase();
-      customFieldForm.value.name = customFieldForm.value.name.trim();
-      customFieldForm.value.default_value = customFieldForm.value.default_value.trim();
-      customFieldForm.value.help_text = customFieldForm.value.help_text.trim();
-      customFieldForm.value.placeholder = customFieldForm.value.placeholder.trim();
+      customFieldForm.value.key = String(customFieldForm.value.key ?? "").trim().toLowerCase();
+      customFieldForm.value.name = String(customFieldForm.value.name ?? "").trim();
+      customFieldForm.value.default_value = String(customFieldForm.value.default_value ?? "").trim();
+      customFieldForm.value.help_text = String(customFieldForm.value.help_text ?? "").trim();
+      customFieldForm.value.placeholder = String(customFieldForm.value.placeholder ?? "").trim();
+      customFieldForm.value.global_group = String(customFieldForm.value.global_group ?? "").trim();
+      const { initial_options, ...basePayload } = customFieldForm.value;
+      const payload: Record<string, unknown> = {
+        ...basePayload,
+        global_required: customFieldForm.value.is_global ? customFieldForm.value.global_required : false,
+        global_sort_order: Number(customFieldForm.value.global_sort_order || 0),
+        validation_config: normalizedCustomFieldValidationConfig(),
+      };
+      if (!editingCustomField.value && ["select", "multiselect"].includes(customFieldForm.value.field_type)) {
+        const cleanedOptions = (initial_options || [])
+          .filter((option) => String(option.value ?? "").trim() || String(option.label ?? "").trim())
+          .map((option, index) => ({
+            value: String(option.value ?? "").trim(),
+            label: String(option.label ?? "").trim(),
+            sort_order: index,
+            is_active: option.is_active !== false,
+          }));
+        if (cleanedOptions.length) payload.initial_options = cleanedOptions;
+      }
       await deps.request(path, {
         method: editingCustomField.value ? "PATCH" : "POST",
         headers: revisionHeaders(editingCustomField.value),
-        body: JSON.stringify({
-          ...customFieldForm.value,
-          validation_config: normalizedCustomFieldValidationConfig(),
-        }),
+        body: JSON.stringify(payload),
       });
       saved = true;
       markCustomFieldSchemaChanged();
@@ -477,6 +514,11 @@ export function useSettings(deps: SettingsDeps) {
         "detail_visible",
         "list_visible",
         "filterable",
+        "is_global",
+        "global_required",
+        "global_group",
+        "global_sort_order",
+        "initial_options",
         "validation_config",
       ]);
       setActionError(error, tr("customField.saveFailed"));
@@ -511,8 +553,8 @@ export function useSettings(deps: SettingsDeps) {
   }
   async function deleteCustomField(field: CustomField) {
     if (!deps.can("custom_fields.manage")) return;
-    if ((field.assets_count || 0) > 0) {
-      setActionMessage(tr("customField.inUse"), "error");
+    if (field.is_global || (field.assets_count || 0) > 0) {
+      setActionMessage(tr(field.is_global ? "customField.globalDeleteBlocked" : "customField.inUse"), "error");
       return;
     }
     if (customFieldActionId.value === field.id) return;
@@ -786,6 +828,7 @@ export function useSettings(deps: SettingsDeps) {
     customFieldActive,
     customFieldSearch,
     customFieldType,
+    customFieldGlobal,
     customFieldForm,
     customFieldOptionForm,
     editingCustomField,

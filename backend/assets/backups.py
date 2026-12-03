@@ -56,6 +56,28 @@ AUDIT_TIMELINE_MIGRATIONS = {
     "assets.0004_audit_timeline_asset", "assets.0005_backfill_audit_timeline_asset",
 }
 AUDIT_TIMELINE_PREVIOUS_MIGRATION = "assets.0003_rack_unit_reservation"
+CUSTOM_FIELD_GLOBAL_SCOPE_MIGRATION = "assets.0006_customfield_global_scope"
+CUSTOM_FIELD_GLOBAL_SCOPE_PREVIOUS_MIGRATION = "assets.0005_backfill_audit_timeline_asset"
+FORWARD_COMPATIBLE_MIGRATIONS = AUDIT_TIMELINE_MIGRATIONS | {CUSTOM_FIELD_GLOBAL_SCOPE_MIGRATION}
+
+
+def _forward_compatible_missing_migrations(backup_state: list[str], current_state: list[str]) -> set[str] | None:
+    backup_set = set(backup_state)
+    current_set = set(current_state)
+    if not backup_set.issubset(current_set):
+        return None
+    missing = current_set - backup_set
+    if not missing or not missing.issubset(FORWARD_COMPATIBLE_MIGRATIONS):
+        return None
+    expected_from_0003 = current_set & FORWARD_COMPATIBLE_MIGRATIONS
+    if AUDIT_TIMELINE_PREVIOUS_MIGRATION in backup_set and missing == expected_from_0003:
+        return missing
+    if (
+        CUSTOM_FIELD_GLOBAL_SCOPE_PREVIOUS_MIGRATION in backup_set
+        and missing == {CUSTOM_FIELD_GLOBAL_SCOPE_MIGRATION}
+    ):
+        return missing
+    return None
 _UNSAFE_DATABASE_SQL_RE = re.compile(
     rb"^\s*(?:/\*![0-9]*\s*)?(?:USE|CREATE\s+(?:DATABASE|SCHEMA)|"
     rb"DROP\s+(?:DATABASE|SCHEMA)|ALTER\s+(?:DATABASE|SCHEMA))\b",
@@ -888,12 +910,8 @@ def _validate_manifest(
     if check_migrations:
         current_state = _migration_state()
         backup_state = sorted(str(item) for item in migration_state)
-        old_timeline_schema = (
-            AUDIT_TIMELINE_PREVIOUS_MIGRATION in backup_state
-            and AUDIT_TIMELINE_MIGRATIONS <= set(current_state)
-            and backup_state == [name for name in current_state if name not in AUDIT_TIMELINE_MIGRATIONS]
-        )
-        if current_state != backup_state and not old_timeline_schema:
+        forward_missing = _forward_compatible_missing_migrations(backup_state, current_state)
+        if current_state != backup_state and forward_missing is None:
             raise BackupServiceError(
                 "备份与当前应用的数据库迁移状态不一致，已停止恢复。",
                 code="migration_state_incompatible",
@@ -1490,14 +1508,25 @@ def _restore_backup_locked(
                 AUDIT_TIMELINE_PREVIOUS_MIGRATION in restored_state
                 and AUDIT_TIMELINE_MIGRATIONS.isdisjoint(restored_state)
             )
+            global_scope_migrated = CUSTOM_FIELD_GLOBAL_SCOPE_MIGRATION not in restored_state
+            expected_post_migrations = set()
             if timeline_migrated:
+                expected_post_migrations |= AUDIT_TIMELINE_MIGRATIONS
+            if global_scope_migrated:
+                expected_post_migrations.add(CUSTOM_FIELD_GLOBAL_SCOPE_MIGRATION)
+            if expected_post_migrations:
                 operation.stage("updating_audit_timeline_schema")
+                target_migration = (
+                    "0006_customfield_global_scope"
+                    if global_scope_migrated
+                    else "0005_backfill_audit_timeline_asset"
+                )
                 try:
-                    call_command("migrate", "assets", "0005_backfill_audit_timeline_asset", interactive=False, verbosity=0)
+                    call_command("migrate", "assets", target_migration, interactive=False, verbosity=0)
                 except Exception as exc:
-                    logger.exception("Unable to upgrade the restored audit timeline")
-                    raise BackupServiceError("恢复后的资产时间线索引更新失败。", code="post_restore_validation_failed", status_code=502) from exc
-                if set(_migration_state()) != set(restored_state) | AUDIT_TIMELINE_MIGRATIONS:
+                    logger.exception("Unable to upgrade the restored database schema")
+                    raise BackupServiceError("恢复后的数据库迁移升级失败。", code="post_restore_validation_failed", status_code=502) from exc
+                if set(_migration_state()) != set(restored_state) | expected_post_migrations:
                     raise BackupServiceError("恢复后的迁移状态校验失败。", code="post_restore_validation_failed", status_code=502)
             restored_references = _referenced_media(media_root)
             if validated.manifest.get("backup_format_version") == 2 and restored_references != validated.manifest["media_references"]:
@@ -1505,6 +1534,8 @@ def _restore_backup_locked(
             sessions_invalidated, revoked_tokens, warnings = _post_restore()
             if timeline_migrated:
                 warnings.append("已补齐旧备份中的资产时间线索引。")
+            if global_scope_migrated:
+                warnings.append("已自动应用全局自定义字段迁移。")
             if validated.manifest.get("backup_format_version") == 1:
                 warnings.append("旧格式备份没有媒体引用清单；已检查恢复后的引用文件存在。")
     except BackupServiceError as exc:

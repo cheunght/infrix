@@ -53,6 +53,7 @@ const pageComponents: Partial<Record<Page, () => Promise<Component>>> = {
     "ElRadioButton",
     "ElCard",
     "ElCheckbox",
+    "ElDatePicker",
     "ElDialog",
     "ElDrawer",
     "ElEmpty",
@@ -298,7 +299,7 @@ export const routes: RouteRecordRaw[] = [
     "asset-configuration",
     "asset-config",
     "nav.assetConfiguration",
-    { assetConfigSection: "models" },
+    { assetConfigSection: "custom-fields" },
   ),
   {
     path: "/settings",
@@ -367,7 +368,7 @@ export function routeForPage(
   if (page === "asset-config") {
     return {
       name: "asset-configuration",
-      query: { tab: options.assetConfigSection || "models" },
+      query: { tab: options.assetConfigSection || "custom-fields" },
     };
   }
   if (page === "racks") {

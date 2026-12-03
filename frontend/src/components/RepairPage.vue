@@ -9,6 +9,7 @@ import PageContainer from "./page/PageContainer.vue";
 import PageContent from "./page/PageContent.vue";
 import PageTabs, { pageTabPanelAttrs, type PageTabItem } from "./page/PageTabs.vue";
 import PageToolbar from "./page/PageToolbar.vue";
+import ActiveFilterBar, { type ActiveFilterChip } from "./ActiveFilterBar.vue";
 import StatusTag from "./StatusTag.vue";
 import ResourceState from "./ResourceState.vue";
 import TableIconButton from "./TableIconButton.vue";
@@ -80,6 +81,40 @@ function selectTab(value: string) {
 const hasRepairFilters = computed(() => Boolean(
   repairKeyword.value.trim() || repairStatus.value || repairStart.value || repairEnd.value,
 ));
+
+const activeRepairFilterChips = computed<ActiveFilterChip[]>(() => {
+  const chips: ActiveFilterChip[] = [];
+  if (repairKeyword.value.trim()) {
+    chips.push({ key: "keyword", label: `${t("common.search")}: ${repairKeyword.value.trim()}` });
+  }
+  if (repairStatus.value) {
+    chips.push({
+      key: "status",
+      label: `${t("common.status")}: ${repairStatus.value === "true" ? t("status.closed") : t("status.open")}`,
+    });
+  }
+  if (repairStart.value || repairEnd.value) {
+    chips.push({
+      key: "date",
+      label: `${t("common.time")}: ${repairStart.value || "..."} ~ ${repairEnd.value || "..."}`,
+    });
+  }
+  return chips;
+});
+
+function removeRepairFilterChip(key: string) {
+  if (key === "keyword") {
+    repairKeyword.value = "";
+    void searchRepairs();
+  } else if (key === "status") {
+    repairStatus.value = "";
+    void onRepairStatusChange();
+  } else if (key === "date") {
+    repairStart.value = "";
+    repairEnd.value = "";
+    void onRepairDateChange();
+  }
+}
 
 const dateDisplayFormat = computed(() => systemDatePickerFormat());
 const repairDateRange = computed<[string, string] | null>({
@@ -195,7 +230,7 @@ function repairActionIcon(fault: FaultEvent) {
                 :format="dateDisplayFormat"
                 :start-placeholder="t('repair.dateRangeStart')"
                 :end-placeholder="t('repair.dateRangeEnd')"
-                class="repair-date-range"
+                class="toolbar-filter--lg repair-date-range"
                 clearable
               />
             </div>
@@ -229,6 +264,12 @@ function repairActionIcon(fault: FaultEvent) {
           @filter-model="handleModelFilter"
         />
 
+        <ActiveFilterBar
+          :chips="activeRepairFilterChips"
+          @remove="removeRepairFilterChip"
+          @clear="resetRepairFilters"
+        />
+
         <ResourceState :error="repairListError && !repairRows.length ? repairListError : ''" @retry="retryRepairList">
           <template #error="{ error }">
             <el-alert :title="t('repair.faultLoadFailed')" :description="error" type="error" show-icon :closable="false" />
@@ -245,6 +286,7 @@ function repairActionIcon(fault: FaultEvent) {
               v-if="repairListError && repairRows.length"
               class="repair-list-alert"
               type="error"
+              show-icon
               :closable="false"
               :title="t('repair.faultLoadFailed')"
             >
@@ -261,37 +303,37 @@ function repairActionIcon(fault: FaultEvent) {
                   <el-button v-else-if="can('faults.manage')" type="primary" size="small" @click="openFaultModal()">{{ t('repair.addFault') }}</el-button>
                 </el-empty>
               </template>
-              <el-table-column :label="t('repair.fault')" min-width="240">
+              <el-table-column :label="t('repair.fault')" min-width="165" show-overflow-tooltip>
                 <template #default="{ row }">
                   <el-button link type="primary" class="repair-fault-link" :aria-label="t('repair.viewFaultAria', { summary: faultSummary(row) })" @click="openRepairModal(row)">
                     <span>{{ faultSummary(row) }}</span>
                   </el-button>
                 </template>
               </el-table-column>
-              <el-table-column :label="t('repair.asset')" min-width="190">
+              <el-table-column :label="t('repair.asset')" min-width="140" show-overflow-tooltip>
                 <template #default="{ row }">
                   <el-button link class="repair-asset-link" @click="openAssetDetail(row.asset)">
                     <span>{{ row.asset_no }} · {{ row.asset_name }}</span>
                   </el-button>
                 </template>
               </el-table-column>
-              <el-table-column :label="t('common.status')" width="100">
+              <el-table-column :label="t('common.status')" width="92">
                 <template #default="{ row }">
                   <StatusTag :tone="statusTone(row.is_closed ? 'completed' : 'repair')" :label="row.is_closed ? t('status.closed') : t('status.open')" />
                 </template>
               </el-table-column>
-              <el-table-column :label="t('repair.occurredAt')" width="172">
-                <template #default="{ row }">{{ formatRepairDateTime(row.occurred_at) }}</template>
+              <el-table-column :label="t('repair.occurredAt')" width="156">
+                <template #default="{ row }"><span class="repair-tabular">{{ formatRepairDateTime(row.occurred_at) }}</span></template>
               </el-table-column>
-              <el-table-column :label="t('repair.repairStatus')" width="160">
+              <el-table-column :label="t('repair.repairStatus')" width="156">
                 <template #default="{ row }">
                   <StatusTag :tone="repairStage(row).tone" :label="repairStage(row).label" />
                 </template>
               </el-table-column>
-              <el-table-column :label="t('repair.cost')" width="130">
-                <template #default="{ row }">{{ formatRepairCost(row) }}</template>
+              <el-table-column :label="t('repair.cost')" width="104" align="right">
+                <template #default="{ row }"><span class="repair-tabular">{{ formatRepairCost(row) }}</span></template>
               </el-table-column>
-              <el-table-column v-if="can('faults.view')" :label="t('common.operation')" fixed="right" width="84">
+              <el-table-column v-if="can('faults.view')" :label="t('common.operation')" fixed="right" width="72">
                 <template #default="{ row }">
                   <div class="ep-table-actions">
                     <el-button-group>
@@ -319,6 +361,12 @@ function repairActionIcon(fault: FaultEvent) {
     />
   </PageContainer>
 </template>
+
+<style scoped>
+.repair-tabular {
+  font-variant-numeric: tabular-nums;
+}
+</style>
 
 <style scoped>
 .repair-date-range {

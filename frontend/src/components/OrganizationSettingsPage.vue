@@ -366,7 +366,7 @@ async function submitDepartment() {
           </template>
           <template v-if="organizationTab === 'people'" #filters>
             <SearchableSelect
-              class="org-inline-filter org-inline-filter--dept"
+              class="toolbar-filter--md org-inline-filter org-inline-filter--dept"
               :model-value="responsibilityDirectoryType"
               :request="context.request"
               endpoint="/departments/"
@@ -380,7 +380,7 @@ async function submitDepartment() {
               @select="handlePeopleDepartmentSelect"
             />
             <el-select
-              class="org-inline-filter org-inline-filter--status"
+              class="toolbar-filter--sm org-inline-filter org-inline-filter--status"
               :model-value="responsibilityDirectoryActive"
               :placeholder="t('common.status')"
               :aria-label="t('common.status')"
@@ -484,16 +484,16 @@ async function submitDepartment() {
           <el-alert v-if="userListError" :title="t('settings.userLoadFailed')" type="error" show-icon :closable="false"><template #default><span>{{ userListError }}</span><el-button link type="danger" :loading="organizationLoading" @click="retryUserList">{{ t('common.retry') }}</el-button></template></el-alert>
           <el-table ref="userTableRef" v-else v-loading="organizationLoading" :data="users" table-layout="fixed" @selection-change="handleUserSelection">
             <template #empty><span v-if="organizationLoading">{{ t('common.loadingData') }}</span><el-empty v-else :image-size="56" :description="hasUserSearch ? t('settings.noMatchingUsers') : t('settings.noUsers')"><el-button v-if="hasUserSearch" link type="primary" @click="userSearch = ''; triggerUserSearch()">{{ t('common.clearFilters') }}</el-button></el-empty></template>
-            <el-table-column type="selection" width="48" />
-            <el-table-column prop="username" :label="t('settings.username')" min-width="180" show-overflow-tooltip>
+            <el-table-column type="selection" width="44" />
+            <el-table-column prop="username" :label="t('settings.username')" min-width="115" show-overflow-tooltip>
               <template #default="{ row }"><span class="org-username-cell">{{ row.username }}</span></template>
             </el-table-column>
-            <el-table-column prop="display_name" :label="t('settings.name')" min-width="180" show-overflow-tooltip />
-            <el-table-column prop="email" :label="t('auth.email')" min-width="220" show-overflow-tooltip />
+            <el-table-column prop="display_name" :label="t('settings.name')" min-width="105" show-overflow-tooltip />
+            <el-table-column prop="email" :label="t('auth.email')" min-width="140" show-overflow-tooltip />
             <el-table-column :label="t('settings.authSource')" width="116"><template #default="{ row }"><el-tooltip :content="userDirectoryTooltip(row)" placement="top"><el-tag :type="row.auth_source === 'ldap' ? 'warning' : 'info'" size="small">{{ row.auth_source === 'ldap' ? t('settings.ldapAccount') : t('settings.localAccount') }}</el-tag></el-tooltip></template></el-table-column>
-            <el-table-column :label="t('settings.role')" min-width="190"><template #default="{ row }"><div class="settings-user-role-list"><el-tag v-for="role in row.roles" :key="role.code" size="small">{{ roleLabel(role.code, role.name) }}</el-tag><el-tag v-if="row.role_anomaly === 'multiple'" type="warning" size="small">{{ t('settings.multipleRoles') }}</el-tag></div></template></el-table-column>
-            <el-table-column :label="t('common.status')" width="120"><template #default="{ row }"><StatusTag :tone="row.is_active ? 'success' : 'info'" :label="row.is_active ? t('status.active') : t('status.inactive')" /></template></el-table-column>
-            <el-table-column v-if="can('organization.manage')" :label="t('common.operation')" width="188" fixed="right"><template #default="{ row }"><div class="ep-table-actions"><el-button-group><TableIconButton :icon="Lock" :label="t('dataScope.title')" :disabled="userSaving" @click="openDataScope(row)" /><TableIconButton :icon="Edit" :label="t('common.edit')" type="primary" :disabled="userPendingId === row.id || userSaving" @click="openUserModal(row)" /><TableIconButton :icon="row.is_active ? CircleClose : CircleCheck" :label="userProtectionReason(row) || (row.is_active ? t('status.inactive') : t('status.active'))" :disabled="userPendingId === row.id || userSaving || Boolean(userProtectionReason(row))" @click="toggleUser(row)" /><TableIconButton :icon="Delete" :label="userDeleteProtectionReason(row) || t('settings.deleteUser')" type="danger" :disabled="userPendingId === row.id || userSaving || Boolean(userDeleteProtectionReason(row))" @click="deleteUser(row)" /></el-button-group></div></template></el-table-column>
+            <el-table-column :label="t('settings.role')" min-width="120"><template #default="{ row }"><div class="settings-user-role-list"><el-tag v-for="role in row.roles" :key="role.code" size="small">{{ roleLabel(role.code, role.name) }}</el-tag><el-tag v-if="row.role_anomaly === 'multiple'" type="warning" size="small">{{ t('settings.multipleRoles') }}</el-tag></div></template></el-table-column>
+            <el-table-column :label="t('common.status')" width="94"><template #default="{ row }"><StatusTag :tone="row.is_active ? 'success' : 'info'" :label="row.is_active ? t('status.active') : t('status.inactive')" /></template></el-table-column>
+            <el-table-column v-if="can('organization.manage')" :label="t('common.operation')" width="152" fixed="right"><template #default="{ row }"><div class="ep-table-actions"><el-button-group><TableIconButton :icon="Lock" :label="t('dataScope.title')" :disabled="userSaving" @click="openDataScope(row)" /><TableIconButton :icon="Edit" :label="t('common.edit')" type="primary" :disabled="userPendingId === row.id || userSaving" @click="openUserModal(row)" /><TableIconButton :icon="row.is_active ? CircleClose : CircleCheck" :label="userProtectionReason(row) || (row.is_active ? t('status.inactive') : t('status.active'))" :disabled="userPendingId === row.id || userSaving || Boolean(userProtectionReason(row))" @click="toggleUser(row)" /><TableIconButton :icon="Delete" :label="userDeleteProtectionReason(row) || t('settings.deleteUser')" type="danger" :disabled="userPendingId === row.id || userSaving || Boolean(userDeleteProtectionReason(row))" @click="deleteUser(row)" /></el-button-group></div></template></el-table-column>
           </el-table>
           <PagedTable v-if="!userListError" v-model:current-page="userPage" v-model:page-size="userPageSize" :total="userCount" :page-sizes="[20, 50, 100]" @update:current-page="changeUserPage" @update:page-size="changeUserPageSize" />
         </template>

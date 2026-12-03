@@ -2,6 +2,7 @@
 import { computed, nextTick, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { validateFormAndScroll } from "../form-validation";
+import { useUnsavedDialogGuard } from "../composables/useUnsavedDialogGuard";
 import type { FormInstance, FormRules } from "element-plus";
 import type { Rack, RackFormState, ServerRoom } from "../types";
 import type { RackManagementContext } from "../page-context";
@@ -60,16 +61,6 @@ const currentRoom = computed(() => {
   const roomId = Number(rackForm.value.room);
   return serverRooms.value.find((room) => room.id === roomId) || null;
 });
-const availableRooms = computed(() => {
-  const currentRoomId = Number(rackForm.value.room);
-  return serverRooms.value
-    .filter((room) => room.is_active || room.id === currentRoomId)
-    .sort((left, right) => {
-      const leftLabel = `${left.data_center_name} / ${left.name}`;
-      const rightLabel = `${right.data_center_name} / ${right.name}`;
-      return leftLabel.localeCompare(rightLabel);
-    });
-});
 const currentRoomLabel = computed(() => {
   if (currentRoom.value) return `${currentRoom.value.data_center_name} / ${currentRoom.value.name}`;
   if (editingRack.value?.server_room_name) {
@@ -90,7 +81,15 @@ function mapRoom(item: Record<string, unknown>): SearchableSelectOption {
 
 const selectedRoomOption = computed<SearchableSelectOption | null>(() => {
   const room = currentRoom.value;
-  return room ? mapRoom(room as unknown as Record<string, unknown>) : null;
+  if (room) return mapRoom(room as unknown as Record<string, unknown>);
+  if (rackForm.value.room && editingRack.value?.server_room_name && String(editingRack.value.room) === String(rackForm.value.room)) {
+    return {
+      value: String(rackForm.value.room),
+      label: editingRack.value.server_room_name,
+      secondary: editingRack.value.data_center_name || "",
+    };
+  }
+  return null;
 });
 
 const currentHighestOccupiedU = computed(() => {
@@ -111,6 +110,13 @@ function closeDialog() {
   clearRackFormErrors();
 }
 
+const rackDialogGuard = useUnsavedDialogGuard({
+  visible: showRackModal,
+  saving: rackSaving,
+  snapshot: () => JSON.stringify(rackForm.value),
+  resetOn: [() => editingRack.value?.id],
+});
+
 async function submitRack() {
   if (rackSaving.value || !formRef.value) return;
   clearRackFormErrors();
@@ -119,7 +125,10 @@ async function submitRack() {
 }
 
 watch(showRackModal, (open) => {
-  if (open) nextTick(() => formRef.value?.clearValidate());
+  if (open) {
+    rackDialogGuard.resetBaseline();
+    nextTick(() => formRef.value?.clearValidate());
+  }
 });
 </script>
 
@@ -133,6 +142,7 @@ watch(showRackModal, (open) => {
     :close-on-press-escape="!rackSaving"
     :show-close="!rackSaving"
     :close-disabled="rackSaving"
+    :confirm-close="rackDialogGuard.confirmClose"
     @close="closeDialog"
   >
     <el-form
@@ -189,7 +199,7 @@ watch(showRackModal, (open) => {
       </section>
     </el-form>
     <template #footer>
-      <el-button :disabled="rackSaving" @click="closeDialog">{{ t('common.cancel') }}</el-button>
+      <el-button :disabled="rackSaving" @click="rackDialogGuard.requestClose(closeDialog)">{{ t('common.cancel') }}</el-button>
       <el-button type="primary" :loading="rackSaving" :disabled="rackSaving" @click="submitRack">{{ editingRack ? t('common.save') : t('common.create') }}</el-button>
     </template>
   </FormDialogShell>

@@ -166,13 +166,13 @@ export function useAppRouting(options: UseAppRoutingOptions) {
   }
 
   function resolveAssetConfigSection(requested: string): AssetConfigSection {
-    if (requested === "models" && can("settings.view")) return "models";
-    if (requested === "device-types" && can("settings.view")) return "device-types";
-    if (requested === "fieldsets" && can("custom_fields.view")) return "fieldsets";
     if (requested === "custom-fields" && can("custom_fields.view")) return "custom-fields";
+    if (requested === "fieldsets" && can("custom_fields.view")) return "fieldsets";
+    if (requested === "device-types" && can("settings.view")) return "device-types";
+    if (requested === "models" && can("settings.view")) return "models";
     if (requested === "tags" && can("tags.view")) return "tags";
-    if (can("settings.view")) return "models";
-    if (can("custom_fields.view")) return "fieldsets";
+    if (can("custom_fields.view")) return "custom-fields";
+    if (can("settings.view")) return "device-types";
     return "tags";
   }
 
@@ -403,15 +403,15 @@ export function useAppRouting(options: UseAppRoutingOptions) {
     if (section === "audit" && !can("audit.view")) return false;
     if (section === "custom-fields" && !can("custom_fields.view")) return false;
     if (section === "tags" && !can("tags.view")) return false;
-    if (section === "maintenance" && !can("settings.view")) return false;
+    if (section === "maintenance" && !can("settings.view") && !can("system.reset")) return false;
     return true;
   }
 
   function firstAllowedRoute(): RouteLocationRaw | null {
     if (can("dashboard.view")) return routeForPage("dashboard");
     if (can("assets.view")) return routeForPage("ledger");
-    if (can("settings.view")) return routeForPage("asset-config", { assetConfigSection: "models" });
-    if (can("custom_fields.view")) return routeForPage("asset-config", { assetConfigSection: "fieldsets" });
+    if (can("custom_fields.view")) return routeForPage("asset-config", { assetConfigSection: "custom-fields" });
+    if (can("settings.view")) return routeForPage("asset-config", { assetConfigSection: "device-types" });
     if (can("tags.view")) return routeForPage("asset-config", { assetConfigSection: "tags" });
     if (can("spares.view")) return routeForPage("spares");
     if (can("racks.view")) return routeForPage("racks", { rackSection: "locations" });
@@ -487,23 +487,23 @@ export function useAppRouting(options: UseAppRoutingOptions) {
 
   function handleNotificationSelect(alert: OperationalAlert) {
     if (alert.kind === "maintenance" && alert.asset_id) {
-      void openAssetDetail(alert.asset_id);
+      if (can("assets.view")) void openAssetDetail(alert.asset_id);
       return;
     }
     if (alert.kind === "license") {
-      goToLicenses({ search: alert.name || alert.reference || "" });
+      if (can("licenses.view")) goToLicenses({ search: alert.name || alert.reference || "" });
       return;
     }
     if (alert.kind === "fault") {
-      goToRepairs({ fault: String(alert.entity_id) });
+      if (can("faults.view")) goToRepairs({ fault: String(alert.entity_id) });
       return;
     }
     if (alert.kind === "inventory") {
-      navigateToRoute({ name: "inventory", query: { task: String(alert.entity_id) } }, true);
+      if (can("inventory.view")) navigateToRoute({ name: "inventory", query: { task: String(alert.entity_id) } }, true);
       return;
     }
     if (alert.kind === "spare") {
-      goToSpares({ search: alert.code || alert.name || "" });
+      if (can("spares.view")) goToSpares({ search: alert.code || alert.name || "" });
     }
   }
 
@@ -610,7 +610,7 @@ export function useAppRouting(options: UseAppRoutingOptions) {
     if (section === "organization" && !can("organization.manage")) organizationTab.value = can("settings.manage") ? "departments" : "people";
     if (section === "system" && !canUseSystemSettings("settings.view")) return;
     if (section === "audit" && !can("audit.view")) return;
-    if (section === "maintenance" && !can("settings.view")) return;
+    if (section === "maintenance" && !can("settings.view") && !can("system.reset")) return;
     closeTransientUi();
     settingsSection.value = section;
     nextTick(() => openSidebarSubmenu("settings"));

@@ -9,6 +9,7 @@ import type { CapabilityFn, RequestFn } from "../page-context";
 import { formatSystemDate } from "../system-settings";
 import type { Asset, MaintenanceSummary } from "../types";
 import BatchMaintenanceRenewDialog from "./BatchMaintenanceRenewDialog.vue";
+import ActiveFilterBar, { type ActiveFilterChip } from "./ActiveFilterBar.vue";
 import PagedTable from "./PagedTable.vue";
 import PageContainer from "./page/PageContainer.vue";
 import PageContent from "./page/PageContent.vue";
@@ -97,7 +98,7 @@ async function loadAssets(targetPage = page.value) {
     });
     if (search.value.trim()) params.set("search", search.value.trim());
     if (bucket.value) params.set("warranty", bucket.value);
-    if (provider.value.trim()) params.set("maintenance_provider", provider.value.trim());
+    if (String(provider.value ?? "").trim()) params.set("maintenance_provider", String(provider.value ?? "").trim());
 
     const payload = await props.request<PageResult<Asset> | Asset[]>(`/assets/?${params.toString()}`, {
       signal: controller.signal,
@@ -217,7 +218,30 @@ function modelText(asset: Asset): string {
   return asset.model_name || asset.model_text || asset.device_type_name || "—";
 }
 
-const hasFilters = computed(() => Boolean(search.value.trim() || bucket.value || provider.value.trim()));
+const hasFilters = computed(() => Boolean(search.value.trim() || bucket.value || String(provider.value ?? "").trim()));
+
+const activeWarrantyFilterChips = computed<ActiveFilterChip[]>(() => {
+  const chips: ActiveFilterChip[] = [];
+  if (search.value.trim()) {
+    chips.push({ key: "search", label: `${t("common.search")}: ${search.value.trim()}` });
+  }
+  if (bucket.value) {
+    const matched = bucketFilters.value.find((item) => item.key === bucket.value);
+    chips.push({ key: "bucket", label: `${t("warranty.expiryStatus")}: ${matched?.label || bucket.value}` });
+  }
+  const providerValue = String(provider.value ?? "").trim();
+  if (providerValue) {
+    chips.push({ key: "provider", label: `${t("warranty.providerLabel")}: ${providerValue}` });
+  }
+  return chips;
+});
+
+function removeWarrantyFilterChip(key: string) {
+  if (key === "search") search.value = "";
+  else if (key === "bucket") bucket.value = "";
+  else if (key === "provider") provider.value = "";
+  applyFilters();
+}
 
 const bucketFilters = computed(() => {
   const data = summary.value;
@@ -275,6 +299,7 @@ onBeforeUnmount(() => {
               class="toolbar-filter--md"
               :placeholder="t('warranty.allProviders')"
               clearable
+              value-on-clear=""
               filterable
               @change="applyFilters"
             >
@@ -349,6 +374,12 @@ onBeforeUnmount(() => {
         </button>
       </div>
 
+      <ActiveFilterBar
+        :chips="activeWarrantyFilterChips"
+        @remove="removeWarrantyFilterChip"
+        @clear="resetFilters"
+      />
+
       <ResourceState :error="errorMessage && !rows.length ? errorMessage : ''" @retry="loadAssets(page)">
         <template #error="{ error }">
           <el-alert :title="t('warranty.loadFailed')" :description="error" type="error" show-icon :closable="false" />
@@ -394,13 +425,13 @@ onBeforeUnmount(() => {
             <el-table-column :label="t('warranty.providerAndContract')" min-width="190">
               <template #default="{ row }">
                 <div class="warranty-cell-stack">
-                  <span>{{ row.maintenance_provider || '—' }}</span>
-                  <span v-if="row.maintenance_contract_no" class="warranty-cell-sub">{{ row.maintenance_contract_no }}</span>
+                  <span class="warranty-cell-main" :title="row.maintenance_provider || ''">{{ row.maintenance_provider || '—' }}</span>
+                  <span v-if="row.maintenance_contract_no" class="warranty-cell-sub" :title="row.maintenance_contract_no">{{ row.maintenance_contract_no }}</span>
                 </div>
               </template>
             </el-table-column>
             <el-table-column :label="t('warranty.period')" width="215">
-              <template #default="{ row }">{{ periodText(row) }}</template>
+              <template #default="{ row }"><span class="warranty-tabular">{{ periodText(row) }}</span></template>
             </el-table-column>
             <el-table-column :label="t('warranty.expiryStatus')" width="140">
               <template #default="{ row }">
@@ -535,11 +566,19 @@ onBeforeUnmount(() => {
   text-align: left;
 }
 
+.warranty-cell-main,
 .warranty-cell-sub {
-  font-size: var(--font-size-xs);
-  color: var(--el-text-color-secondary);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.warranty-cell-sub {
+  font-size: var(--font-size-xs);
+  color: var(--el-text-color-secondary);
+}
+
+.warranty-tabular {
+  font-variant-numeric: tabular-nums;
 }
 </style>

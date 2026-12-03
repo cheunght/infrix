@@ -661,10 +661,18 @@ def _prepare_payload(row, headers, request=None, *, preview=None):
         field.key: field
         for field in CustomField.objects.filter(key__in=[header[8:] for header in custom_headers]).prefetch_related("options")
     })
-    allowed_field_ids = resolve(
-        ("fieldset", effective_fieldset.pk),
-        lambda: set(effective_fieldset.items.values_list("field_id", flat=True)),
-    ) if effective_fieldset else set()
+    global_field_ids = resolve(
+        ("global_custom_fields",),
+        lambda: set(CustomField.objects.filter(is_global=True).values_list("id", flat=True)),
+    )
+    allowed_field_ids = (
+        resolve(
+            ("fieldset", effective_fieldset.pk),
+            lambda: set(effective_fieldset.items.values_list("field_id", flat=True)),
+        )
+        if effective_fieldset
+        else set()
+    ) | global_field_ids
     for header in custom_headers:
         field_key = header[8:]
         field = fields_by_key.get(field_key)
@@ -989,12 +997,17 @@ def build_import_template():
     workbook = Workbook()
     sheet = workbook.active
     sheet.title = "资产导入"
-    ordered_field_ids = list(
+    global_field_ids = list(
+        CustomField.objects.filter(is_global=True, is_active=True)
+        .order_by("global_sort_order", "name", "id")
+        .values_list("id", flat=True)
+    )
+    fieldset_field_ids = list(
         CustomFieldSetItem.objects.filter(field__is_active=True)
         .order_by("fieldset__name", "sort_order", "id")
         .values_list("field_id", flat=True)
     )
-    ordered_field_ids = list(dict.fromkeys(ordered_field_ids))
+    ordered_field_ids = list(dict.fromkeys([*global_field_ids, *fieldset_field_ids]))
     fields_by_id = {
         field.pk: field
         for field in CustomField.objects.filter(pk__in=ordered_field_ids, is_active=True)
@@ -1040,16 +1053,25 @@ def build_import_template():
             .order_by("name").values_list("name", flat=True)
         ) if fieldset_ids else []
         standalone_scope_text = "、".join(standalone_scope) or "无"
-        custom_description = (
-            f"字段集：{scope} · 启用标准型号范围：{model_scope_text} · "
-            f"无标准型号时的设备类型范围：{standalone_scope_text} · 类型：{field.field_type}。"
-            f"{field.help_text or '按当前自定义字段选项填写。'}"
-        )
+        if field.is_global:
+            scope_detail = f"全局生效（所有资产）" + (f"；字段集覆盖：{scope}" if memberships else "")
+            required_column = "是（全局必填）" if field.global_required else ("按字段集" if required_scope else "否")
+            custom_description = (
+                f"适用范围：{scope_detail} · 类型：{field.field_type}。"
+                f"{field.help_text or '按当前自定义字段选项填写。'}"
+            )
+        else:
+            required_column = "按字段集"
+            custom_description = (
+                f"字段集：{scope} · 启用标准型号范围：{model_scope_text} · "
+                f"无标准型号时的设备类型范围：{standalone_scope_text} · 类型：{field.field_type}。"
+                f"{field.help_text or '按当前自定义字段选项填写。'}"
+            )
         if field.field_type in {"select", "multiselect"}:
             custom_description += " 单选/多选可填写启用选项的 value 或唯一显示名称；多选用英文分号、中文分号或逗号分隔，重复或停用选项不接受。"
         if required_scope:
             custom_description += f" 在以下字段集中必填：{required_scope}。"
-        guide.append([f"custom__{field.key}", field.name, "按字段集", custom_description])
+        guide.append([f"custom__{field.key}", field.name, required_column, custom_description])
     guide.append([])
     guide.append(["状态合法值", "可填 in_stock、in_use、idle，或对应显示值：在库、在用、闲置；已报废必须通过资产报废操作，维修中仍只能由故障流程设置。"])
     guide.append(["日期格式", "Excel 日期单元格或 YYYY-MM-DD；不接受模糊日期。"])

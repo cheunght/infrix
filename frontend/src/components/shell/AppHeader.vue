@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
-import { ArrowDown, Clock, Close, Lock, SwitchButton, User } from "@element-plus/icons-vue";
+import { computed, ref, watch } from "vue";
+import { ArrowDown, Clock, Close, Lock, Moon, Sunny, SwitchButton, User } from "@element-plus/icons-vue";
 import { useI18n } from "vue-i18n";
+import { useTheme } from "../../composables/useTheme";
 import LanguageSwitcher from "../LanguageSwitcher.vue";
 import NotificationCenter from "../NotificationCenter.vue";
 import SearchField from "../SearchField.vue";
@@ -36,19 +37,24 @@ const emit = defineEmits<{
 }>();
 
 const { t } = useI18n();
+const { isDark, toggleTheme } = useTheme();
 const globalSearchRef = ref<{ focus: () => void; blur: () => void } | null>(null);
 const searchDropdownOpen = ref(false);
-const recentSearches = ref<string[]>(loadRecentSearches());
+const recentSearches = ref<string[]>([]);
+
+const historyStorageKey = computed(() =>
+  props.username ? `${HISTORY_STORAGE_KEY}:${props.username}` : HISTORY_STORAGE_KEY,
+);
 
 const globalSearchShortcut =
   typeof navigator !== "undefined" && /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent)
     ? "⌘K"
     : "Ctrl K";
 
-function loadRecentSearches(): string[] {
+function loadRecentSearches(storageKey: string): string[] {
   if (typeof window === "undefined") return [];
   try {
-    const raw = window.localStorage.getItem(HISTORY_STORAGE_KEY);
+    const raw = window.localStorage.getItem(storageKey);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
@@ -58,11 +64,19 @@ function loadRecentSearches(): string[] {
   }
 }
 
+watch(
+  historyStorageKey,
+  (key) => {
+    recentSearches.value = loadRecentSearches(key);
+  },
+  { immediate: true },
+);
+
 function persistRecentSearches(items: string[]) {
   recentSearches.value = items;
   if (typeof window === "undefined") return;
   try {
-    window.localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(items));
+    window.localStorage.setItem(historyStorageKey.value, JSON.stringify(items));
   } catch {
     // Ignore storage errors.
   }
@@ -186,6 +200,19 @@ defineExpose({ focusGlobalSearch });
           :username="username"
           @select="emit('select-notification', $event)"
         />
+        <el-tooltip :content="isDark ? t('common.switchToLight') : t('common.switchToDark')" placement="bottom">
+          <el-button
+            class="language-switcher__trigger"
+            text
+            :aria-label="isDark ? t('common.switchToLight') : t('common.switchToDark')"
+            @click="toggleTheme"
+          >
+            <el-icon class="header-control-icon" aria-hidden="true">
+              <Sunny v-if="isDark" />
+              <Moon v-else />
+            </el-icon>
+          </el-button>
+        </el-tooltip>
         <LanguageSwitcher :disabled="localeSaving" @change="emit('change-locale', $event)" />
       </div>
       <span class="header-divider" aria-hidden="true"></span>
@@ -229,6 +256,10 @@ defineExpose({ focusGlobalSearch });
 }
 
 .page-heading__parent {
+  min-width: 0;
+  max-width: 140px;
+  overflow: hidden;
+  text-overflow: ellipsis;
   font-size: var(--font-size-xs);
   font-weight: 500;
   color: var(--el-text-color-secondary);

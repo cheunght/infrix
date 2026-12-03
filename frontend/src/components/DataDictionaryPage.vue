@@ -220,34 +220,34 @@ onMounted(() => {
               </el-button>
             </el-empty>
           </template>
-          <el-table-column prop="name" :label="localizedDictionaryLabel" min-width="220" show-overflow-tooltip />
-          <el-table-column :label="dictionaryAttributeLabel" width="168" show-overflow-tooltip>
+          <el-table-column prop="name" :label="localizedDictionaryLabel" min-width="165" show-overflow-tooltip />
+          <el-table-column :label="dictionaryAttributeLabel" width="140" show-overflow-tooltip>
             <template #default="{ row }">
               <code v-if="row.code" class="dict-code-pill">{{ row.code }}</code>
               <span v-else class="dict-empty-cell">—</span>
             </template>
           </el-table-column>
-          <el-table-column :label="t('common.status')" width="100">
+          <el-table-column :label="t('common.status')" width="94">
             <template #default="{ row }">
               <StatusTag :tone="row.is_active ? 'success' : 'info'" :label="row.is_active ? t('status.active') : t('status.inactive')" />
             </template>
           </el-table-column>
-          <el-table-column :label="dictionaryCountLabel" width="110" align="center">
+          <el-table-column :label="dictionaryCountLabel" width="104" align="center">
             <template #default="{ row }">
               <span class="dict-count-cell">{{ dictionarySection === "manufacturers" ? (row.assets_count || 0) : (row.spare_parts_count || 0) }}</span>
             </template>
           </el-table-column>
-          <el-table-column v-if="dictionarySection === 'manufacturers'" prop="licenses_count" :label="t('settings.licenseCount')" width="110" align="center">
+          <el-table-column v-if="dictionarySection === 'manufacturers'" prop="licenses_count" :label="t('settings.licenseCount')" width="108" align="center">
             <template #default="{ row }">
               <span class="dict-count-cell">{{ row.licenses_count || 0 }}</span>
             </template>
           </el-table-column>
-          <el-table-column v-if="dictionarySection === 'manufacturers'" prop="spare_parts_count" :label="t('settings.spareCount')" width="110" align="center">
+          <el-table-column v-if="dictionarySection === 'manufacturers'" prop="spare_parts_count" :label="t('settings.spareCount')" width="118" align="center">
             <template #default="{ row }">
               <span class="dict-count-cell">{{ row.spare_parts_count || 0 }}</span>
             </template>
           </el-table-column>
-          <el-table-column v-if="canManage()" :label="t('common.operation')" width="116" fixed="right">
+          <el-table-column v-if="canManage()" :label="t('common.operation')" width="120" fixed="right">
             <template #default="{ row }">
               <div class="ep-table-actions">
                 <el-button-group>

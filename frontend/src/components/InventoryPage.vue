@@ -651,8 +651,8 @@ onMounted(async () => {
                       <el-button v-if="itemHasFilters" link type="primary" @click="resetItemFilters">{{ t('common.clearFilters') }}</el-button>
                     </el-empty>
                   </template>
-                  <el-table-column v-if="showBatchSelectionColumn" type="selection" width="48" :selectable="isBatchSelectable" />
-                  <el-table-column :label="t('asset.title')" min-width="230">
+                  <el-table-column v-if="showBatchSelectionColumn" type="selection" width="44" :selectable="isBatchSelectable" />
+                  <el-table-column :label="t('asset.title')" min-width="165">
                     <template #default="{ row }">
                       <div class="inventory-asset-identity">
                         <el-button link type="primary" class="inventory-asset-cell" @click.stop="openAssetDetail(row.asset)">
@@ -662,7 +662,7 @@ onMounted(async () => {
                       </div>
                     </template>
                   </el-table-column>
-                  <el-table-column :label="t('inventory.accountLocation')" min-width="220" show-overflow-tooltip>
+                  <el-table-column :label="t('inventory.accountLocation')" min-width="150" show-overflow-tooltip>
                     <template #default="{ row }">{{ locationText(row) }}</template>
                   </el-table-column>
                   <el-table-column :label="t('inventory.result')" width="124">
@@ -678,12 +678,12 @@ onMounted(async () => {
                       <span v-else>—</span>
                     </template>
                   </el-table-column>
-                  <el-table-column :label="t('inventory.processResult')" width="136" show-overflow-tooltip>
+                  <el-table-column :label="t('inventory.processResult')" width="120" show-overflow-tooltip>
                     <template #default="{ row }">
                       {{ row.resolution_status === 'resolved' ? resolutionActionLabel(row.resolution_action) : '—' }}
                     </template>
                   </el-table-column>
-                  <el-table-column :label="t('common.operation')" fixed="right" width="104">
+                  <el-table-column :label="t('common.operation')" fixed="right" width="88">
                     <template #default="{ row }">
                       <div class="ep-table-actions">
                         <el-button-group>

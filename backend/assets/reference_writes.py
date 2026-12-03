@@ -60,6 +60,11 @@ def reference_snapshot(instance):
             "field_name": item.field.name, "required": item.required, "group": item.group,
             "sort_order": item.sort_order} for item in CustomFieldSetItem.objects.select_related("field")
             .filter(fieldset=instance).order_by("sort_order", "id")]
+    elif isinstance(instance, CustomField):
+        result["options"] = [
+            {"id": option.id, "value": option.value, "label": option.label, "sort_order": option.sort_order, "is_active": option.is_active}
+            for option in instance.options.order_by("sort_order", "id")
+        ]
     return result
 
 
@@ -127,6 +132,7 @@ def _protect_delete(instance):
     if isinstance(instance, CustomFieldSet) and (instance.asset_models.exists() or instance.default_for_device_types.exists()):
         raise ValidationError("字段集正在被资产型号或设备类型引用，不能删除，请先停用")
     if isinstance(instance, CustomField):
+        if instance.is_global: raise ValidationError("全局字段不能直接删除，请先取消全局通用或停用")
         if instance.asset_values.exists(): raise ValidationError("字段已有资产值，不能删除，请先停用")
         if instance.fieldset_items.exists(): raise ValidationError("字段正在被字段集引用，不能删除，请先停用")
         if instance.options.exists(): raise ValidationError("字段仍有选项，不能删除，请先删除选项")

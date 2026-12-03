@@ -7,7 +7,7 @@ import { ElMessageBox } from "element-plus/es/components/message-box/index.mjs";
 import QRCode from "qrcode";
 import StatusTag, { type StatusTagType } from "./StatusTag.vue";
 import { normalizeApiError } from "../error-handling";
-import { formatSystemDateTime } from "../system-settings";
+import { formatSystemDate, formatSystemDateTime, systemDateKey, systemDatePickerFormat } from "../system-settings";
 import type { RequestFn } from "../page-context";
 
 type TwoFactorStatus = {
@@ -80,6 +80,8 @@ function errorText(error: unknown, fallback: string): string {
     two_factor_unavailable: "security.twoFactorUnavailable",
     two_factor_not_configured: "security.twoFactorNotConfigured",
     two_factor_already_enabled: "security.twoFactorAlreadyEnabled",
+    two_factor_locked: "security.twoFactorLocked",
+    authentication_service_unavailable: "security.authServiceUnavailable",
   };
   const localizedKey = normalized.code ? localizedErrorKeys[normalized.code] : undefined;
   if (localizedKey && t(localizedKey) !== localizedKey) return String(t(localizedKey));
@@ -209,7 +211,8 @@ function formatDateTime(value: string | null): string {
 }
 
 function tokenExpiryLabel(value: string | null): string {
-  return value || t("security.apiTokenNeverExpires");
+  if (!value) return t("security.apiTokenNeverExpires");
+  return formatSystemDate(value) || value;
 }
 
 function tokenStatusLabel(value: ApiToken["status"]): string {
@@ -223,9 +226,7 @@ function tokenStatusTone(value: ApiToken["status"]): StatusTagType {
 }
 
 function disableTokenExpiryDate(date: Date): boolean {
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  return date.getTime() <= today.getTime();
+  return systemDateKey(date) <= systemDateKey();
 }
 
 async function createToken() {
@@ -298,6 +299,7 @@ async function revokeToken(token: ApiToken) {
   }
   try {
     await props.request(`/auth/api-tokens/${token.id}/`, { method: "DELETE" });
+    ElMessage.success(t("security.apiTokenRevokedSuccess"));
     await loadTokens();
   } catch (error) {
     tokenError.value = errorText(error, t("security.apiTokenRevokeFailed"));
@@ -513,7 +515,9 @@ watch(() => props.active, (active) => {
               v-model="tokenExpires"
               type="date"
               value-format="YYYY-MM-DD"
+              :format="systemDatePickerFormat()"
               clearable
+              value-on-clear=""
               :disabled="tokenNeverExpires"
               :disabled-date="disableTokenExpiryDate"
               :placeholder="t('security.apiTokenExpires')"

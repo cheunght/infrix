@@ -3,15 +3,18 @@ import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import {
   ArrowRight,
+  CircleCheckFilled,
   Clock,
   DataAnalysis,
   DocumentChecked,
+  Guide,
   Key,
   Monitor,
   OfficeBuilding,
   Plus,
   Refresh,
   Timer,
+  Upload,
   Warning,
 } from "@element-plus/icons-vue";
 import DashboardDonut from "./DashboardDonut.vue";
@@ -35,17 +38,21 @@ import { isAssetStatus } from "../business-enums";
 const props = defineProps<{ context: DashboardContext }>();
 const { t } = useI18n();
 const {
+  currentUsername,
   dashboard,
   dashboardLoading,
   dashboardError,
   dashboardUpdatedAt,
   refreshDashboard,
   handleMenuSelect,
+  openAssetConfiguration,
+  openDictionarySection,
   goToAssets,
   goToRepairs,
   goToLicenses,
   openAssetDetail,
   openNewAssetModal,
+  openImportDialog,
   openRackSection,
   can,
   dashboardDate,
@@ -53,6 +60,111 @@ const {
 } = props.context;
 
 const dashboardData = computed(() => dashboard.value);
+
+const onboardingStorageKey = computed(() => `infrix.onboarding.dismissed.v1.${currentUsername.value || "default"}`);
+const onboardingDismissed = ref(false);
+
+function loadOnboardingDismissed() {
+  if (typeof window === "undefined") return;
+  try {
+    onboardingDismissed.value = window.localStorage.getItem(onboardingStorageKey.value) === "1";
+  } catch {
+    onboardingDismissed.value = false;
+  }
+}
+
+function setOnboardingDismissed(value: boolean) {
+  onboardingDismissed.value = value;
+  if (typeof window === "undefined") return;
+  try {
+    if (value) window.localStorage.setItem(onboardingStorageKey.value, "1");
+    else window.localStorage.removeItem(onboardingStorageKey.value);
+  } catch {
+    // Ignore storage write errors.
+  }
+}
+
+watch(onboardingStorageKey, () => loadOnboardingDismissed(), { immediate: true });
+
+const canManageOnboarding = computed(() => (
+  can("assets.manage") || can("racks.manage") || can("organization.manage") || can("settings.manage")
+));
+
+const isEmptySystem = computed(() => Boolean(
+  dashboardData.value &&
+  dashboardData.value.assets.total === 0 &&
+  canManageOnboarding.value,
+));
+
+const showOnboardingChecklist = computed(() => isEmptySystem.value && !onboardingDismissed.value);
+
+type OnboardingStep = {
+  key: string;
+  done: boolean;
+  title: string;
+  description: string;
+  primaryLabel: string;
+  primaryAction: () => void;
+  primaryVisible: boolean;
+  secondaryLabel?: string;
+  secondaryAction?: () => void;
+  secondaryVisible?: boolean;
+};
+
+const onboardingSteps = computed<OnboardingStep[]>(() => {
+  const summary = dashboardData.value?.onboarding;
+  const hasLocations = summary ? summary.has_locations : ((dashboardData.value?.data_centers?.total ?? 0) > 0 || (dashboardData.value?.racks.total ?? 0) > 0);
+  const hasOrganization = summary ? summary.has_organization : false;
+  const hasDeviceTypes = summary ? summary.has_device_types : false;
+  const hasAssets = (dashboardData.value?.assets.total ?? 0) > 0;
+  return [
+    {
+      key: "locations",
+      done: hasLocations,
+      title: t("dashboard.onboardingStepLocationsTitle"),
+      description: t("dashboard.onboardingStepLocationsDesc"),
+      primaryLabel: t("dashboard.onboardingStepLocationsAction"),
+      primaryAction: () => openRackSection("locations"),
+      primaryVisible: can("racks.view"),
+    },
+    {
+      key: "organization",
+      done: hasOrganization,
+      title: t("dashboard.onboardingStepOrgTitle"),
+      description: t("dashboard.onboardingStepOrgDesc"),
+      primaryLabel: t("dashboard.onboardingStepOrgAction"),
+      primaryAction: () => handleMenuSelect("settings-organization"),
+      primaryVisible: can("organization.manage") || can("settings.manage") || can("settings.view"),
+    },
+    {
+      key: "catalog",
+      done: hasDeviceTypes,
+      title: t("dashboard.onboardingStepCatalogTitle"),
+      description: t("dashboard.onboardingStepCatalogDesc"),
+      primaryLabel: t("dashboard.onboardingStepCatalogAction"),
+      primaryAction: () => openDictionarySection("device-types"),
+      primaryVisible: can("settings.view"),
+      secondaryLabel: t("dashboard.onboardingStepCustomFieldsAction"),
+      secondaryAction: () => openAssetConfiguration("custom-fields"),
+      secondaryVisible: can("custom_fields.view"),
+    },
+    {
+      key: "assets",
+      done: hasAssets,
+      title: t("dashboard.onboardingStepAssetsTitle"),
+      description: t("dashboard.onboardingStepAssetsDesc"),
+      primaryLabel: t("dashboard.newAsset"),
+      primaryAction: () => { void openNewAssetModal(); },
+      primaryVisible: can("assets.manage"),
+      secondaryLabel: t("common.import"),
+      secondaryAction: () => openImportDialog(),
+      secondaryVisible: can("assets.manage"),
+    },
+  ];
+});
+
+const onboardingDoneCount = computed(() => onboardingSteps.value.filter((step) => step.done).length);
+const onboardingPercent = computed(() => Math.round((onboardingDoneCount.value / onboardingSteps.value.length) * 100));
 
 const statusItems = computed<DashboardStatus[]>(
   () => dashboard.value?.status_distribution || [],
@@ -227,6 +339,10 @@ function openTopRisk() {
   }
   if (can("assets.view")) {
     goToRepairs({ tab: "warranty" });
+  } else if (can("licenses.view")) {
+    goToLicenses();
+  } else if (can("inventory.view")) {
+    openInventory();
   }
 }
 
@@ -272,9 +388,9 @@ function expirationDaysLabel(daysRemaining: number): string {
 }
 
 function recentChangeTagType(action: string): StatusTagType {
-  if (["故障", "报废", "fault", "retired"].includes(action)) return "danger";
-  if (["状态变化", "下架", "status_change", "unmounted"].includes(action)) return "warning";
-  if (["新增", "上架", "created", "mounted"].includes(action)) return "success";
+  if (["故障", "报废", "删除", "fault", "retired", "dispose", "delete", "deleted", "archive"].includes(action)) return "danger";
+  if (["状态变化", "下架", "迁移", "status_change", "unmounted", "relocated", "transfer", "return"].includes(action)) return "warning";
+  if (["新增", "上架", "批量导入", "create", "created", "mounted", "import", "imported", "assign", "restore"].includes(action)) return "success";
   return "info";
 }
 
@@ -286,14 +402,43 @@ function recentChangeLabel(action: string): string {
     "下架": "dashboard.actionUnmount",
     "新增": "dashboard.actionCreate",
     "上架": "dashboard.actionMount",
+    "迁移": "dashboard.actionRelocate",
+    "更新": "dashboard.actionUpdate",
+    "删除": "dashboard.actionDelete",
+    "批量导入": "dashboard.actionImport",
     fault: "dashboard.actionFault",
     retired: "dashboard.actionRetire",
+    dispose: "dashboard.actionRetire",
     status_change: "dashboard.actionStatusChange",
     unmounted: "dashboard.actionUnmount",
+    create: "dashboard.actionCreate",
     created: "dashboard.actionCreate",
     mounted: "dashboard.actionMount",
+    relocated: "dashboard.actionRelocate",
+    update: "dashboard.actionUpdate",
+    updated: "dashboard.actionUpdate",
+    bulk_update: "dashboard.actionBulkUpdate",
+    delete: "dashboard.actionDelete",
+    deleted: "dashboard.actionDelete",
+    import: "dashboard.actionImport",
+    imported: "dashboard.actionImport",
+    assign: "asset.assignPerson",
+    transfer: "asset.transferPerson",
+    return: "asset.returnAsset",
+    archive: "dashboard.actionArchive",
+    restore: "dashboard.actionRestore",
   };
   return labels[action] ? t(labels[action]) : action;
+}
+
+function recentChangeLocation(location: string | null | undefined): string {
+  if (!location || location === "未上架") return t("dashboard.notMounted");
+  return location;
+}
+
+function recentChangeActor(actorName: string | null | undefined): string {
+  if (!actorName || actorName === "系统") return t("dashboard.systemActor");
+  return actorName;
 }
 </script>
 
@@ -307,6 +452,14 @@ function recentChangeLabel(action: string): string {
               <el-icon aria-hidden="true"><Clock /></el-icon>
               {{ t('dashboard.loadedAt', { time: dashboardLoadedAt }) }}
             </span>
+            <el-button
+              v-if="isEmptySystem && onboardingDismissed"
+              text
+              type="primary"
+              @click="setOnboardingDismissed(false)"
+            >
+              <el-icon aria-hidden="true"><Guide /></el-icon>{{ t('dashboard.onboardingRestore') }}
+            </el-button>
             <el-button
               text
               type="primary"
@@ -333,15 +486,85 @@ function recentChangeLabel(action: string): string {
         v-if="dashboardError"
         class="dashboard-error-banner"
         :title="t('dashboard.dataLoadFailed')"
-        :description="dashboardError"
         type="error"
         show-icon
         :closable="false"
       >
         <template #default>
+          <span>{{ dashboardError }}</span>
           <el-button link type="primary" :loading="dashboardLoading" @click="refreshDashboard">{{ t('common.retry') }}</el-button>
         </template>
       </el-alert>
+
+      <section
+        v-if="showOnboardingChecklist"
+        class="dashboard-onboarding"
+        :aria-label="t('dashboard.onboardingTitle')"
+      >
+        <div class="dashboard-onboarding__header">
+          <div class="dashboard-onboarding__heading">
+            <span class="dashboard-onboarding__icon" aria-hidden="true"><Guide /></span>
+            <div class="dashboard-onboarding__copy">
+              <div class="dashboard-onboarding__title-row">
+                <h2 class="dashboard-onboarding__title">{{ t('dashboard.onboardingTitle') }}</h2>
+                <el-tag size="small" type="primary" effect="plain">
+                  {{ t('dashboard.onboardingProgress', { done: onboardingDoneCount, total: onboardingSteps.length }) }}
+                </el-tag>
+              </div>
+              <p class="dashboard-onboarding__subtitle">{{ t('dashboard.onboardingSubtitle') }}</p>
+            </div>
+          </div>
+          <div class="dashboard-onboarding__controls">
+            <el-progress
+              class="dashboard-onboarding__progress"
+              :percentage="onboardingPercent"
+              :stroke-width="6"
+              :show-text="false"
+            />
+            <el-button link size="small" @click="setOnboardingDismissed(true)">
+              {{ t('dashboard.onboardingDismiss') }}
+            </el-button>
+          </div>
+        </div>
+        <ol class="dashboard-onboarding__steps">
+          <li
+            v-for="(step, index) in onboardingSteps"
+            :key="step.key"
+            class="dashboard-onboarding-step"
+            :class="{ 'is-done': step.done }"
+          >
+            <div class="dashboard-onboarding-step__head">
+              <span class="dashboard-onboarding-step__badge" aria-hidden="true">
+                <el-icon v-if="step.done"><CircleCheckFilled /></el-icon>
+                <span v-else>{{ index + 1 }}</span>
+              </span>
+              <span class="dashboard-onboarding-step__title">{{ step.title }}</span>
+            </div>
+            <p class="dashboard-onboarding-step__desc">{{ step.description }}</p>
+            <div class="dashboard-onboarding-step__actions">
+              <el-button
+                v-if="step.primaryVisible"
+                size="small"
+                :type="step.done ? 'default' : 'primary'"
+                :plain="step.done"
+                @click="step.primaryAction"
+              >
+                {{ step.primaryLabel }}
+              </el-button>
+              <el-button
+                v-if="step.secondaryVisible && step.secondaryAction"
+                size="small"
+                text
+                type="primary"
+                @click="step.secondaryAction"
+              >
+                <el-icon v-if="step.key === 'assets'" aria-hidden="true"><Upload /></el-icon>
+                {{ step.secondaryLabel }}
+              </el-button>
+            </div>
+          </li>
+        </ol>
+      </section>
 
       <section class="dashboard-kpi-strip" :aria-label="t('dashboard.assetCoreMetrics')">
         <button
@@ -418,7 +641,7 @@ function recentChangeLabel(action: string): string {
             >{{ dashboardData?.alerts?.open_faults ?? '—' }}</strong>
           </span>
           <span class="dashboard-kpi-cell__support">
-            {{ openFaultCount > 0 ? t('dashboard.needsFollowUp') : t('dashboard.noOpenFaults') }}
+            {{ !dashboardData ? (dashboardError ? t('dashboard.dataLoadFailed') : t('common.loadingData')) : (openFaultCount > 0 ? t('dashboard.needsFollowUp') : t('dashboard.noOpenFaults')) }}
           </span>
         </button>
 
@@ -464,7 +687,7 @@ function recentChangeLabel(action: string): string {
             >{{ dashboardData ? nonFaultRiskTotal : '—' }}</strong>
           </span>
           <span class="dashboard-kpi-cell__support">
-            {{ riskBreakdownParts.length ? riskBreakdownParts.join(' · ') : t('dashboard.noRiskItems') }}
+            {{ !dashboardData ? (dashboardError ? t('dashboard.dataLoadFailed') : t('common.loadingData')) : (riskBreakdownParts.length ? riskBreakdownParts.join(' · ') : t('dashboard.noRiskItems')) }}
           </span>
         </button>
       </section>
@@ -501,8 +724,10 @@ function recentChangeLabel(action: string): string {
                 <div class="dashboard-subhead">{{ t('dashboard.assetMixTitle') }}</div>
                 <ResourceState
                   :loading="!dashboard && !dashboardError"
+                  :error="!dashboard ? dashboardError : ''"
                   :empty="Boolean(dashboard) && !typeItems.length"
                   :empty-text="t('dashboard.noTypeData')"
+                  @retry="refreshDashboard"
                 >
                   <div class="dashboard-type-list">
                     <component
@@ -545,8 +770,10 @@ function recentChangeLabel(action: string): string {
             </template>
             <ResourceState
               :loading="!dashboard && !dashboardError"
+              :error="!dashboard ? dashboardError : ''"
               :empty="Boolean(dashboard) && !recentChangeItems.length"
               :empty-text="t('dashboard.noAssetChanges')"
+              @retry="refreshDashboard"
             >
               <div class="dashboard-activity-list">
                 <el-button
@@ -562,7 +789,7 @@ function recentChangeLabel(action: string): string {
                   <time class="dashboard-activity-time">{{ dashboardDateTime(row.created_at) }}</time>
                   <span class="dashboard-activity-main">
                     <strong>{{ row.asset_no }} / {{ row.asset_name }}</strong>
-                    <small>{{ row.location || t('dashboard.notMounted') }} · {{ row.actor_name || t('dashboard.systemActor') }}</small>
+                    <small>{{ recentChangeLocation(row.location) }} · {{ recentChangeActor(row.actor_name) }}</small>
                   </span>
                   <span class="dashboard-activity-meta">
                     <StatusTag :tone="recentChangeTagType(row.action)" :label="recentChangeLabel(row.action)" />
@@ -689,7 +916,7 @@ function recentChangeLabel(action: string): string {
                     @click="selectQueueTab('faults')"
                   >
                     <span>{{ t('dashboard.openFaults') }}</span>
-                    <em v-if="dashboardData">{{ recentFaultItems.length }}</em>
+                    <em v-if="dashboardData">{{ openFaultCount }}</em>
                   </button>
                   <button
                     v-if="showWarrantyQueueTab"
@@ -701,7 +928,7 @@ function recentChangeLabel(action: string): string {
                     @click="selectQueueTab('expirations')"
                   >
                     <span>{{ t('dashboard.upcomingWarrantyTab') }}</span>
-                    <em v-if="dashboardData">{{ upcomingExpirations.length }}</em>
+                    <em v-if="dashboardData">{{ dashboardData.expiring.within_90_days }}</em>
                   </button>
                 </div>
                 <el-button text type="primary" @click="openQueueViewAll">
@@ -713,8 +940,10 @@ function recentChangeLabel(action: string): string {
             <ResourceState
               v-if="activeQueueTab === 'faults'"
               :loading="!dashboard && !dashboardError"
+              :error="!dashboard ? dashboardError : ''"
               :empty="Boolean(dashboard) && !recentFaultItems.length"
               :empty-text="t('dashboard.noOpenFaultList')"
+              @retry="refreshDashboard"
             >
               <div class="dashboard-fault-list">
                 <el-button
@@ -738,8 +967,10 @@ function recentChangeLabel(action: string): string {
             <ResourceState
               v-else
               :loading="!dashboard && !dashboardError"
+              :error="!dashboard ? dashboardError : ''"
               :empty="Boolean(dashboard) && !upcomingExpirations.length"
               :empty-text="t('dashboard.noUpcomingWarranty')"
+              @retry="refreshDashboard"
             >
               <div class="dashboard-fault-list">
                 <el-button

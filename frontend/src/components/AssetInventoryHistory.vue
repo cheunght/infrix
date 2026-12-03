@@ -134,7 +134,7 @@ function changePageSize(value: number) {
           <el-table-column
             prop="task_name"
             :label="t('inventory.taskName')"
-            min-width="180"
+            min-width="135"
             show-overflow-tooltip
           />
           <el-table-column :label="t('inventory.result')" width="120">
@@ -149,14 +149,14 @@ function changePageSize(value: number) {
           </el-table-column>
           <el-table-column
             :label="t('inventory.inspector')"
-            width="120"
+            width="96"
             show-overflow-tooltip
           >
             <template #default="{ row }">{{
               row.checked_by_name || t("common.notAvailable")
             }}</template>
           </el-table-column>
-          <el-table-column :label="t('inventory.checkedAt')" width="166">
+          <el-table-column :label="t('inventory.checkedAt')" width="156">
             <template #default="{ row }">{{
               formatDateTime(row.checked_at)
             }}</template>
@@ -176,7 +176,7 @@ function changePageSize(value: number) {
           </el-table-column>
           <el-table-column
             :label="t('inventory.processResult')"
-            min-width="150"
+            min-width="115"
             show-overflow-tooltip
           >
             <template #default="{ row }">{{

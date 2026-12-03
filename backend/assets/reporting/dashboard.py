@@ -68,7 +68,16 @@ def build_dashboard_payload(scope, *, include_faults=True, include_licenses=True
         payload["licenses"] = license_status_counts(today=today)
     from .capacity import redact_capacity
     from ..data_scope import scope_for
-    return redact_capacity(payload, restricted=scope.user is not None and not scope_for(scope.user).full_department_access())
+    full_access = scope.user is None or scope_for(scope.user).full_department_access()
+    if asset_distributions["asset_total"] == 0 and full_access:
+        from ..models import DataCenter, Department, DeviceType, Person
+        payload["onboarding"] = {
+            "has_locations": DataCenter.objects.exists() or len(scope.racks) > 0,
+            "has_organization": Department.objects.exists() or Person.objects.exists(),
+            "has_device_types": DeviceType.objects.filter(is_active=True).exists(),
+            "has_assets": False,
+        }
+    return redact_capacity(payload, restricted=not full_access)
 
 
 def _build_asset_distributions(scope):

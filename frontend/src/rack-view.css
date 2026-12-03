@@ -590,12 +590,14 @@
    with several controls; this page only needs two readable selects, so keep
    their widths bounded and leave the remaining space before the actions. */
 .racks-module-page .rack-view-toolbar {
-  --toolbar-search-width: 240px;
-  --toolbar-search-min-width: 180px;
-  --toolbar-filter-lg-width: 180px;
-  --toolbar-filter-lg-min-width: 150px;
-  --toolbar-filter-md-width: 150px;
-  --toolbar-filter-md-min-width: 128px;
+  --toolbar-search-width: 210px;
+  --toolbar-search-min-width: 168px;
+  --toolbar-filter-lg-width: 164px;
+  --toolbar-filter-lg-min-width: 140px;
+  --toolbar-filter-md-width: 140px;
+  --toolbar-filter-md-min-width: 120px;
+  --toolbar-filter-sm-width: 120px;
+  --toolbar-filter-sm-min-width: 108px;
 }
 
 .racks-module-page .rack-view-toolbar .page-toolbar__left {
@@ -1179,6 +1181,16 @@ button.rack-slot-row:enabled:focus-visible::after {
 .rack-u-card--dense button.rack-slot-row:enabled:hover::after,
 .rack-u-card--dense button.rack-slot-row:enabled:focus-visible::after {
   font-size: 9px;
+}
+.rack-find-asset-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+.rack-find-asset-bar > .infrix-search-field {
+  flex: 1 1 auto;
+  min-width: 0;
 }
 .rack-operation-preview { padding: 12px; margin-top: 16px; background: var(--el-fill-color-light); border-radius: var(--el-border-radius-base); overflow-wrap: anywhere; }
 .rack-operation-form { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; }

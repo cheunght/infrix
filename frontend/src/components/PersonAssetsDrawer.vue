@@ -274,7 +274,7 @@ function triggerDisableNow() {
 <template>
   <el-drawer
     :model-value="modelValue"
-    size="720px"
+    size="min(720px, 94vw)"
     destroy-on-close
     append-to-body
     class="person-assets-drawer"

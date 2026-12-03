@@ -234,7 +234,7 @@ function editFromDetail() {
             table-layout="fixed"
             :empty-text="t('license.noLicenses')"
           >
-            <el-table-column :label="t('license.softwareName')" min-width="210">
+            <el-table-column :label="t('license.softwareName')" min-width="160">
               <template #default="{ row }">
                 <div class="license-name-cell">
                   <el-button link type="primary" class="license-name-cell__link" @click="openLicenseDetail(row)">
@@ -244,16 +244,16 @@ function editFromDetail() {
                 </div>
               </template>
             </el-table-column>
-            <el-table-column :label="t('license.vendor')" min-width="125" show-overflow-tooltip>
+            <el-table-column :label="t('license.vendor')" min-width="100" show-overflow-tooltip>
               <template #default="{ row }">{{ row.manufacturer?.name || "—" }}</template>
             </el-table-column>
-            <el-table-column prop="license_type" :label="t('license.licenseType')" width="124" show-overflow-tooltip>
+            <el-table-column prop="license_type" :label="t('license.licenseType')" width="108" show-overflow-tooltip>
               <template #default="{ row }">
                 <el-tag v-if="row.license_type" size="small" effect="plain" type="info">{{ row.license_type }}</el-tag>
                 <span v-else class="license-muted-text">—</span>
               </template>
             </el-table-column>
-            <el-table-column :label="t('license.authorizedUse')" min-width="210">
+            <el-table-column :label="t('license.authorizedUse')" min-width="165">
               <template #default="{ row }">
                 <div class="license-usage-cell">
                   <div class="license-usage-cell__top">
@@ -278,7 +278,7 @@ function editFromDetail() {
                 </div>
               </template>
             </el-table-column>
-            <el-table-column :label="t('license.expiryDate')" width="144">
+            <el-table-column :label="t('license.expiryDate')" width="128">
               <template #default="{ row }">
                 <div class="license-expiry-cell">
                   <span>{{ formatLicenseExpiry(row.expiry_date) }}</span>
@@ -289,7 +289,7 @@ function editFromDetail() {
                 </div>
               </template>
             </el-table-column>
-            <el-table-column :label="t('common.status')" width="104" align="center">
+            <el-table-column :label="t('common.status')" width="124" align="center">
               <template #default="{ row }">
                 <StatusTag
                   :tone="statusTone(row.status)"
@@ -297,7 +297,7 @@ function editFromDetail() {
                 />
               </template>
             </el-table-column>
-            <el-table-column :label="t('common.operation')" fixed="right" :width="can('licenses.manage') ? 116 : 64">
+            <el-table-column :label="t('common.operation')" fixed="right" :width="can('licenses.manage') ? 120 : 68">
               <template #default="{ row }">
                 <div class="ep-table-actions">
                   <el-button-group>

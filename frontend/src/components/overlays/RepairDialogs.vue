@@ -20,6 +20,8 @@ import {
 } from "../../business-enums";
 import type { useAssets } from "../../composables/useAssets";
 import type { useRepairs } from "../../composables/useRepairs";
+import { useUnsavedDialogGuard } from "../../composables/useUnsavedDialogGuard";
+import { validateFormAndScroll } from "../../form-validation";
 import type { AssetAttachmentContext, PageContext, RequestFn } from "../../page-context";
 import { statusTone } from "../../status";
 import { formatSystemDateTime, systemDatePickerFormat } from "../../system-settings";
@@ -309,22 +311,39 @@ const repairSubmitLabel = computed(() => {
   return repairForm.value.finished_at.trim() ? t("overlay.completeRepair") : t("overlay.saveRepair");
 });
 
+const faultDialogGuard = useUnsavedDialogGuard({
+  visible: showFaultModal,
+  saving: faultSaving,
+  snapshot: () => JSON.stringify(faultForm.value),
+});
+
+const repairDialogGuard = useUnsavedDialogGuard({
+  visible: showRepairModal,
+  saving: repairSaving,
+  snapshot: () => (repairReadOnly.value ? "" : JSON.stringify(repairForm.value)),
+  resetOn: [() => selectedFault.value?.id, () => selectedFault.value?.repair?.id, repairReadOnly],
+});
+
+const partUsageDialogGuard = useUnsavedDialogGuard({
+  visible: showRepairPartUsageModal,
+  saving: repairPartUsageSaving,
+  snapshot: () => JSON.stringify(repairPartUsageForm.value),
+  resetOn: [() => selectedFault.value?.repair?.id],
+});
+
 async function submitFault() {
-  const valid = await faultFormRef.value?.validate().catch(() => false);
-  if (valid !== true) return;
+  if (!(await validateFormAndScroll(faultFormRef.value))) return;
   await createFault();
 }
 
 async function submitRepair() {
   if (repairReadOnly.value) return;
-  const valid = await repairFormRef.value?.validate().catch(() => false);
-  if (valid !== true) return;
+  if (!(await validateFormAndScroll(repairFormRef.value))) return;
   await saveRepair();
 }
 
 async function submitRepairPartUsage() {
-  const valid = await repairPartUsageFormRef.value?.validate().catch(() => false);
-  if (valid !== true) return;
+  if (!(await validateFormAndScroll(repairPartUsageFormRef.value))) return;
   await saveRepairPartUsage();
 }
 
@@ -362,6 +381,7 @@ function formatRepairDateTime(value: string | null | undefined): string {
     :close-on-click-modal="false"
     :close-on-press-escape="!faultSaving"
     :close-disabled="faultSaving"
+    :confirm-close="faultDialogGuard.confirmClose"
   >
     <el-form ref="faultFormRef" class="horizontal-form fault-form" :model="faultForm" :rules="faultFormRules" label-position="right" :validate-on-rule-change="false" @submit.prevent="submitFault">
       <div class="horizontal-form__rows">
@@ -379,7 +399,7 @@ function formatRepairDateTime(value: string | null | undefined): string {
       </div>
     </el-form>
     <template #footer>
-      <el-button :disabled="faultSaving" @click="showFaultModal = false">{{ t('common.cancel') }}</el-button>
+      <el-button :disabled="faultSaving" @click="faultDialogGuard.requestClose()">{{ t('common.cancel') }}</el-button>
       <el-button type="primary" :loading="faultSaving" :disabled="faultSaving" @click="submitFault">{{ t('common.create') }}</el-button>
     </template>
   </FormDialogShell>
@@ -396,6 +416,7 @@ function formatRepairDateTime(value: string | null | undefined): string {
     :close-on-click-modal="false"
     :close-on-press-escape="!repairSaving"
     :close-disabled="repairSaving"
+    :confirm-close="repairDialogGuard.confirmClose"
   >
     <RepairRoundHistory v-if="selectedFault" :fault="selectedFault" :request="request" @select="chooseRepairRound" />
     <el-form ref="repairFormRef" class="repair-action-form" :class="{ 'repair-action-form--readonly': repairReadOnly }" :model="repairForm" :rules="repairFormRules" label-position="top" :validate-on-rule-change="false">
@@ -535,7 +556,7 @@ function formatRepairDateTime(value: string | null | undefined): string {
       />
     </el-form>
     <template #footer>
-      <el-button :disabled="repairSaving" @click="showRepairModal = false">{{ repairReadOnly ? t('common.close') : t('common.cancel') }}</el-button>
+      <el-button :disabled="repairSaving" @click="repairDialogGuard.requestClose()">{{ repairReadOnly ? t('common.close') : t('common.cancel') }}</el-button>
       <el-button v-if="repairCanReopen" type="primary" :loading="repairSaving" :disabled="repairSaving" @click="reopenRepair">{{ t('repair.reopen') }}</el-button>
       <el-button v-if="repairCanSubmit" type="primary" :loading="repairSaving" :disabled="repairSaving" @click="submitRepair">{{ repairSubmitLabel }}</el-button>
     </template>
@@ -552,6 +573,7 @@ function formatRepairDateTime(value: string | null | undefined): string {
     :close-on-click-modal="false"
     :close-on-press-escape="!repairPartUsageSaving"
     :close-disabled="repairPartUsageSaving"
+    :confirm-close="partUsageDialogGuard.confirmClose"
   >
     <el-form
       ref="repairPartUsageFormRef"
@@ -642,7 +664,7 @@ function formatRepairDateTime(value: string | null | undefined): string {
       </el-form-item>
     </el-form>
     <template #footer>
-      <el-button :disabled="repairPartUsageSaving" @click="showRepairPartUsageModal = false">{{ t('common.cancel') }}</el-button>
+      <el-button :disabled="repairPartUsageSaving" @click="partUsageDialogGuard.requestClose()">{{ t('common.cancel') }}</el-button>
       <el-button type="primary" :loading="repairPartUsageSaving" :disabled="repairPartUsageSaving" @click="submitRepairPartUsage">{{ t('common.save') }}</el-button>
     </template>
   </ActionDialogShell>

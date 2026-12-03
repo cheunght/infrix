@@ -2,7 +2,8 @@
 <script setup lang="ts">
 import { computed, nextTick, reactive, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
-import { ArrowDown, ArrowUp } from "@element-plus/icons-vue";
+import { ArrowDown, ArrowUp, Plus } from "@element-plus/icons-vue";
+import { ElMessage } from "element-plus/es/components/message/index.mjs";
 import type { FormInstance, FormRules, InputInstance } from "element-plus";
 import type { AssetFormContext } from "../page-context";
 import type { AssetModel, CustomFieldSchema, CustomFieldSet, DataCenter, DictionaryItem, PersonOption, Rack, ServerRoom, Tag } from "../types";
@@ -247,6 +248,125 @@ const selectedPersonOption = computed<SearchableSelectOption | null>(() => {
   const person = people.value.find((item) => String(item.id) === assetForm.value.assigned_person);
   return person ? mapPerson(person as unknown as Record<string, unknown>) : null;
 });
+
+type QuickRefKind = "device_type" | "manufacturer" | "department" | "person";
+const showQuickRef = ref(false);
+const quickRefKind = ref<QuickRefKind>("manufacturer");
+const quickRefSaving = ref(false);
+const quickRefError = ref("");
+const quickRefForm = reactive({
+  name: "",
+  code: "",
+  employee_no: "",
+  email: "",
+});
+const quickCreatedOptions = reactive<Record<QuickRefKind, SearchableSelectOption | null>>({
+  device_type: null,
+  manufacturer: null,
+  department: null,
+  person: null,
+});
+
+const selectedDeviceTypeOption = computed<SearchableSelectOption | null>(() => {
+  if (quickCreatedOptions.device_type && quickCreatedOptions.device_type.value === assetForm.value.device_type) {
+    return quickCreatedOptions.device_type;
+  }
+  return null;
+});
+
+const selectedManufacturerOption = computed<SearchableSelectOption | null>(() => {
+  if (quickCreatedOptions.manufacturer && quickCreatedOptions.manufacturer.value === assetForm.value.manufacturer_id) {
+    return quickCreatedOptions.manufacturer;
+  }
+  return null;
+});
+
+const selectedDepartmentOption = computed<SearchableSelectOption | null>(() => {
+  if (quickCreatedOptions.department && quickCreatedOptions.department.value === assetForm.value.owning_department) {
+    return quickCreatedOptions.department;
+  }
+  if (editingAsset.value?.owning_department && String(editingAsset.value.owning_department) === assetForm.value.owning_department) {
+    return {
+      value: String(editingAsset.value.owning_department),
+      label: editingAsset.value.owning_department_name || String(editingAsset.value.owning_department),
+    };
+  }
+  return null;
+});
+
+const quickRefTitle = computed(() => {
+  if (quickRefKind.value === "device_type") return t("assetForm.quickAddDeviceType");
+  if (quickRefKind.value === "manufacturer") return t("assetForm.quickAddManufacturer");
+  if (quickRefKind.value === "department") return t("assetForm.quickAddDepartment");
+  return t("assetForm.quickAddPerson");
+});
+
+function openQuickRef(kind: QuickRefKind) {
+  if (kind === "person" && !can("settings.manage") && !can("organization.manage")) return;
+  if (kind !== "person" && !can("settings.manage")) return;
+  quickRefKind.value = kind;
+  quickRefForm.name = "";
+  quickRefForm.code = "";
+  quickRefForm.employee_no = "";
+  quickRefForm.email = "";
+  quickRefError.value = "";
+  showQuickRef.value = true;
+}
+
+async function saveQuickRef() {
+  const name = quickRefForm.name.trim();
+  if (!name || quickRefSaving.value) return;
+  quickRefSaving.value = true;
+  quickRefError.value = "";
+  try {
+    if (quickRefKind.value === "device_type") {
+      const created = await request<DictionaryItem>("/device-types/", {
+        method: "POST",
+        body: JSON.stringify({ name, color: "#2563EB", is_active: true }),
+      });
+      const option = mapDictionary(created as unknown as Record<string, unknown>);
+      quickCreatedOptions.device_type = option;
+      assetForm.value.device_type = String(option.value);
+      syncAssetDeviceType();
+    } else if (quickRefKind.value === "manufacturer") {
+      const created = await request<DictionaryItem>("/manufacturers/", {
+        method: "POST",
+        body: JSON.stringify({ name, code: quickRefForm.code.trim(), is_active: true }),
+      });
+      const option = mapDictionary(created as unknown as Record<string, unknown>);
+      quickCreatedOptions.manufacturer = option;
+      assetForm.value.manufacturer_id = String(option.value);
+    } else if (quickRefKind.value === "department") {
+      const created = await request<{ id: number; name: string }>("/departments/", {
+        method: "POST",
+        body: JSON.stringify({ name, code: quickRefForm.code.trim() }),
+      });
+      const option = { value: String(created.id), label: created.name };
+      quickCreatedOptions.department = option;
+      assetForm.value.owning_department = option.value;
+    } else {
+      const created = await request<PersonOption>("/people/", {
+        method: "POST",
+        body: JSON.stringify({
+          name,
+          employee_no: quickRefForm.employee_no.trim(),
+          email: quickRefForm.email.trim(),
+          is_active: true,
+        }),
+      });
+      if (!people.value.some((item) => item.id === created.id)) {
+        people.value = [created, ...people.value];
+      }
+      assetForm.value.assigned_person = String(created.id);
+    }
+    showQuickRef.value = false;
+    ElMessage.success(t("common.createSuccess"));
+  } catch (error) {
+    quickRefError.value = normalizeApiError(error).message || t("common.saveFailed");
+  } finally {
+    quickRefSaving.value = false;
+  }
+}
 
 const selectedTagOptions = computed<SearchableSelectOption[]>(() => selectableTags.value
   .filter((tag) => assetForm.value.tags.includes(String(tag.id)))
@@ -545,6 +665,54 @@ const FINANCE_FIELDS = [
 ] as const;
 
 const assetNoInputRef = ref<InputInstance>();
+type AssetFormMode = "quick" | "full";
+const ASSET_FORM_MODE_STORAGE_KEY = "infrix.assetForm.mode.v1";
+
+function loadSavedAssetFormMode(): AssetFormMode {
+  if (typeof window === "undefined") return "quick";
+  try {
+    const saved = window.localStorage.getItem(ASSET_FORM_MODE_STORAGE_KEY);
+    if (saved === "quick" || saved === "full") return saved;
+  } catch {
+    // Ignore storage read errors.
+  }
+  return "quick";
+}
+
+const formMode = ref<AssetFormMode>(loadSavedAssetFormMode());
+const isQuickMode = computed(() => formMode.value === "quick");
+
+function setFormMode(mode: AssetFormMode) {
+  formMode.value = mode;
+  if (typeof window !== "undefined") {
+    try {
+      window.localStorage.setItem(ASSET_FORM_MODE_STORAGE_KEY, mode);
+    } catch {
+      // Ignore storage write errors.
+    }
+  }
+}
+
+const displayedDynamicFieldGroups = computed<DynamicFieldGroup[]>(() => {
+  if (!isQuickMode.value) return dynamicFieldGroups.value;
+  return dynamicFieldGroups.value
+    .map((group) => ({
+      ...group,
+      fields: group.fields.filter((field) => field.required || Boolean(fieldError(`custom_values.${field.key}`))),
+    }))
+    .filter((group) => group.fields.length > 0);
+});
+
+const showExtendedSection = computed(() => (
+  !isQuickMode.value ||
+  assetCustomSchemaLoading.value ||
+  Boolean(assetCustomSchemaError.value) ||
+  displayedDynamicFieldGroups.value.length > 0 ||
+  Boolean(fieldError("tags"))
+));
+
+const FULL_MODE_ONLY_BASIC_FIELDS = new Set(["warranty_months", "purpose", "assignment_reason", "tags"]);
+
 const sectionOpen = reactive({
   location: false,
   finance: false,
@@ -589,8 +757,20 @@ function syncDefaultSectionExpansion() {
 function expandSectionsForFieldKeys(keys: string[]) {
   const locationSet = new Set<string>(LOCATION_FIELDS);
   const financeSet = new Set<string>(FINANCE_FIELDS);
-  if (keys.some((key) => locationSet.has(key))) sectionOpen.location = true;
-  if (keys.some((key) => financeSet.has(key))) sectionOpen.finance = true;
+  const hasLocationErr = keys.some((key) => locationSet.has(key));
+  const hasFinanceErr = keys.some((key) => financeSet.has(key));
+  const hasFullOnlyErr = keys.some((key) => FULL_MODE_ONLY_BASIC_FIELDS.has(key));
+  const hasOptionalCustomErr = keys.some((key) => {
+    if (!key.startsWith("custom_values.")) return false;
+    const fieldKey = key.slice("custom_values.".length);
+    const field = visibleAssetCustomFields.value.find((item) => item.key === fieldKey);
+    return Boolean(field && !field.required);
+  });
+  if (hasLocationErr) sectionOpen.location = true;
+  if (hasFinanceErr) sectionOpen.finance = true;
+  if (isQuickMode.value && (hasLocationErr || hasFinanceErr || hasFullOnlyErr || hasOptionalCustomErr)) {
+    formMode.value = "full";
+  }
 }
 
 watch(
@@ -699,6 +879,28 @@ const assetDialogGuard = useUnsavedDialogGuard({
       class="asset-form"
       @submit.prevent="submitAsset"
     >
+      <div class="asset-form-mode-bar">
+        <span class="asset-form-mode-bar__hint">
+          {{ isQuickMode ? t('assetForm.quickModeHint') : t('assetForm.fullModeHint') }}
+        </span>
+        <div class="asset-form-mode-toggle" role="group" :aria-label="t('assetForm.modeLabel')">
+          <button
+            type="button"
+            class="asset-form-mode-btn"
+            :class="{ 'is-active': isQuickMode }"
+            :aria-pressed="isQuickMode"
+            @click="setFormMode('quick')"
+          >{{ t('assetForm.modeQuick') }}</button>
+          <button
+            type="button"
+            class="asset-form-mode-btn"
+            :class="{ 'is-active': !isQuickMode }"
+            :aria-pressed="!isQuickMode"
+            @click="setFormMode('full')"
+          >{{ t('assetForm.modeFull') }}</button>
+        </div>
+      </div>
+
       <section class="form-dialog__section">
         <h3 class="form-dialog__section-title">{{ t('assetForm.basicInfo') }}</h3>
         <div class="asset-form__grid">
@@ -753,53 +955,75 @@ const assetDialogGuard = useUnsavedDialogGuard({
           <FieldHelp :text="t('assetForm.customModelHint')" />
         </el-form-item>
         <el-form-item v-if="!assetForm.asset_model_id" :label="t('asset.deviceType')" prop="device_type" required :error="fieldError('device_type')">
-          <SearchableSelect
-            v-model="assetForm.device_type"
-            :request="request"
-            endpoint="/device-types/"
-            :map-option="mapDictionary"
-            :placeholder="t('assetForm.unlinkedDeviceType')"
-            :base-query="{ is_active: true }"
-            @select="syncAssetDeviceType"
-          />
+          <div class="asset-form-select-with-add">
+            <SearchableSelect
+              v-model="assetForm.device_type"
+              :request="request"
+              endpoint="/device-types/"
+              :map-option="mapDictionary"
+              :selected-option="selectedDeviceTypeOption"
+              :placeholder="t('assetForm.unlinkedDeviceType')"
+              :base-query="{ is_active: true }"
+              @select="syncAssetDeviceType"
+            />
+            <el-tooltip v-if="can('settings.manage')" :content="t('assetForm.quickAddDeviceType')" placement="top">
+              <el-button class="asset-form-inline-add-btn" :icon="Plus" :aria-label="t('assetForm.quickAddDeviceType')" @click="openQuickRef('device_type')" />
+            </el-tooltip>
+          </div>
         </el-form-item>
         <el-form-item v-if="!assetForm.asset_model_id" :label="t('asset.manufacturer')" :error="fieldError('manufacturer_id')">
-          <SearchableSelect
-            v-model="assetForm.manufacturer_id"
-            :request="request"
-            endpoint="/manufacturers/"
-            :map-option="mapDictionary"
-            :placeholder="t('assetForm.unlinkedManufacturer')"
-            :base-query="{ is_active: true }"
-          />
+          <div class="asset-form-select-with-add">
+            <SearchableSelect
+              v-model="assetForm.manufacturer_id"
+              :request="request"
+              endpoint="/manufacturers/"
+              :map-option="mapDictionary"
+              :selected-option="selectedManufacturerOption"
+              :placeholder="t('assetForm.unlinkedManufacturer')"
+              :base-query="{ is_active: true }"
+            />
+            <el-tooltip v-if="can('settings.manage')" :content="t('assetForm.quickAddManufacturer')" placement="top">
+              <el-button class="asset-form-inline-add-btn" :icon="Plus" :aria-label="t('assetForm.quickAddManufacturer')" @click="openQuickRef('manufacturer')" />
+            </el-tooltip>
+          </div>
         </el-form-item>
         <el-form-item :label="t('asset.status')" prop="status" required :error="fieldError('status')">
           <el-select v-model="assetForm.status">
             <el-option v-for="option in assetStatusOptions" :key="option.value" :label="businessOptionLabel(assetStatusOptions, option.value)" :value="option.value" />
           </el-select>
         </el-form-item>
-        <el-form-item :label="t('assetForm.warrantyMonths')" :error="fieldError('warranty_months')">
+        <el-form-item v-show="!isQuickMode || fieldError('warranty_months')" :label="t('assetForm.warrantyMonths')" :error="fieldError('warranty_months')">
           <el-input-number v-model="warrantyMonthsValue" :min="0" :precision="0" :step="1" :value-on-clear="null" />
           <FieldHelp :text="t('assetForm.warrantyMonthsHint')" />
         </el-form-item>
         <el-form-item :label="t('asset.serialNumber')" :error="fieldError('serial_number')"><el-input v-model="assetForm.serial_number" /></el-form-item>
-        <el-form-item :label="t('asset.purpose')" :error="fieldError('purpose')"><el-input v-model="assetForm.purpose" /></el-form-item>
+        <el-form-item v-show="!isQuickMode || fieldError('purpose')" :label="t('asset.purpose')" :error="fieldError('purpose')"><el-input v-model="assetForm.purpose" /></el-form-item>
         <el-form-item :label="t('asset.owningDepartment')" :error="fieldError('owning_department')">
-          <SearchableSelect v-model="assetForm.owning_department" :request="request" endpoint="/departments/" :map-option="mapOwningDepartment" :base-query="{ scope_access: 'write' }" :selected-option="editingAsset?.owning_department ? {value: String(editingAsset.owning_department), label: editingAsset.owning_department_name || String(editingAsset.owning_department)} : null" clearable />
+          <div class="asset-form-select-with-add">
+            <SearchableSelect v-model="assetForm.owning_department" :request="request" endpoint="/departments/" :map-option="mapOwningDepartment" :base-query="{ scope_access: 'write' }" :selected-option="selectedDepartmentOption" clearable />
+            <el-tooltip v-if="can('settings.manage')" :content="t('assetForm.quickAddDepartment')" placement="top">
+              <el-button class="asset-form-inline-add-btn" :icon="Plus" :aria-label="t('assetForm.quickAddDepartment')" @click="openQuickRef('department')" />
+            </el-tooltip>
+          </div>
           <FieldHelp :text="t('asset.owningDepartmentHint')" />
         </el-form-item>
         <el-form-item :label="t('asset.assignedPerson')" :error="fieldError('assigned_person')">
-          <SearchableSelect
-            v-model="assetForm.assigned_person"
-            :request="request"
-            endpoint="/people/"
-            :map-option="mapPerson"
-            :placeholder="t('assetForm.selectAssignedPerson')"
-            :selected-option="selectedPersonOption"
-            :base-query="{ is_active: true }"
-          />
+          <div class="asset-form-select-with-add">
+            <SearchableSelect
+              v-model="assetForm.assigned_person"
+              :request="request"
+              endpoint="/people/"
+              :map-option="mapPerson"
+              :placeholder="t('assetForm.selectAssignedPerson')"
+              :selected-option="selectedPersonOption"
+              :base-query="{ is_active: true }"
+            />
+            <el-tooltip v-if="can('settings.manage') || can('organization.manage')" :content="t('assetForm.quickAddPerson')" placement="top">
+              <el-button class="asset-form-inline-add-btn" :icon="Plus" :aria-label="t('assetForm.quickAddPerson')" @click="openQuickRef('person')" />
+            </el-tooltip>
+          </div>
         </el-form-item>
-        <el-form-item class="asset-form__field--full" :label="t('asset.assignmentReason')" :error="fieldError('assignment_reason')">
+        <el-form-item v-show="!isQuickMode || fieldError('assignment_reason')" class="asset-form__field--full" :label="t('asset.assignmentReason')" :error="fieldError('assignment_reason')">
           <el-input
             v-model="assetForm.assignment_reason"
             type="textarea"
@@ -810,7 +1034,7 @@ const assetDialogGuard = useUnsavedDialogGuard({
         </div>
       </section>
 
-      <section class="form-dialog__section form-dialog__section--collapsible">
+      <section v-show="!isQuickMode" class="form-dialog__section form-dialog__section--collapsible">
         <button
           type="button"
           class="asset-form-section-toggle"
@@ -902,7 +1126,7 @@ const assetDialogGuard = useUnsavedDialogGuard({
         </div>
       </section>
 
-      <section class="form-dialog__section form-dialog__section--collapsible">
+      <section v-show="!isQuickMode" class="form-dialog__section form-dialog__section--collapsible">
         <button
           type="button"
           class="asset-form-section-toggle"
@@ -962,9 +1186,9 @@ const assetDialogGuard = useUnsavedDialogGuard({
         </div>
       </section>
 
-      <section class="form-dialog__section">
+      <section v-show="showExtendedSection" class="form-dialog__section">
         <h3 class="form-dialog__section-title">{{ t('assetForm.extendedInfo') }}</h3>
-        <div class="asset-form__grid">
+        <div v-show="!isQuickMode || fieldError('tags')" class="asset-form__grid">
           <el-form-item class="asset-form__field--full" :label="t('assetForm.tags')" :error="fieldError('tags')">
             <SearchableSelect
               v-model="assetForm.tags"
@@ -982,7 +1206,7 @@ const assetDialogGuard = useUnsavedDialogGuard({
             />
           </el-form-item>
         </div>
-        <div v-if="assetCustomSchemaLoading || assetCustomSchemaError || dynamicFieldGroups.length" class="form-dialog__subsection">
+        <div v-if="assetCustomSchemaLoading || assetCustomSchemaError || displayedDynamicFieldGroups.length" class="form-dialog__subsection">
           <div class="form-dialog__section-title">{{ t('assetForm.dynamicFields') }}</div>
           <el-alert
             v-if="assetCloneCustomValueWarning"
@@ -999,19 +1223,24 @@ const assetDialogGuard = useUnsavedDialogGuard({
             <el-alert :title="t('assetForm.extendedLoadFailed')" :description="assetCustomSchemaError" type="error" :closable="false" show-icon />
             <el-button type="primary" plain :disabled="assetFormSaving" @click="retryAssetCustomSchema">{{ t('assetForm.retry') }}</el-button>
           </div>
-          <div v-else-if="dynamicFieldGroups.length" class="asset-custom-field-groups">
-            <section v-for="group in dynamicFieldGroups" :key="group.key" class="asset-custom-field-group" :class="{ 'asset-custom-field-group--default': !group.name }">
+          <div v-else-if="displayedDynamicFieldGroups.length" class="asset-custom-field-groups">
+            <section v-for="group in displayedDynamicFieldGroups" :key="group.key" class="asset-custom-field-group" :class="{ 'asset-custom-field-group--default': !group.name }">
               <div v-if="group.name" class="asset-custom-field-group__title">{{ group.name }}</div>
               <div class="asset-form__grid">
                 <el-form-item
                   v-for="field in group.fields"
                   :key="field.id"
                   :class="{ 'asset-form__field--full': ['textarea', 'multiselect'].includes(field.field_type) }"
-                  :label="field.name"
                   :prop="`custom_values.${field.key}`"
                   :required="field.required"
                   :error="fieldError(`custom_values.${field.key}`)"
                 >
+                  <template #label>
+                    <span class="asset-custom-field-label">
+                      <span>{{ field.name }}</span>
+                      <el-tag v-if="field.is_global" size="small" type="primary" effect="plain">{{ t('customField.scopeGlobal') }}</el-tag>
+                    </span>
+                  </template>
                   <DynamicFieldRenderer
                     :field="field"
                     :model-value="assetForm.custom_values[field.key]"
@@ -1025,6 +1254,13 @@ const assetDialogGuard = useUnsavedDialogGuard({
           </div>
         </div>
       </section>
+
+      <div v-if="isQuickMode" class="asset-form-quick-expand">
+        <span>{{ t('assetForm.quickModeExpandPrompt') }}</span>
+        <el-button link type="primary" @click="setFormMode('full')">
+          {{ t('assetForm.switchToFullMode') }}
+        </el-button>
+      </div>
     </el-form>
 
     <template #footer>
@@ -1063,6 +1299,37 @@ const assetDialogGuard = useUnsavedDialogGuard({
       </div>
     </el-form>
     <template #footer><el-button :disabled="quickModelSaving" @click="showQuickModel = false">{{ t('common.cancel') }}</el-button><el-button type="primary" :loading="quickModelSaving" :disabled="!quickModelForm.name.trim() || !quickModelForm.manufacturer || !quickModelForm.device_type" @click="saveQuickModel">{{ t('common.create') }}</el-button></template>
+  </FormDialogShell>
+
+  <FormDialogShell
+    v-model="showQuickRef"
+    :title="quickRefTitle"
+    :description="t('assetForm.quickAddRefHint')"
+    size="small"
+    :saving="quickRefSaving"
+    :close-disabled="quickRefSaving"
+  >
+    <el-form class="horizontal-form" :model="quickRefForm" label-position="top" @submit.prevent="saveQuickRef">
+      <el-alert v-if="quickRefError" :title="quickRefError" type="error" show-icon :closable="false" style="margin-bottom: 12px" />
+      <el-form-item :label="t('common.name')" required>
+        <el-input v-model="quickRefForm.name" maxlength="160" autocomplete="off" />
+      </el-form-item>
+      <el-form-item v-if="quickRefKind === 'manufacturer' || quickRefKind === 'department'" :label="t('settings.code')">
+        <el-input v-model="quickRefForm.code" maxlength="80" autocomplete="off" :placeholder="t('common.optional')" />
+      </el-form-item>
+      <template v-if="quickRefKind === 'person'">
+        <el-form-item :label="t('settings.personEmployeeNo')">
+          <el-input v-model="quickRefForm.employee_no" maxlength="80" autocomplete="off" :placeholder="t('common.optional')" />
+        </el-form-item>
+        <el-form-item :label="t('settings.personEmail')">
+          <el-input v-model="quickRefForm.email" type="email" maxlength="254" autocomplete="off" :placeholder="t('common.optional')" />
+        </el-form-item>
+      </template>
+    </el-form>
+    <template #footer>
+      <el-button :disabled="quickRefSaving" @click="showQuickRef = false">{{ t('common.cancel') }}</el-button>
+      <el-button type="primary" :loading="quickRefSaving" :disabled="!quickRefForm.name.trim()" @click="saveQuickRef">{{ t('common.create') }}</el-button>
+    </template>
   </FormDialogShell>
 </template>
 
@@ -1110,5 +1377,91 @@ const assetDialogGuard = useUnsavedDialogGuard({
 
 .asset-form-section-body {
   margin-top: 12px;
+}
+
+.asset-custom-field-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.asset-form-select-with-add {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+}
+
+.asset-form-select-with-add > :first-child {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.asset-form-inline-add-btn {
+  flex: 0 0 auto;
+  padding: 8px 9px;
+}
+
+.asset-form-mode-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+  padding: 8px 12px;
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: var(--el-border-radius-base);
+  background: var(--el-fill-color-lighter);
+}
+
+.asset-form-mode-bar__hint {
+  font-size: var(--font-size-xs);
+  color: var(--el-text-color-secondary);
+  line-height: 1.4;
+}
+
+.asset-form-mode-toggle {
+  display: inline-flex;
+  flex: 0 0 auto;
+  padding: 2px;
+  border-radius: var(--radius-sm);
+  background: var(--el-fill-color);
+  border: 1px solid var(--el-border-color-lighter);
+}
+
+.asset-form-mode-btn {
+  padding: 3px 10px;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--el-text-color-secondary);
+  font: inherit;
+  font-size: var(--font-size-xs);
+  line-height: 18px;
+  cursor: pointer;
+}
+
+.asset-form-mode-btn.is-active {
+  background: var(--el-bg-color);
+  color: var(--el-text-color-primary);
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+}
+
+.asset-form-quick-expand {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-top: 12px;
+  padding: 10px 14px;
+  border: 1px dashed var(--el-border-color);
+  border-radius: var(--el-border-radius-base);
+  background: var(--el-fill-color-lighter);
+  font-size: var(--font-size-xs);
+  color: var(--el-text-color-secondary);
 }
 </style>

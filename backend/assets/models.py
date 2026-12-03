@@ -227,6 +227,10 @@ class CustomField(RevisionedTimestamped):
     detail_visible = models.BooleanField(default=True)
     list_visible = models.BooleanField(default=False)
     filterable = models.BooleanField(default=False)
+    is_global = models.BooleanField(default=False)
+    global_required = models.BooleanField(default=False)
+    global_group = models.CharField(max_length=80, blank=True, default="")
+    global_sort_order = models.PositiveIntegerField(default=0)
     validation_config = models.JSONField(default=dict, blank=True)
 
     class Meta:

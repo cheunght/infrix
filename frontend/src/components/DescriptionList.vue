@@ -30,7 +30,7 @@ const props = withDefaults(
     layout: "horizontal",
   },
 );
-const { t } = useI18n();
+const { t, locale } = useI18n();
 
 const compact = ref(false);
 const descriptionColumns = computed(() => (compact.value ? 1 : props.columns));
@@ -62,7 +62,7 @@ function hasContent(value: unknown): boolean {
 
 function displayValue(value: unknown): string {
   if (!hasContent(value)) return props.emptyValue || t("common.notAvailable");
-  if (Array.isArray(value)) return value.map(displayValue).join("、");
+  if (Array.isArray(value)) return value.map(displayValue).join(locale.value === "en-US" ? ", " : "、");
   if (typeof value === "boolean")
     return value ? t("common.yes") : t("common.no");
   return String(value);

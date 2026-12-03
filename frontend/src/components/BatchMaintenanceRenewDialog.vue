@@ -5,6 +5,7 @@ import { ElMessage } from "element-plus/es/components/message/index.mjs";
 import { fieldErrorsToText, normalizeApiError } from "../error-handling";
 import type { RequestFn } from "../page-context";
 import { formatSystemDate, systemDatePickerFormat } from "../system-settings";
+import { useUnsavedDialogGuard } from "../composables/useUnsavedDialogGuard";
 import type { Asset, BatchMaintenanceRenewResponse, BatchMaintenanceRenewResult } from "../types";
 import FormDialogShell from "./FormDialogShell.vue";
 
@@ -52,6 +53,43 @@ const singleAsset = computed(() => (isSingle.value ? props.assets[0] : null));
 const previewAssets = computed(() => props.assets.slice(0, 6));
 const remainingAssetCount = computed(() => Math.max(0, props.assets.length - previewAssets.value.length));
 const dateDisplayFormat = computed(() => systemDatePickerFormat());
+
+function addCalendarMonths(isoDate: string, months: number): string {
+  const parts = isoDate.split("-").map(Number);
+  if (parts.length !== 3 || parts.some(Number.isNaN)) return "";
+  const [year, month, day] = parts;
+  const zeroBasedMonth = month - 1 + months;
+  const targetYear = year + Math.floor(zeroBasedMonth / 12);
+  const targetMonth = ((zeroBasedMonth % 12) + 12) % 12;
+  const lastDay = new Date(targetYear, targetMonth + 1, 0).getDate();
+  const clampedDay = Math.min(day, lastDay);
+  return `${targetYear}-${String(targetMonth + 1).padStart(2, "0")}-${String(clampedDay).padStart(2, "0")}`;
+}
+
+const projectedSingleExpiry = computed(() => {
+  const target = singleAsset.value;
+  if (!target) return "";
+  if (form.mode === "fixed_date") {
+    return form.expiry_date ? formatSystemDate(form.expiry_date) : "";
+  }
+  if (!Number.isInteger(form.extend_months) || form.extend_months < 1 || form.extend_months > 120) return "";
+  const now = new Date();
+  const todayIso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+  const currentExpiry = target.maintenance_expiry_date || "";
+  const baseIso = currentExpiry && currentExpiry >= todayIso ? currentExpiry : (form.start_date || todayIso);
+  const nextIso = addCalendarMonths(baseIso, form.extend_months);
+  return nextIso ? formatSystemDate(nextIso) : "";
+});
+
+const renewDialogGuard = useUnsavedDialogGuard({
+  visible: computed({
+    get: () => props.modelValue,
+    set: (val) => emit("update:modelValue", val),
+  }),
+  saving,
+  snapshot: () => JSON.stringify(form),
+  resetOn: [() => props.assets.map((item) => item.id).join(",")],
+});
 
 function resetForm() {
   errorMessage.value = "";
@@ -160,15 +198,21 @@ async function submitRenew() {
     :close-on-click-modal="false"
     :close-on-press-escape="!saving"
     :close-disabled="saving"
+    :confirm-close="renewDialogGuard.confirmClose"
     @update:model-value="emit('update:modelValue', $event)"
   >
     <div v-if="assets.length" class="renew-targets">
       <template v-if="singleAsset">
         <div class="renew-single-summary">
           <strong>{{ singleAsset.asset_no }} · {{ singleAsset.name }}</strong>
-          <span>
-            {{ t('warranty.currentExpiry') }}:
-            {{ singleAsset.maintenance_expiry_date ? formatSystemDate(singleAsset.maintenance_expiry_date) : t('warranty.statusNone') }}
+          <span class="renew-single-dates">
+            <span>
+              {{ t('warranty.currentExpiry') }}:
+              {{ singleAsset.maintenance_expiry_date ? formatSystemDate(singleAsset.maintenance_expiry_date) : t('warranty.statusNone') }}
+            </span>
+            <span v-if="projectedSingleExpiry" class="renew-single-projected">
+              → {{ t('warranty.projectedExpiry') }}: {{ projectedSingleExpiry }}
+            </span>
           </span>
         </div>
       </template>
@@ -304,7 +348,7 @@ async function submitRenew() {
     </el-form>
 
     <template #footer>
-      <el-button :disabled="saving" @click="emit('update:modelValue', false)">{{ t('common.cancel') }}</el-button>
+      <el-button :disabled="saving" @click="renewDialogGuard.requestClose()">{{ t('common.cancel') }}</el-button>
       <el-button type="primary" :loading="saving" :disabled="!canSubmit" @click="submitRenew">
         {{ t('warranty.confirmRenew') }}
       </el-button>
@@ -328,6 +372,19 @@ async function submitRenew() {
   gap: 6px 12px;
   font-size: var(--font-size-xs);
   color: var(--el-text-color-secondary);
+}
+
+.renew-single-dates {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-variant-numeric: tabular-nums;
+}
+
+.renew-single-projected {
+  color: var(--el-color-primary);
+  font-weight: 600;
 }
 
 .renew-single-summary strong {

@@ -585,7 +585,7 @@ watch(showSpareOperationModal, (open, wasOpen) => { if (!open && wasOpen) refres
       </PageContent>
     </PageContainer>
 
-    <el-drawer v-model="showSpareFilters" :title="t('asset.moreFilters')" size="360px" append-to-body>
+    <el-drawer v-model="showSpareFilters" :title="t('asset.moreFilters')" size="min(360px, 94vw)" append-to-body>
       <el-form label-position="top">
         <el-form-item :label="t('spare.spareType')">
           <SearchableSelect

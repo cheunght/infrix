@@ -3,6 +3,8 @@ import { computed, reactive, ref, watch } from "vue";
 import type { FormInstance, FormRules } from "element-plus";
 import { useI18n } from "vue-i18n";
 import type { AssetDetail, AssetDisposalInput } from "../types";
+import { validateFormAndScroll } from "../form-validation";
+import { useUnsavedDialogGuard } from "../composables/useUnsavedDialogGuard";
 import { formatSystemDate, systemDateKey, systemDatePickerFormat } from "../system-settings";
 import FormDialogShell from "./FormDialogShell.vue";
 
@@ -41,9 +43,19 @@ const description = computed(() => {
 
 const rules = computed<FormRules>(() => ({
   disposed_on: [{ required: true, message: t("asset.disposedOnRequired"), trigger: "change" }],
-  reason: [{ required: true, message: t("asset.disposalReasonRequired"), trigger: "blur" }],
-  method: [{ required: true, message: t("asset.disposalMethodRequired"), trigger: "blur" }],
+  reason: [{ required: true, whitespace: true, message: t("asset.disposalReasonRequired"), trigger: "blur" }],
+  method: [{ required: true, whitespace: true, message: t("asset.disposalMethodRequired"), trigger: "blur" }],
 }));
+
+const disposalDialogGuard = useUnsavedDialogGuard({
+  visible: computed({
+    get: () => props.modelValue,
+    set: (value) => emit("update:modelValue", value),
+  }),
+  saving: computed(() => props.saving),
+  snapshot: () => JSON.stringify(form),
+  resetOn: [() => props.asset?.id],
+});
 
 function resetForm() {
   form.disposed_on = systemDateKey();
@@ -51,6 +63,7 @@ function resetForm() {
   form.method = "";
   form.notes = "";
   void formRef.value?.clearValidate();
+  disposalDialogGuard.resetBaseline();
 }
 
 watch(
@@ -66,8 +79,7 @@ function disabledDate(value: Date) {
 }
 
 async function submit() {
-  const valid = await formRef.value?.validate().catch(() => false);
-  if (valid !== true) return;
+  if (!(await validateFormAndScroll(formRef.value))) return;
   emit("submit", {
     disposed_on: form.disposed_on,
     reason: form.reason.trim(),
@@ -86,6 +98,7 @@ async function submit() {
     size="medium"
     :saving="saving"
     :close-disabled="saving"
+    :confirm-close="disposalDialogGuard.confirmClose"
     @update:model-value="emit('update:modelValue', $event)"
   >
     <el-alert
@@ -119,7 +132,7 @@ async function submit() {
       </el-form-item>
     </el-form>
     <template #footer>
-      <el-button :disabled="saving" @click="emit('update:modelValue', false)">{{ t("common.cancel") }}</el-button>
+      <el-button :disabled="saving" @click="disposalDialogGuard.requestClose()">{{ t("common.cancel") }}</el-button>
       <el-button type="danger" :loading="saving" :disabled="saving" @click="submit">{{ t("asset.disposeAsset") }}</el-button>
     </template>
   </FormDialogShell>

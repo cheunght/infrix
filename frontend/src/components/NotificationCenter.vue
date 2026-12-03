@@ -110,6 +110,16 @@ function formatDate(value: string | undefined) {
     : formatSystemDate(value);
 }
 
+const levelCounts = computed(() => {
+  const counts = { critical: 0, warning: 0, notice: 0 };
+  for (const item of alerts.value) {
+    if (item.level === "critical") counts.critical += 1;
+    else if (item.level === "warning") counts.warning += 1;
+    else if (item.level === "notice") counts.notice += 1;
+  }
+  return counts;
+});
+
 function alertMeta(alert: OperationalAlert) {
   if (alert.kind === "license" && alert.state === "over_limit") {
     return t("notifications.licenseUsage", {
@@ -321,32 +331,32 @@ onMounted(() => {
             <button
               type="button"
               class="notification-filter-pill is-critical"
-              :class="{ 'is-active': activeLevel === 'critical', 'is-empty': summary.critical === 0 }"
+              :class="{ 'is-active': activeLevel === 'critical', 'is-empty': levelCounts.critical === 0 }"
               @click="activeLevel = activeLevel === 'critical' ? 'all' : 'critical'"
             >
               <i aria-hidden="true"></i>
               <span>{{ levelLabel("critical") }}</span>
-              <em>{{ summary.critical }}</em>
+              <em>{{ levelCounts.critical }}</em>
             </button>
             <button
               type="button"
               class="notification-filter-pill is-warning"
-              :class="{ 'is-active': activeLevel === 'warning', 'is-empty': summary.warning === 0 }"
+              :class="{ 'is-active': activeLevel === 'warning', 'is-empty': levelCounts.warning === 0 }"
               @click="activeLevel = activeLevel === 'warning' ? 'all' : 'warning'"
             >
               <i aria-hidden="true"></i>
               <span>{{ levelLabel("warning") }}</span>
-              <em>{{ summary.warning }}</em>
+              <em>{{ levelCounts.warning }}</em>
             </button>
             <button
               type="button"
               class="notification-filter-pill is-notice"
-              :class="{ 'is-active': activeLevel === 'notice', 'is-empty': summary.notice === 0 }"
+              :class="{ 'is-active': activeLevel === 'notice', 'is-empty': levelCounts.notice === 0 }"
               @click="activeLevel = activeLevel === 'notice' ? 'all' : 'notice'"
             >
               <i aria-hidden="true"></i>
               <span>{{ levelLabel("notice") }}</span>
-              <em>{{ summary.notice }}</em>
+              <em>{{ levelCounts.notice }}</em>
             </button>
           </div>
 
@@ -397,10 +407,16 @@ onMounted(() => {
         </div>
 
         <div class="notification-drawer__scroll">
+          <div v-if="error && alerts.length" class="notification-drawer__state">
+            <el-alert :title="error" type="error" :closable="false" show-icon />
+            <el-button type="primary" plain size="small" @click="loadNotifications(true)">
+              {{ t("common.retry") }}
+            </el-button>
+          </div>
           <div v-if="loading && !alerts.length" class="notification-drawer__skeleton">
             <el-skeleton :rows="6" animated />
           </div>
-          <div v-else-if="error" class="notification-drawer__state">
+          <div v-else-if="error && !alerts.length" class="notification-drawer__state">
             <el-alert :title="error" type="error" :closable="false" show-icon />
             <el-button type="primary" plain size="small" @click="loadNotifications(true)">
               {{ t("common.retry") }}

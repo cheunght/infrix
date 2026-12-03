@@ -72,6 +72,9 @@ const canDisposeAsset = computed(() => canEditAsset.value && detailAsset.value?.
 const canReportFaultAsset = computed(
   () => props.assetContext.can("faults.manage") && !detailAsset.value?.archived_at && detailAsset.value?.status !== "retired",
 );
+const ledgerSiblingIds = computed(() =>
+  page.value === "ledger" ? props.assets.assets.value.map((item) => item.id) : [],
+);
 const locateRackHandler = computed(() =>
   props.locateAssetInRack && props.assetContext.can("racks.view")
     ? props.locateAssetInRack
@@ -128,6 +131,8 @@ function editCurrentAsset() {
     :audit-history-context="assets"
     :attachment-context="assetAttachmentContext"
     :locate-rack="locateRackHandler"
+    :sibling-ids="ledgerSiblingIds"
+    @navigate="props.assets.openAssetDetail($event)"
     @edit="editCurrentAsset"
     @dispose="openAssetDisposalDialog"
     @report-fault="reportFaultForCurrentAsset"

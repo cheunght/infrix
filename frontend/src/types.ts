@@ -313,6 +313,12 @@ export type CustomFieldValidationConfig = {
   min_items?: number;
   max_items?: number;
 };
+export type CustomFieldInitialOption = {
+  value: string;
+  label: string;
+  sort_order: number;
+  is_active: boolean;
+};
 export type CustomField = { revision?: number;
   id: number;
   key: string;
@@ -327,6 +333,10 @@ export type CustomField = { revision?: number;
   detail_visible: boolean;
   list_visible: boolean;
   filterable: boolean;
+  is_global?: boolean;
+  global_required?: boolean;
+  global_group?: string;
+  global_sort_order?: number;
   validation_config: CustomFieldValidationConfig;
   fieldsets_count?: number;
   assets_count?: number;
@@ -340,6 +350,8 @@ export type CustomFieldSetItem = {
   field_name?: string;
   field_type?: CustomField["field_type"];
   field_is_active?: boolean;
+  field_form_visible?: boolean;
+  field_is_global?: boolean;
   required: boolean;
   group: string;
   sort_order: number;
@@ -376,7 +388,12 @@ export type CustomFieldForm = {
   detail_visible: boolean;
   list_visible: boolean;
   filterable: boolean;
+  is_global: boolean;
+  global_required: boolean;
+  global_group: string;
+  global_sort_order: number;
   validation_config: CustomFieldValidationConfig;
+  initial_options: CustomFieldInitialOption[];
 };
 export type Tag = { revision?: number; id: number; name: string; is_active: boolean; assets_count?: number; created_at?: string; updated_at?: string };
 export type AssetCustomFieldValue = CustomFieldSchema & { value: string | number | boolean | string[] | null };
@@ -550,8 +567,16 @@ export type DepreciationInfo = {
   status: DepreciationStatus;
 };
 export type AssetDepreciationSummary = Pick<DepreciationInfo, "status" | "net_book_value" | "accumulated_depreciation">;
+export type DashboardOnboarding = {
+  has_locations: boolean;
+  has_organization: boolean;
+  has_device_types: boolean;
+  has_assets: boolean;
+};
+
 export type DashboardOverview = {
   capacity_restricted?: boolean;
+  onboarding?: DashboardOnboarding;
   assets: {
     total: number;
     in_use: number;
@@ -949,7 +974,7 @@ export type AssetBatchDeleteResponse = {
   failed: number;
   results: AssetBatchDeleteResult[];
 };
-export type AssetBatchAssignmentAction = "assign" | "transfer";
+export type AssetBatchAssignmentAction = "assign" | "transfer" | "return";
 export type AssetBatchAssignmentResult = {
   id: number;
   asset_no: string;

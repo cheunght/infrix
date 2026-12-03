@@ -9,6 +9,7 @@ import { normalizeApiError } from "../error-handling";
 import type { PageContext } from "../page-context";
 import type { CustomFieldSet, DictionaryItem } from "../types";
 import { useUnsavedDialogGuard } from "../composables/useUnsavedDialogGuard";
+import { validateFormAndScroll } from "../form-validation";
 import FormDialogShell from "./FormDialogShell.vue";
 import PagedTable from "./PagedTable.vue";
 import PageContainer from "./page/PageContainer.vue";
@@ -55,10 +56,31 @@ const saving = ref(false);
 const actionId = ref<number | null>(null);
 const showModal = ref(false);
 const editing = ref<DictionaryItem | null>(null);
+const selectedFieldsetLabel = ref("");
 const form = ref<FormState>(emptyForm());
 const formErrors = ref<Record<string, string>>({});
 const formRef = ref<FormInstance>();
 const canManage = computed(() => c.can("settings.manage"));
+const selectedFieldsetOption = computed<SearchableSelectOption | null>(() => {
+  if (!form.value.default_fieldset) return null;
+  const label = selectedFieldsetLabel.value || (editing.value && String(editing.value.default_fieldset ?? "") === form.value.default_fieldset ? editing.value.default_fieldset_name : "");
+  return label ? { value: form.value.default_fieldset, label } : null;
+});
+
+function handleFieldsetSelect(option: SearchableSelectOption | SearchableSelectOption[] | null) {
+  const selected = Array.isArray(option) ? option[0] : option;
+  selectedFieldsetLabel.value = selected?.label || "";
+}
+
+function openDeviceTypeAssets(row: DictionaryItem) {
+  if (!c.can("assets.view")) return;
+  c.goToAssets({ device_type: String(row.id) });
+}
+
+function openFieldsetsTab() {
+  if (!c.can("custom_fields.view")) return;
+  c.openAssetConfiguration("fieldsets");
+}
 const rules = computed<FormRules>(() => ({
   name: [{ required: true, whitespace: true, message: t("overlay.enterName"), trigger: "blur" }],
   color: [{ pattern: /^#[0-9A-Fa-f]{6}$/, message: t("overlay.colorInvalid"), trigger: ["blur", "change"] }],
@@ -119,6 +141,7 @@ async function loadRows() {
 
 function openModal(row?: DictionaryItem) {
   editing.value = row || null;
+  selectedFieldsetLabel.value = row?.default_fieldset_name || "";
   form.value = row ? {
     name: row.name,
     color: row.color || "#1677EF",
@@ -132,7 +155,7 @@ function openModal(row?: DictionaryItem) {
 
 async function save() {
   if (!canManage.value || saving.value) return;
-  if (await formRef.value?.validate().catch(() => false) !== true) return;
+  if (!(await validateFormAndScroll(formRef.value))) return;
   saving.value = true;
   formErrors.value = {};
   dialogError.value = "";
@@ -171,7 +194,7 @@ async function toggle(row: DictionaryItem) {
 }
 
 async function remove(row: DictionaryItem) {
-  if (!canManage.value || actionId.value || (row.assets_count || 0) > 0 || (row.custom_fields_count || 0) > 0) return;
+  if (!canManage.value || actionId.value || (row.assets_count || 0) > 0) return;
   if (!(await c.confirmAction(t("settings.dictionaryDeleteConfirm", { item: t("settings.deviceType"), name: row.name })))) return;
   actionId.value = row.id;
   try {
@@ -202,7 +225,7 @@ onMounted(() => { void loadRows(); });
           <el-select
             v-model="active"
             clearable
-            class="config-inline-select"
+            class="toolbar-filter--sm config-inline-select"
             :placeholder="t('common.status')"
             :aria-label="t('common.status')"
             @change="handleFilterChange"
@@ -228,7 +251,7 @@ onMounted(() => { void loadRows(); });
               <el-button v-if="search.trim() || active" link type="primary" @click="resetFilters">{{ t('common.clearFilters') }}</el-button>
             </el-empty>
           </template>
-          <el-table-column prop="name" :label="t('settings.deviceType')" min-width="200" show-overflow-tooltip>
+          <el-table-column prop="name" :label="t('settings.deviceType')" min-width="155" show-overflow-tooltip>
             <template #default="{ row }">
               <span class="device-type-name-cell">
                 <span class="color-chip" :style="{ background: row.color || '#1677EF' }" aria-hidden="true" />
@@ -236,22 +259,46 @@ onMounted(() => { void loadRows(); });
               </span>
             </template>
           </el-table-column>
-          <el-table-column :label="t('settings.color')" width="116">
+          <el-table-column :label="t('settings.color')" width="104">
             <template #default="{ row }">
               <code class="config-code-pill">{{ (row.color || '#1677EF').toUpperCase() }}</code>
             </template>
           </el-table-column>
-          <el-table-column prop="default_fieldset_name" :label="t('settings.defaultFieldset')" min-width="180" show-overflow-tooltip>
-            <template #default="{ row }">{{ row.default_fieldset_name || t('settings.noDefaultFieldset') }}</template>
+          <el-table-column prop="default_fieldset_name" :label="t('settings.defaultFieldset')" min-width="145" show-overflow-tooltip>
+            <template #default="{ row }">
+              <el-button
+                v-if="row.default_fieldset_name && c.can('custom_fields.view')"
+                link
+                type="primary"
+                class="config-link-cell"
+                @click="openFieldsetsTab"
+              >
+                {{ row.default_fieldset_name }}
+              </el-button>
+              <span v-else>{{ row.default_fieldset_name || t('settings.noDefaultFieldset') }}</span>
+            </template>
           </el-table-column>
-          <el-table-column prop="assets_count" :label="t('settings.assetCount')" width="100" align="center" />
-          <el-table-column prop="custom_fields_count" :label="t('customField.fieldsCount')" width="100" align="center" />
-          <el-table-column :label="t('common.status')" width="96">
+          <el-table-column prop="assets_count" :label="t('settings.assetCount')" width="96" align="center">
+            <template #default="{ row }">
+              <el-button
+                v-if="(row.assets_count || 0) > 0 && c.can('assets.view')"
+                link
+                type="primary"
+                class="config-count-link"
+                @click="openDeviceTypeAssets(row)"
+              >
+                {{ row.assets_count }}
+              </el-button>
+              <span v-else class="config-count-muted">{{ row.assets_count || 0 }}</span>
+            </template>
+          </el-table-column>
+          <el-table-column prop="custom_fields_count" :label="t('customField.fieldsCount')" width="96" align="center" />
+          <el-table-column :label="t('common.status')" width="94">
             <template #default="{ row }">
               <StatusTag :tone="row.is_active ? 'success' : 'info'" :label="row.is_active ? t('status.active') : t('status.inactive')" />
             </template>
           </el-table-column>
-          <el-table-column v-if="canManage" :label="t('common.operation')" width="116" fixed="right">
+          <el-table-column v-if="canManage" :label="t('common.operation')" width="120" fixed="right">
             <template #default="{ row }">
               <div class="ep-table-actions">
                 <el-button-group>
@@ -259,9 +306,9 @@ onMounted(() => { void loadRows(); });
                   <TableIconButton :icon="row.is_active ? CircleClose : CircleCheck" :label="row.is_active ? t('status.inactive') : t('status.active')" :disabled="actionId === row.id" @click="toggle(row)" />
                   <TableIconButton
                     :icon="Delete"
-                    :label="(row.assets_count || 0) > 0 || (row.custom_fields_count || 0) > 0 ? t('customFieldSet.deleteBlocked') : t('common.delete')"
+                    :label="(row.assets_count || 0) > 0 ? t('customFieldSet.deleteBlocked') : t('common.delete')"
                     type="danger"
-                    :disabled="actionId === row.id || (row.assets_count || 0) > 0 || (row.custom_fields_count || 0) > 0"
+                    :disabled="actionId === row.id || (row.assets_count || 0) > 0"
                     @click="remove(row)"
                   />
                 </el-button-group>
@@ -295,7 +342,16 @@ onMounted(() => { void loadRows(); });
         </div>
       </el-form-item>
       <el-form-item :label="t('settings.defaultFieldset')" prop="default_fieldset" :error="formErrors.default_fieldset">
-        <SearchableSelect v-model="form.default_fieldset" :request="c.request" endpoint="/custom-fieldsets/" :map-option="mapFieldset" :base-query="{ is_active: true }" clearable />
+        <SearchableSelect
+          v-model="form.default_fieldset"
+          :request="c.request"
+          endpoint="/custom-fieldsets/"
+          :map-option="mapFieldset"
+          :base-query="{ is_active: true }"
+          :selected-option="selectedFieldsetOption"
+          clearable
+          @select="handleFieldsetSelect"
+        />
       </el-form-item>
       <el-form-item :label="t('common.status')"><el-switch v-model="form.is_active" /></el-form-item>
     </el-form>
@@ -342,5 +398,29 @@ onMounted(() => { void loadRows(); });
   align-items: center;
   gap: 10px;
   width: 100%;
+}
+
+.config-link-cell {
+  max-width: 100%;
+  justify-content: flex-start;
+  height: auto;
+  padding: 0;
+  font-weight: 500;
+}
+
+.config-link-cell :deep(span) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.config-count-link {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.config-count-muted {
+  font-variant-numeric: tabular-nums;
+  color: var(--el-text-color-secondary);
 }
 </style>

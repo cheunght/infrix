@@ -336,25 +336,25 @@ function auditActionTagType(action: string | undefined): "success" | "warning" |
                   <el-button v-if="hasAuditFilters" link type="primary" @click="clearAuditFilters">{{ t('common.clearFilters') }}</el-button>
                 </el-empty>
               </template>
-              <el-table-column prop="created_at" :label="t('common.time')" width="178"><template #default="{ row }">{{ formatAuditDateTime(row.created_at) }}</template></el-table-column>
-              <el-table-column prop="actor_display_name" :label="t('settings.actor')" width="138" show-overflow-tooltip />
-              <el-table-column :label="t('settings.resource')" width="112" show-overflow-tooltip><template #default="{ row }">{{ resourceLabel(row.resource_type) }}</template></el-table-column>
-              <el-table-column :label="t('settings.action')" width="112">
+              <el-table-column prop="created_at" :label="t('common.time')" width="172"><template #default="{ row }">{{ formatAuditDateTime(row.created_at) }}</template></el-table-column>
+              <el-table-column prop="actor_display_name" :label="t('settings.actor')" width="112" show-overflow-tooltip />
+              <el-table-column :label="t('settings.resource')" width="96" show-overflow-tooltip><template #default="{ row }">{{ resourceLabel(row.resource_type) }}</template></el-table-column>
+              <el-table-column :label="t('settings.action')" width="116">
                 <template #default="{ row }">
                   <el-tag size="small" effect="plain" :type="auditActionTagType(row.action)">{{ auditLogActionLabel(row) }}</el-tag>
                 </template>
               </el-table-column>
-              <el-table-column :label="t('settings.object')" min-width="180" show-overflow-tooltip>
+              <el-table-column :label="t('settings.object')" min-width="130" show-overflow-tooltip>
                 <template #default="{ row }">
                   <el-button link type="primary" class="audit-object-link" @click="openAuditDetail(row)">{{ auditObjectLabel(row) }}</el-button>
                 </template>
               </el-table-column>
-              <el-table-column :label="t('settings.changeSummary')" min-width="320" show-overflow-tooltip>
+              <el-table-column :label="t('settings.changeSummary')" min-width="180" show-overflow-tooltip>
                 <template #default="{ row }">
                   <span class="audit-change-summary">{{ auditChangeSummary(row) }}</span>
                 </template>
               </el-table-column>
-              <el-table-column :label="t('common.operation')" width="84" fixed="right">
+              <el-table-column :label="t('common.operation')" width="72" fixed="right">
                 <template #default="{ row }">
                   <div class="ep-table-actions">
                     <el-button-group>
@@ -371,7 +371,7 @@ function auditActionTagType(action: string | undefined): "success" | "warning" |
       </PageContent>
     </PageContainer>
 
-    <el-drawer v-if="settingsSection === 'audit' && auditTab === 'audit'" v-model="showAuditFilters" :title="t('asset.moreFilters')" size="360px" append-to-body>
+    <el-drawer v-if="settingsSection === 'audit' && auditTab === 'audit'" v-model="showAuditFilters" :title="t('asset.moreFilters')" size="min(360px, 94vw)" append-to-body>
       <el-form label-position="top">
         <el-form-item :label="t('settings.allResources')">
           <el-select v-model="auditFilterDraft.resource_type" clearable :placeholder="t('settings.allResources')">
@@ -413,7 +413,7 @@ function auditActionTagType(action: string | undefined): "success" | "warning" |
       </template>
     </el-drawer>
 
-    <SystemMaintenancePage v-else-if="settingsSection === 'maintenance' && can('settings.view')" :context="context.systemMaintenance" />
+    <SystemMaintenancePage v-else-if="settingsSection === 'maintenance' && (can('settings.view') || can('system.reset'))" :context="context.systemMaintenance" />
 
     <el-drawer v-model="auditDetailVisible" class="audit-detail-drawer" :title="t('settings.auditDetail')" size="min(680px, 94vw)" append-to-body destroy-on-close>
       <template v-if="selectedAuditLog && selectedAuditDetail">

@@ -33,6 +33,9 @@ const { t } = useI18n();
     <el-button link type="primary" size="small" @click="emit('clear')">
       {{ t('common.clearFilters') }}
     </el-button>
+    <div v-if="$slots.actions" class="active-filter-bar__actions">
+      <slot name="actions" />
+    </div>
   </div>
 </template>
 
@@ -53,5 +56,12 @@ const { t } = useI18n();
   font-size: var(--font-size-xs);
   font-weight: 600;
   color: var(--el-text-color-secondary);
+}
+
+.active-filter-bar__actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
 }
 </style>

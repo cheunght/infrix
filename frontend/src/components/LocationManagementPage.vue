@@ -308,7 +308,7 @@ function handleRoomCommand(row: LocationTreeRow, command: string) {
               </el-select>
               <SearchableSelect
                 v-model="locationDataCenter"
-                class="toolbar-filter--lg"
+                class="toolbar-filter--md"
                 :request="context.request"
                 endpoint="/data-centers/"
                 :map-option="mapLocationDataCenter"
@@ -381,7 +381,7 @@ function handleRoomCommand(row: LocationTreeRow, command: string) {
                   <el-button v-else-if="can('racks.manage')" type="primary" size="small" @click="context.openDataCenterModal()">{{ t('location.createDataCenter') }}</el-button>
                 </el-empty>
               </template>
-              <el-table-column :label="t('common.name')" min-width="220">
+              <el-table-column :label="t('common.name')" min-width="165">
                 <template #default="{ row }">
                   <span class="location-node-name" :class="{ 'is-center': row.nodeType === 'data-center' }">
                     <el-icon class="location-node-name__icon" aria-hidden="true">
@@ -392,7 +392,7 @@ function handleRoomCommand(row: LocationTreeRow, command: string) {
                   </span>
                 </template>
               </el-table-column>
-              <el-table-column :label="t('common.type')" width="110">
+              <el-table-column :label="t('common.type')" width="106">
                 <template #default="{ row }">
                   <el-tag
                     size="small"
@@ -403,14 +403,14 @@ function handleRoomCommand(row: LocationTreeRow, command: string) {
                   </el-tag>
                 </template>
               </el-table-column>
-              <el-table-column :label="`${t('common.location')} / ${t('common.address')}`" min-width="190" show-overflow-tooltip>
+              <el-table-column :label="`${t('common.location')} / ${t('common.address')}`" min-width="130" show-overflow-tooltip>
                 <template #default="{ row }">
                   <span class="location-management-location">
                     {{ row.nodeType === "data-center" ? (row.address || "—") : (row.data_center_name || "—") }}
                   </span>
                 </template>
               </el-table-column>
-              <el-table-column :label="t('location.capacityOverview')" min-width="190">
+              <el-table-column :label="t('location.capacityOverview')" min-width="160">
                 <template #default="{ row }">
                   <div v-if="row.nodeType === 'room'" class="location-capacity-cell">
                     <div class="location-capacity-cell__meta">
@@ -433,10 +433,10 @@ function handleRoomCommand(row: LocationTreeRow, command: string) {
                   <span v-else class="location-center-rooms">{{ locationCapacity(row) }}</span>
                 </template>
               </el-table-column>
-              <el-table-column :label="t('location.assetCount')" width="86" align="center">
+              <el-table-column :label="t('location.assetCount')" width="82" align="center">
                 <template #default="{ row }">{{ locationAssetCount(row) }}</template>
               </el-table-column>
-              <el-table-column :label="t('common.status')" width="96" align="center">
+              <el-table-column :label="t('common.status')" width="92" align="center">
                 <template #default="{ row }">
                   <StatusTag size="small" :tone="row.is_active ? 'success' : 'info'" :label="row.is_active ? t('status.active') : t('status.inactive')" />
                 </template>

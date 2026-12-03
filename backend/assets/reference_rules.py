@@ -4,7 +4,7 @@ from django.db.models import Q
 from rest_framework.exceptions import ValidationError as DRFValidationError
 from .models import Asset, AssetModel, CustomField, CustomFieldSetItem
 from .custom_fields import validate_custom_field_value, normalize_validation_config as _normalize_validation_config
-from .fieldsets import validate_fieldset_items, raise_if_fieldset_conflicts
+from .fieldsets import check_global_field_conflicts, validate_fieldset_items, raise_if_fieldset_conflicts
 
 
 def _validate_default_value(field, value, active_options):
@@ -147,6 +147,57 @@ def validate_custom_field_option(attrs, *, instance=None, initial_data=None):
     return attrs
 
 
+def _normalize_initial_options(raw_options, *, field_type):
+    if raw_options is None:
+        return None
+    if field_type not in {"select", "multiselect"}:
+        if raw_options:
+            raise DRFValidationError({"initial_options": "只有下拉单选或多选字段可以配置选项"})
+        return []
+    normalized = []
+    seen_values = set()
+    for index, raw in enumerate(raw_options):
+        if not isinstance(raw, dict):
+            raise DRFValidationError({"initial_options": "选项格式不正确"})
+        raw_value = raw.get("value")
+        raw_label = raw.get("label")
+        if not isinstance(raw_value, str) or not raw_value.strip():
+            raise DRFValidationError({"initial_options": "选项值不能为空"})
+        if not isinstance(raw_label, str) or not raw_label.strip():
+            raise DRFValidationError({"initial_options": "选项名称不能为空"})
+        value = raw_value.strip()
+        label = raw_label.strip()
+        if len(value) > 120:
+            raise DRFValidationError({"initial_options": "选项值不能超过 120 个字符"})
+        if len(label) > 120:
+            raise DRFValidationError({"initial_options": "选项名称不能超过 120 个字符"})
+        folded = value.casefold()
+        if folded in seen_values:
+            raise DRFValidationError({"initial_options": f"选项值“{value}”重复"})
+        seen_values.add(folded)
+        raw_order = raw.get("sort_order", index)
+        if isinstance(raw_order, bool):
+            raise DRFValidationError({"initial_options": "选项排序必须是非负整数"})
+        if isinstance(raw_order, int):
+            sort_order = raw_order
+        elif isinstance(raw_order, str) and raw_order.strip().isdigit():
+            sort_order = int(raw_order.strip())
+        else:
+            raise DRFValidationError({"initial_options": "选项排序必须是非负整数"})
+        if sort_order < 0 or sort_order > 2147483647:
+            raise DRFValidationError({"initial_options": "选项排序必须在 0 到 2147483647 之间"})
+        raw_active = raw.get("is_active", True)
+        if not isinstance(raw_active, bool):
+            raise DRFValidationError({"initial_options": "选项启用状态必须是布尔值"})
+        normalized.append({
+            "value": value,
+            "label": label,
+            "sort_order": sort_order,
+            "is_active": raw_active,
+        })
+    return normalized
+
+
 def validate_custom_field(attrs, *, instance=None, initial_data=None):
     initial_data = initial_data or {}
     field_type = attrs.get("field_type", instance.field_type if instance else None)
@@ -154,6 +205,23 @@ def validate_custom_field(attrs, *, instance=None, initial_data=None):
         "form_visible",
         instance.form_visible if instance else True,
     )
+    effective_is_active = attrs.get(
+        "is_active",
+        instance.is_active if instance else True,
+    )
+    effective_is_global = attrs.get(
+        "is_global",
+        instance.is_global if instance else False,
+    )
+    if not effective_is_global:
+        attrs["global_required"] = False
+    effective_global_required = attrs.get(
+        "global_required",
+        instance.global_required if instance else False,
+    )
+    if "global_group" in attrs:
+        attrs["global_group"] = (attrs["global_group"] or "").strip()
+
     if (
         instance
         and instance.form_visible
@@ -163,11 +231,41 @@ def validate_custom_field(attrs, *, instance=None, initial_data=None):
         raise DRFValidationError({
             "form_visible": "字段已在字段集中设为必填，不能隐藏；请先取消必填或移出字段集",
         })
+    if not effective_is_active and effective_is_global and not (instance and instance.is_global):
+        raise DRFValidationError({
+            "is_global": "停用字段不能新设为全局生效",
+        })
+    if effective_is_global and effective_global_required and not effective_form_visible:
+        error_field = "form_visible" if (instance and instance.form_visible and not effective_form_visible) else "global_required"
+        raise DRFValidationError({
+            error_field: "全局必填字段必须在资产表单中显示",
+        })
+
+    if instance is not None:
+        check_global_field_conflicts(
+            instance,
+            prospective_is_global=effective_is_global,
+            prospective_global_required=effective_global_required,
+            prospective_is_active=effective_is_active,
+        )
+    elif effective_is_global and effective_is_active and effective_global_required:
+        existing_asset_count = Asset.objects.filter(archived_at__isnull=True).count()
+        if existing_asset_count:
+            raise DRFValidationError({
+                "global_required": f"当前已有 {existing_asset_count} 台资产未填写该字段，请先以非必填创建并补全数据后再设为全局必填",
+            })
+
     if instance and "field_type" in attrs and attrs["field_type"] != instance.field_type:
         if instance.asset_values.exists() or instance.options.exists():
             raise DRFValidationError({"field_type": "字段已有资产值或选项，不能修改字段类型"})
         if "validation_config" not in attrs:
             attrs["validation_config"] = {}
+
+    if "initial_options" in attrs:
+        if instance is not None:
+            raise DRFValidationError({"initial_options": "已有字段请通过选项管理维护选项"})
+        attrs["initial_options"] = _normalize_initial_options(attrs["initial_options"], field_type=field_type)
+
     config = attrs.get("validation_config", instance.validation_config if instance else {})
     try:
         attrs["validation_config"] = _normalize_validation_config(field_type, config)
@@ -180,6 +278,8 @@ def validate_custom_field(attrs, *, instance=None, initial_data=None):
     active_options = set()
     if instance:
         active_options = set(instance.options.filter(is_active=True).values_list("value", flat=True))
+    elif attrs.get("initial_options"):
+        active_options = {opt["value"] for opt in attrs["initial_options"] if opt["is_active"]}
     validation_field = CustomField(
         name=attrs.get("name", instance.name if instance else "自定义字段"),
         field_type=field_type,

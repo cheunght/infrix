@@ -2,13 +2,14 @@
 import { computed } from "vue";
 import { useI18n } from "vue-i18n";
 import type { CustomFieldOption, CustomFieldSchema } from "../../types";
+import { formatSystemDate } from "../../system-settings";
 
 const props = defineProps<{
   field: CustomFieldSchema;
   value: unknown;
   options?: CustomFieldOption[];
 }>();
-const { t } = useI18n();
+const { t, locale } = useI18n();
 
 const fieldOptions = computed(() => props.options || props.field.options || []);
 
@@ -55,11 +56,11 @@ const displayText = computed(() => {
   if (props.field.field_type === "date") {
     const text = String(value);
     const date = text.match(/^\d{4}-\d{2}-\d{2}/)?.[0];
-    return date || text;
+    return date ? (formatSystemDate(date) || date) : text;
   }
   if (props.field.field_type === "select") return optionLabel(value);
   if (props.field.field_type === "multiselect") {
-    return multiselectValues(value).map(optionLabel).join("、");
+    return multiselectValues(value).map(optionLabel).join(locale.value === "en-US" ? ", " : "、");
   }
   return String(value);
 });

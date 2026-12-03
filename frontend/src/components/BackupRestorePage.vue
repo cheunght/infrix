@@ -74,40 +74,40 @@ function formatCreatedAt(value: string): string {
           <el-empty v-else-if="!error" :image-size="56" :description="t('settings.noBackups')" />
           <span v-else />
         </template>
-        <el-table-column :label="t('settings.backupType')" width="96">
+        <el-table-column :label="t('settings.backupType')" width="116">
           <template #default="{ row }">
             <el-tag size="small" effect="plain" :type="row.backup_type === 'pre_restore' ? 'warning' : 'info'">
               {{ row.backup_type === "pre_restore" ? t("settings.backupPreRestore") : t("settings.backupManual") }}
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column prop="filename" :label="t('settings.backupFile')" min-width="200" show-overflow-tooltip class-name="backup-restore-table__filename">
+        <el-table-column prop="filename" :label="t('settings.backupFile')" min-width="155" show-overflow-tooltip class-name="backup-restore-table__filename">
           <template #default="{ row }"><span class="backup-filename-mono">{{ row.filename }}</span></template>
         </el-table-column>
-        <el-table-column :label="t('settings.backupCreatedAt')" width="176">
+        <el-table-column :label="t('settings.backupCreatedAt')" width="156">
           <template #default="{ row }"><span class="backup-tabular">{{ formatCreatedAt(row.created_at) }}</span></template>
         </el-table-column>
-        <el-table-column :label="t('settings.backupSize')" width="92" align="right">
+        <el-table-column :label="t('settings.backupSize')" width="84" align="right">
           <template #default="{ row }"><span class="backup-tabular">{{ formatSize(row.size) }}</span></template>
         </el-table-column>
         <el-table-column :label="t('settings.backupDatabase')" width="96" show-overflow-tooltip>
           <template #default="{ row }">{{ row.database_engine }}</template>
         </el-table-column>
-        <el-table-column :label="t('settings.backupMedia')" width="104">
+        <el-table-column :label="t('settings.backupMedia')" width="92">
           <template #default="{ row }">
             <el-tag size="small" :type="row.media_included ? 'success' : 'info'" effect="plain">
               {{ row.media_included ? t("settings.backupIncluded") : t("settings.backupNotIncluded") }}
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column :label="t('settings.backupIntegrity')" width="100">
+        <el-table-column :label="t('settings.backupIntegrity')" width="108">
           <template #default="{ row }">
             <el-tag size="small" :type="row.valid ? 'success' : 'danger'" effect="plain">
               {{ row.valid ? (row.media_reference_validation === "legacy_unverified" ? t("settings.backupLegacyUnverified") : t("settings.backupValid")) : t("settings.backupInvalid") }}
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column :label="t('common.operation')" width="148" fixed="right">
+        <el-table-column :label="t('common.operation')" width="124" fixed="right">
           <template #default="{ row }">
             <div class="backup-restore-table__actions">
               <el-button-group>

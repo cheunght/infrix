@@ -72,6 +72,85 @@
   --el-fill-color-light: #f7f9fc;
 }
 
+html.dark {
+  --infrix-primary-blue: #3b82f6;
+  --infrix-sidebar-bg: #131926;
+  --infrix-sidebar-border: #242e42;
+  --infrix-sidebar-text: #e2e8f0;
+  --infrix-sidebar-icon: #94a3b8;
+  --infrix-sidebar-muted: #94a3b8;
+  --infrix-sidebar-hover: #1c2536;
+  --infrix-page-bg: #0d121c;
+
+  --color-brand-primary: var(--infrix-primary-blue);
+  --color-brand-primary-hover: #60a5fa;
+  --color-brand-primary-soft: rgba(59, 130, 246, 0.18);
+  --color-page-bg: var(--infrix-page-bg);
+  --color-surface: #151c2a;
+  --color-border: #263247;
+  --color-border-soft: #1f293c;
+  --color-text-primary: #f1f5f9;
+  --color-text-secondary: #cbd5e1;
+  --color-text-muted: #94a3b8;
+  --color-success: #22c55e;
+  --color-warning: #f59e0b;
+  --color-danger: #f87171;
+  --color-info: #94a3b8;
+
+  --el-color-primary: var(--color-brand-primary);
+  --el-color-primary-rgb: 59, 130, 246;
+  --el-color-primary-light-3: #2563eb;
+  --el-color-primary-light-5: #1d4ed8;
+  --el-color-primary-light-7: #1e3a8a;
+  --el-color-primary-light-8: rgba(59, 130, 246, 0.24);
+  --el-color-primary-light-9: var(--color-brand-primary-soft);
+  --el-color-primary-dark-2: var(--color-brand-primary-hover);
+  --el-text-color-primary: var(--color-text-primary);
+  --el-text-color-regular: var(--color-text-secondary);
+  --el-text-color-secondary: var(--color-text-muted);
+  --el-bg-color: var(--color-surface);
+  --el-bg-color-overlay: #1b2436;
+  --el-bg-color-page: var(--color-page-bg);
+  --el-border-color: var(--color-border);
+  --el-border-color-light: var(--color-border-soft);
+  --el-border-color-lighter: #1d273a;
+  --el-fill-color-blank: #151c2a;
+  --el-fill-color-light: #1b2436;
+  --el-fill-color-lighter: #182030;
+  --el-mask-color: rgba(13, 18, 28, 0.78);
+}
+
+html.dark .sidebar-wordmark.is-custom-logo,
+html.dark .login-brand-wordmark.is-custom-logo {
+  padding: 4px 8px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.94);
+  box-sizing: border-box;
+}
+
+html.dark .el-table {
+  --el-table-header-bg-color: #192233;
+  --el-table-row-hover-bg-color: #1d273b;
+  --el-table-tr-bg-color: var(--color-surface);
+  --el-table-bg-color: var(--color-surface);
+  --el-table-border-color: var(--color-border-soft);
+}
+
+html.dark .rack-body {
+  background: #101622;
+  border-color: var(--color-border);
+}
+
+html.dark .rack-slot-row {
+  background: rgba(255, 255, 255, 0.02);
+  border-color: rgba(148, 163, 184, 0.14);
+}
+
+html.dark .rack-slot-row:not(:disabled):hover {
+  background: rgba(59, 130, 246, 0.18);
+  border-color: rgba(96, 165, 250, 0.55);
+}
+
 body {
   background: var(--infrix-page-bg);
 }
@@ -244,6 +323,7 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 12px;
   height: var(--header-height);
   padding: 0;
   margin: 0;
@@ -275,6 +355,14 @@ body {
 }
 .app-header .ep-global-search:focus-within {
   width: 340px;
+}
+@media (max-width: 1280px) {
+  .app-header .ep-global-search {
+    width: 220px;
+  }
+  .app-header .ep-global-search:focus-within {
+    width: 260px;
+  }
 }
 .app-header .ep-global-search .el-input__wrapper {
   min-height: 34px;
@@ -3397,13 +3485,17 @@ body,
    label with an ellipsis.  The header remains a compact, non-truncating rail;
    body cells retain their existing page-specific wrapping and overflow
    behavior. */
+.el-table .cell {
+  padding-inline: 10px;
+}
+
 .el-table .el-table__header .cell {
   box-sizing: border-box;
   min-width: 0;
   max-width: 100%;
-  overflow: visible;
+  overflow: hidden;
   overflow-wrap: normal;
-  text-overflow: clip;
+  text-overflow: ellipsis;
   white-space: nowrap;
   word-break: normal;
 }

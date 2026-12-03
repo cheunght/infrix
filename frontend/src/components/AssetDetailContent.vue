@@ -319,7 +319,6 @@ const basicFields = computed<DetailField[]>(() => {
         ),
         makeField("purpose", t("asset.purpose"), current.purpose),
         makeField("owning-department", t("asset.owningDepartment"), current.owning_department_name),
-        makeField("assigned-person", t("asset.assignedPerson"), current.assigned_person?.display_name),
       ];
   if (isDrawer.value && current.asset_model?.default_warranty_months != null) {
     fields.splice(
@@ -765,7 +764,7 @@ function groupCurrentFields(fields: AssetCustomField[]): DynamicFieldGroup[] {
 }
 
 const currentFieldGroups = computed<DynamicFieldGroup[]>(() => {
-  const fields = asset.value?.custom_fields || [];
+  const fields = (asset.value?.custom_fields || []).filter((field) => field.detail_visible !== false);
   return groupCurrentFields(fields);
 });
 const customFieldCount = computed(() =>
@@ -776,7 +775,12 @@ const customFieldCount = computed(() =>
 );
 
 function fieldLabel(field: AssetCustomField): string {
-  return `${field.name || field.key}${field.is_active === false ? ` (${t("status.inactive")})` : ""}`;
+  const base = field.name || field.key;
+  const badges = [
+    field.is_global ? t("customField.scopeGlobal") : "",
+    field.is_active === false ? t("status.inactive") : "",
+  ].filter(Boolean);
+  return badges.length ? `${base} (${badges.join(" · ")})` : base;
 }
 
 function dynamicFieldItems(fields: AssetCustomField[]): DetailField[] {

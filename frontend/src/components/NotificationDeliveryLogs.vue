@@ -148,30 +148,30 @@ defineExpose({ busy, statusFilter, load, changeStatus });
           <el-button v-if="hasStatusFilter" link type="primary" @click="clearStatusFilter">{{ t("common.clearFilters") }}</el-button>
         </el-empty>
       </template>
-      <el-table-column :label="t('operations.deliveryType')" min-width="140" show-overflow-tooltip>
+      <el-table-column :label="t('operations.deliveryType')" min-width="105" show-overflow-tooltip>
         <template #default="{ row }">{{ row.delivery_type === "daily_digest" ? t("operations.dailyDigest") : row.delivery_type }}</template>
       </el-table-column>
-      <el-table-column prop="window_date" :label="t('operations.deliveryDate')" width="128">
+      <el-table-column prop="window_date" :label="t('operations.deliveryDate')" width="108">
         <template #default="{ row }"><span class="delivery-tabular">{{ windowDate(row.window_date) }}</span></template>
       </el-table-column>
-      <el-table-column :label="t('common.status')" width="144">
+      <el-table-column :label="t('common.status')" width="156">
         <template #default="{ row }">
           <StatusTag :tone="deliveryStatusTone(row.status)" :label="state(row.status)" />
         </template>
       </el-table-column>
-      <el-table-column prop="attempts" :label="t('operations.attempts')" width="96" align="center">
+      <el-table-column prop="attempts" :label="t('operations.attempts')" width="90" align="center">
         <template #default="{ row }"><span class="delivery-tabular">{{ row.attempts }}</span></template>
       </el-table-column>
-      <el-table-column prop="recipient_count" :label="t('operations.recipientCount')" width="96" align="center">
+      <el-table-column prop="recipient_count" :label="t('operations.recipientCount')" width="90" align="center">
         <template #default="{ row }"><span class="delivery-tabular">{{ row.recipient_count }}</span></template>
       </el-table-column>
-      <el-table-column :label="t('operations.failureReason')" min-width="180" show-overflow-tooltip>
+      <el-table-column :label="t('operations.failureReason')" min-width="120" show-overflow-tooltip>
         <template #default="{ row }">{{ deliveryFailure(row.error_code) }}</template>
       </el-table-column>
-      <el-table-column :label="t('operations.attemptedAt')" min-width="172">
+      <el-table-column :label="t('operations.attemptedAt')" min-width="148">
         <template #default="{ row }"><span class="delivery-tabular">{{ props.context.formatDateTime(row.attempted_at) }}</span></template>
       </el-table-column>
-      <el-table-column :label="t('operations.sentAt')" min-width="172">
+      <el-table-column :label="t('operations.sentAt')" min-width="148">
         <template #default="{ row }"><span class="delivery-tabular">{{ props.context.formatDateTime(row.sent_at) }}</span></template>
       </el-table-column>
     </el-table>

@@ -37,7 +37,7 @@ import AppHeader from "./components/shell/AppHeader.vue";
 import AppSidebar from "./components/shell/AppSidebar.vue";
 import LoginScreen from "./components/shell/LoginScreen.vue";
 import { useBackupOperations } from "./composables/useBackupOperations";
-import { branding, brandingLogo, brandingImageFailed, loadBranding } from "./branding";
+import { branding, brandingLogo, hasCustomBrandingLogo, brandingImageFailed, loadBranding } from "./branding";
 import { statusLabel } from "./status";
 import { currentLocale, elementPlusLocale, setLocale, type Locale } from "./i18n";
 import { useI18n } from "vue-i18n";
@@ -262,7 +262,7 @@ const settingsSection = ref<SettingsSection>("system");
 const organizationTab = ref<OrganizationTab>("users");
 const systemSettingsTab = ref<SystemSettingsTab>("general");
 const inventoryTaskId = ref<number | null>(null);
-const assetConfigSection = ref<AssetConfigSection>("models");
+const assetConfigSection = ref<AssetConfigSection>("custom-fields");
 const rackSection = ref<RackSection>("locations");
 const facilities = useFacilities({
   request,
@@ -355,6 +355,7 @@ const {
   customFieldActive,
   customFieldSearch,
   customFieldType,
+  customFieldGlobal,
   customFieldListLoading,
   customFieldListError,
   customFieldOptionLoading,
@@ -1351,7 +1352,7 @@ const pageContext = {
   auditFilters, auditListLoading, auditListError,
   loadAuditLogs, retryAuditLogs, searchAuditLogs, auditLogs, auditPage, auditPageSize, auditCount,
   changeAuditPage, changeAuditPageSize,
-  customFieldActive, customFieldSearch, customFieldType, customFieldTableItems, customFieldPage, customFieldPageSize, customFieldCount, customFieldListLoading, customFieldListError,
+  customFieldActive, customFieldSearch, customFieldType, customFieldGlobal, customFieldTableItems, customFieldPage, customFieldPageSize, customFieldCount, customFieldListLoading, customFieldListError,
   customFieldOptionLoading, customFieldOptionError, customFieldOptionPage, customFieldOptionPageSize, customFieldOptionTotal,
   customFieldSaving, customFieldOptionSaving, changeCustomFieldOptionPage, changeCustomFieldOptionPageSize,
   customFieldActionId, customFieldOptionActionId, loadCustomFields, retryCustomFieldList, refreshCustomFieldList, changeCustomFieldPage, changeCustomFieldPageSize, loadCustomFieldOptions, retryCustomFieldOptions, customFields,
@@ -1442,6 +1443,7 @@ watch(hasOpenGlobalOverlay, (isOpen) => {
     v-model:password="password"
     v-model:two-factor-code="twoFactorCode"
     :branding-logo="brandingLogo"
+    :is-custom-logo="hasCustomBrandingLogo"
     :branding-display-name="branding.display_name"
     :logging-in="loggingIn"
     :login-error="loginError"
@@ -1470,6 +1472,7 @@ watch(hasOpenGlobalOverlay, (isOpen) => {
       :collapsed="sidebarCollapsed"
       :active-menu="activeMenu"
       :branding-logo="brandingLogo"
+      :is-custom-logo="hasCustomBrandingLogo"
       :branding-display-name="branding.display_name"
       :can="can"
       :can-use-system-settings="canUseSystemSettings"

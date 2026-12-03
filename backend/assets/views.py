@@ -66,7 +66,14 @@ from .enum_contracts import (
 from .serializers import AdminPasswordResetSerializer, ApiTokenCreateSerializer, ApiTokenSerializer, AssetAssignmentEventSerializer, AssetAssignmentReturnSerializer, AssetAssignmentTargetSerializer, AssetBatchAssignmentResponseSerializer, AssetBatchAssignmentSerializer, AssetBatchDeleteResponseSerializer, AssetBatchDeleteSerializer, AssetBatchMaintenanceRenewResponseSerializer, AssetBatchMaintenanceRenewSerializer, AssetBulkEditResponseSerializer, AssetBulkEditSerializer, AssetDetailSerializer, AssetDisposalRequestSerializer, AssetListSerializer, AssetModelOptionSerializer, AssetModelSerializer, AssetSerializer, AssetTimelineSerializer, AssetWriteSerializer, AttachmentSerializer, AuditLogSerializer, BackupConfirmationSerializer, CurrentUserProfileSerializer, CustomFieldOptionSerializer, CustomFieldRuntimeSchemaSerializer, CustomFieldSerializer, CustomFieldSetItemsWriteSerializer, CustomFieldSetOptionSerializer, CustomFieldSetSerializer, DataCenterOptionSerializer, DataCenterSerializer, DepartmentOptionSerializer, DepartmentSerializer, DeviceTypeOptionSerializer, DeviceTypeSerializer, DictionaryOptionSerializer, FaultEventSerializer, InventoryBulkNormalResponseSerializer, InventoryBulkNormalSerializer, InventoryBulkResolutionResponseSerializer, InventoryBulkResolutionSerializer, InventoryInspectorSerializer, InventoryItemPageSerializer, InventoryItemSerializer, InventoryResolutionSerializer, InventoryScopePreviewQuerySerializer, InventoryScopePreviewSerializer, InventoryTaskSerializer, LdapConfigurationUpdateSerializer, NotificationDeliverySerializer, PersonOptionSerializer, PersonSerializer, RackOptionSerializer, RackSerializer, RepairPartUsageCreateSerializer, RepairPartUsageSerializer, RepairRecordSerializer, RoleListResponseSerializer, ServerRoomOptionSerializer, ServerRoomSerializer, SoftwareLicenseSerializer, SparePartDetailSerializer, SparePartOptionSerializer, SparePartSerializer, SpareStockOptionSerializer, SpareStockSerializer, SpareStockTransactionSerializer, SmtpTestEmailSerializer, SystemResetSerializer, SystemSettingsPatchSerializer, SystemSettingsSnapshotSerializer, TagOptionSerializer, TagSerializer, TwoFactorCodeSerializer, TwoFactorDisableSerializer, UserBatchStatusResponseSerializer, UserBatchStatusSerializer, UserSerializer, _default_references_option
 from .stock import create_spare_part_with_stock, record_stock_transaction, record_repair_part_usage
 from .inventory_writes import resolve_inventory_item, record_inventory_observation, update_inventory_task, delete_inventory_task, change_inventory_task_status, submit_inventory_batch
-from .fieldsets import fieldset_items_queryset, replace_fieldset_items, resolve_fieldset
+from .fieldsets import (
+    EffectiveFieldItem,
+    fieldset_items_queryset,
+    global_fields_queryset,
+    replace_fieldset_items,
+    resolve_effective_field_items,
+    resolve_fieldset,
+)
 from .services import (
     assign_asset,
     dispose_asset,
@@ -797,8 +804,9 @@ class AssetViewSet(AuditedModelViewSetMixin, ScopedModelViewSet):
         "rack_allocation__rack__room__data_center",
     ).prefetch_related(
         "network_addresses", "procurement_records", "maintenance_contracts", "asset_tags__tag",
-        "custom_values__field__options", "asset_model__fieldset__items",
-        "asset_model__device_type__default_fieldset__items", "standalone_device_type__default_fieldset__items",
+        "custom_values__field__options", "asset_model__fieldset__items__field__options",
+        "asset_model__device_type__default_fieldset__items__field__options",
+        "standalone_device_type__default_fieldset__items__field__options",
         "disposal",
     ).order_by("asset_no", "id")
     serializer_class = AssetSerializer
@@ -2282,15 +2290,15 @@ class CustomFieldViewSet(SharedReferenceWriteMixin, AuditedModelViewSetMixin, Sc
     queryset = CustomField.objects.prefetch_related("options").annotate(
         assets_count=Count("asset_values__asset", filter=Q(asset_values__asset__archived_at__isnull=True), distinct=True),
         fieldsets_count=Count("fieldset_items__fieldset", distinct=True),
-    ).order_by("name", "id")
+    ).order_by("-is_global", "global_sort_order", "name", "id")
     serializer_class = CustomFieldSerializer
     permission_classes = [BusinessRolePermission]
     permission_resource = "custom_fields"
     audit_resource = "custom_field"
     filter_backends = [DjangoFilterBackend, SearchFilter, OrderingFilter]
-    filterset_fields = ["field_type", "is_active"]
+    filterset_fields = ["field_type", "is_active", "is_global"]
     search_fields = ["key", "name"]
-    ordering_fields = ["name", "created_at", "updated_at"]
+    ordering_fields = ["name", "global_sort_order", "created_at", "updated_at"]
 
     def get_permissions(self):
         if self.action == "schema_fields":
@@ -2339,14 +2347,28 @@ class CustomFieldViewSet(SharedReferenceWriteMixin, AuditedModelViewSetMixin, Sc
         if len(scope_values) > 1:
             raise DRFValidationError("asset、asset_model 和 device_type 只能提交一个")
         if list_visible or filterable:
+            global_qs = global_fields_queryset(include_inactive=False, include_inactive_options=False)
             filters = {"field__is_active": True}
             if list_visible:
                 filters["field__list_visible"] = True
+                global_qs = global_qs.filter(list_visible=True)
             if filterable:
                 filters["field__filterable"] = True
-            items = fieldset_items_queryset().filter(**filters)
+                global_qs = global_qs.filter(filterable=True)
             seen = set()
             unique_items = []
+            for field in global_qs:
+                seen.add(field.pk)
+                unique_items.append(
+                    EffectiveFieldItem(
+                        field=field,
+                        required=field.global_required,
+                        group=field.global_group,
+                        sort_order=field.global_sort_order,
+                        is_global_inherited=True,
+                    )
+                )
+            items = fieldset_items_queryset().filter(**filters)
             for item in items:
                 if item.field_id not in seen:
                     seen.add(item.field_id)
@@ -2354,7 +2376,8 @@ class CustomFieldViewSet(SharedReferenceWriteMixin, AuditedModelViewSetMixin, Sc
             return Response(CustomFieldRuntimeSchemaSerializer(unique_items, many=True).data)
 
         if not scope_values:
-            return Response([])
+            items = resolve_effective_field_items(include_inactive=False, include_inactive_options=False)
+            return Response(CustomFieldRuntimeSchemaSerializer(items, many=True).data)
         scope, raw_id = next(iter(scope_values.items()))
         if not raw_id.isdigit():
             raise DRFValidationError({scope: "必须是有效的正整数 ID"})
@@ -2364,21 +2387,25 @@ class CustomFieldViewSet(SharedReferenceWriteMixin, AuditedModelViewSetMixin, Sc
                 "standalone_device_type__default_fieldset",
             )
             asset = get_object_or_404(scoped(query, user=request.user), pk=int(raw_id))
-            fieldset = resolve_fieldset(asset=asset)
-            include_inactive = True
+            items = resolve_effective_field_items(
+                asset=asset,
+                include_inactive=True,
+                include_inactive_options=True,
+            )
         elif scope == "asset_model":
             asset_model = get_object_or_404(AssetModel.objects.select_related("fieldset", "device_type__default_fieldset"), pk=int(raw_id))
-            fieldset = resolve_fieldset(asset_model=asset_model)
-            include_inactive = False
+            items = resolve_effective_field_items(
+                asset_model=asset_model,
+                include_inactive=False,
+                include_inactive_options=False,
+            )
         else:
             device_type = get_object_or_404(DeviceType.objects.select_related("default_fieldset"), pk=int(raw_id))
-            fieldset = resolve_fieldset(device_type=device_type)
-            include_inactive = False
-        if fieldset is None:
-            return Response([])
-        items = fieldset_items_queryset(include_inactive_options=include_inactive).filter(fieldset=fieldset)
-        if not include_inactive:
-            items = items.filter(field__is_active=True)
+            items = resolve_effective_field_items(
+                device_type=device_type,
+                include_inactive=False,
+                include_inactive_options=False,
+            )
         return Response(CustomFieldRuntimeSchemaSerializer(items, many=True).data)
 
 
@@ -4851,7 +4878,7 @@ def asset_export_columns(request):
         }
         for index, (key, group) in enumerate(ASSET_EXPORT_COLUMN_SPECS)
     ]
-    active_custom_fields = CustomField.objects.filter(is_active=True).order_by("sort_order", "id")
+    active_custom_fields = CustomField.objects.filter(is_active=True).order_by("-is_global", "global_sort_order", "name", "id")
     for field in active_custom_fields:
         columns.append({
             "key": f"custom:{field.key}",
@@ -4964,9 +4991,13 @@ def asset_export(request):
 
     assets = list(queryset)
     if requested_columns is None:
-        custom_field_ids = []
+        custom_field_ids = list(
+            CustomField.objects.filter(is_global=True, is_active=True)
+            .order_by("global_sort_order", "name", "id")
+            .values_list("id", flat=True)
+        )
         seen_fieldset_ids = set()
-        seen_field_ids = set()
+        seen_field_ids = set(custom_field_ids)
         for asset in assets:
             fieldset = asset.resolved_fieldset
             if fieldset is None or fieldset.pk in seen_fieldset_ids:

@@ -252,9 +252,9 @@ function isNonActiveRack(rack: Rack) {
         show-icon
         :closable="false"
         :title="t('rackOverview.loadFailed')"
-        :description="errorMessage"
       >
         <template #default>
+          <span>{{ errorMessage }}</span>
           <el-button link type="danger" :loading="loading" @click="loadOverviewRacks">{{ t('common.retry') }}</el-button>
         </template>
       </el-alert>

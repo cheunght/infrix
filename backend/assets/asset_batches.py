@@ -43,6 +43,11 @@ def _apply_bulk_edit(request, instance, changes, batch_operation_id):
     write_data = {}
     changed_fields = []
 
+    status_change = changes.get("status", {})
+    if status_change.get("enabled"):
+        changed_fields.append("status")
+        write_data["status"] = status_change["value"]
+
     model_change = changes.get("model", {})
     if model_change.get("enabled"):
         changed_fields.append("model")

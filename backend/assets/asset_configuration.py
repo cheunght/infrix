@@ -26,6 +26,7 @@ from .custom_fields import (
     custom_field_value_is_empty,
     validate_custom_field_value,
 )
+from .fieldsets import resolve_effective_field_items
 from .physical_location import lock_asset_location, place_asset, unrack_asset
 
 
@@ -370,17 +371,18 @@ def validate_asset_custom_values(asset: Asset, values, *, submitted=True, discar
     if not isinstance(values, dict):
         raise ValidationError({"custom_values": "自定义字段值必须是对象"})
 
-    fieldset = asset.resolved_fieldset
-    items = list(
-        fieldset.items.select_related("field").prefetch_related("field__options").order_by("sort_order", "id")
-    ) if fieldset is not None else []
+    items = resolve_effective_field_items(
+        asset=asset,
+        include_inactive=True,
+        include_inactive_options=True,
+    )
     fields = [item.field for item in items]
     item_by_field_id = {item.field_id: item for item in items}
     by_key = {field.key: field for field in fields}
     if values:
         unknown = [key for key in values if key not in by_key]
         if unknown:
-            raise ValidationError({"custom_values": f"不存在或不属于当前字段集的字段：{'、'.join(str(key) for key in unknown)}"})
+            raise ValidationError({"custom_values": f"不存在或不属于当前生效字段的字段：{'、'.join(str(key) for key in unknown)}"})
 
     allowed_field_ids = set(item_by_field_id)
     stored_values = AssetCustomValue.objects.filter(asset_id=asset.pk) if asset.pk else AssetCustomValue.objects.none()

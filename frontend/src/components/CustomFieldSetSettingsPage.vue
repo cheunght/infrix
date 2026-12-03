@@ -2,10 +2,12 @@
 import { revisionHeaders } from "../revision";
 import { computed, onBeforeUnmount, onMounted, proxyRefs, ref } from "vue";
 import { useI18n } from "vue-i18n";
-import { ArrowDown, ArrowUp, CircleCheck, CircleClose, Delete, Edit, Rank, Search } from "@element-plus/icons-vue";
+import { useRouter } from "vue-router";
+import { ArrowDown, ArrowUp, CircleCheck, CircleClose, CopyDocument, Delete, Edit, Rank, Search } from "@element-plus/icons-vue";
 import { ElMessage, type FormInstance, type FormRules } from "element-plus";
 import { isAbortError, pageItems, pageTotal, type PageResult } from "../api";
 import { normalizeApiError } from "../error-handling";
+import { validateFormAndScroll } from "../form-validation";
 import type { PageContext } from "../page-context";
 import type { CustomField, CustomFieldSet, CustomFieldSetItem } from "../types";
 import { useUnsavedDialogGuard } from "../composables/useUnsavedDialogGuard";
@@ -21,6 +23,7 @@ import TableIconButton from "./TableIconButton.vue";
 const props = defineProps<{ context: PageContext }>();
 const c = proxyRefs(props.context);
 const { t } = useI18n();
+const router = useRouter();
 
 type FormState = { name: string; description: string; is_active: boolean; items: CustomFieldSetItem[] };
 const emptyForm = (): FormState => ({ name: "", description: "", is_active: true, items: [] });
@@ -134,6 +137,58 @@ async function loadAll() {
   await Promise.all([loadFieldsets(), loadFields()]);
 }
 
+const fieldsById = computed(() => new Map(fields.value.map((field) => [field.id, field])));
+
+const existingGroupSuggestions = computed(() => {
+  const groups = new Set<string>();
+  for (const item of form.value.items) {
+    const g = item.group?.trim();
+    if (g) groups.add(g);
+  }
+  for (const fs of rows.value) {
+    for (const item of fs.items || []) {
+      const g = item.group?.trim();
+      if (g) groups.add(g);
+    }
+  }
+  return Array.from(groups).sort((a, b) => a.localeCompare(b));
+});
+
+function fieldTypeLabel(type?: CustomField["field_type"]): string {
+  if (!type) return "";
+  const map: Record<CustomField["field_type"], string> = {
+    text: t("customField.singleLineText"),
+    textarea: t("customField.multiLineText"),
+    number: t("customField.number"),
+    date: t("customField.date"),
+    select: t("customField.select"),
+    multiselect: t("customField.multiSelect"),
+    boolean: t("customField.boolean"),
+  };
+  return map[type] || type;
+}
+
+function itemFieldMeta(item: CustomFieldSetItem) {
+  return fieldsById.value.get(item.field) || null;
+}
+
+function isItemFormHidden(item: CustomFieldSetItem): boolean {
+  const meta = itemFieldMeta(item);
+  if (meta) return meta.form_visible === false;
+  return item.field_form_visible === false;
+}
+
+function isItemGlobal(item: CustomFieldSetItem): boolean {
+  const meta = itemFieldMeta(item);
+  if (meta) return meta.is_global === true;
+  return item.field_is_global === true;
+}
+
+function goToCustomFields() {
+  showModal.value = false;
+  void router.push({ name: "asset-configuration", query: { tab: "custom-fields" } });
+}
+
 function openModal(fieldset?: CustomFieldSet) {
   editing.value = fieldset || null;
   form.value = fieldset ? {
@@ -148,13 +203,53 @@ function openModal(fieldset?: CustomFieldSet) {
   showModal.value = true;
 }
 
+function cloneFieldset(fieldset: CustomFieldSet) {
+  editing.value = null;
+  const activeFieldIds = new Set(fields.value.filter((field) => field.is_active).map((field) => field.id));
+  const copiedItems = fieldset.items
+    .filter((item) => !fields.value.length || activeFieldIds.has(item.field))
+    .map((item, index) => ({
+      field: item.field,
+      field_key: item.field_key,
+      field_name: item.field_name,
+      field_type: item.field_type,
+      field_is_active: true,
+      field_form_visible: item.field_form_visible,
+      field_is_global: item.field_is_global,
+      required: item.required,
+      group: item.group || "",
+      sort_order: index,
+    }));
+  form.value = {
+    name: `${fieldset.name} (${t("customFieldSet.copySuffix")})`.slice(0, 120),
+    description: fieldset.description || "",
+    is_active: true,
+    items: copiedItems,
+  };
+  formErrors.value = {};
+  dialogError.value = "";
+  fieldSearch.value = "";
+  showModal.value = true;
+}
+
 function selected(fieldId: number) {
   return form.value.items.some((item) => item.field === fieldId);
 }
 
 function toggleField(field: CustomField, checked: boolean) {
   if (checked) {
-    form.value.items.push({ field: field.id, field_name: field.name, field_type: field.field_type, field_is_active: field.is_active, required: false, group: "", sort_order: form.value.items.length });
+    form.value.items.push({
+      field: field.id,
+      field_key: field.key,
+      field_name: field.name,
+      field_type: field.field_type,
+      field_is_active: field.is_active,
+      field_form_visible: field.form_visible,
+      field_is_global: field.is_global,
+      required: false,
+      group: field.is_global ? (field.global_group || "") : "",
+      sort_order: form.value.items.length,
+    });
   } else {
     form.value.items = form.value.items.filter((item) => item.field !== field.id);
   }
@@ -191,7 +286,7 @@ function removeField(index: number) {
 }
 
 async function save() {
-  if (!canManage.value || saving.value || await formRef.value?.validate().catch(() => false) !== true) return;
+  if (!canManage.value || saving.value || !(await validateFormAndScroll(formRef.value))) return;
   saving.value = true;
   formErrors.value = {};
   dialogError.value = "";
@@ -203,7 +298,7 @@ async function save() {
       items: form.value.items.map((item, index) => ({
         field: item.field,
         required: item.required,
-        group: item.group.trim(),
+        group: String(item.group ?? "").trim(),
         sort_order: index,
       })),
     };
@@ -263,7 +358,7 @@ onMounted(() => void loadAll());
           <el-select
             v-model="active"
             clearable
-            class="config-inline-select"
+            class="toolbar-filter--sm config-inline-select"
             :placeholder="t('common.status')"
             :aria-label="t('common.status')"
             @change="handleFilterChange"
@@ -289,24 +384,25 @@ onMounted(() => void loadAll());
               <el-button v-if="search.trim() || active" link type="primary" @click="resetFilters">{{ t('common.clearFilters') }}</el-button>
             </el-empty>
           </template>
-          <el-table-column prop="name" :label="t('common.name')" min-width="180" show-overflow-tooltip />
-          <el-table-column prop="description" :label="t('common.description')" min-width="220" show-overflow-tooltip>
+          <el-table-column prop="name" :label="t('common.name')" min-width="130" show-overflow-tooltip />
+          <el-table-column prop="description" :label="t('common.description')" min-width="130" show-overflow-tooltip>
             <template #default="{ row }">{{ row.description || t('common.notAvailable') }}</template>
           </el-table-column>
-          <el-table-column :label="t('customFieldSet.fieldsCount')" width="96" align="center"><template #default="{ row }">{{ row.items.length }}</template></el-table-column>
-          <el-table-column prop="models_count" :label="t('customFieldSet.modelsCount')" width="104" align="center" />
-          <el-table-column prop="device_types_count" :label="t('customFieldSet.deviceTypesCount')" width="124" align="center" />
-          <el-table-column prop="assets_count" :label="t('customFieldSet.assetsCount')" width="104" align="center" />
-          <el-table-column :label="t('common.status')" width="96">
+          <el-table-column :label="t('customFieldSet.fieldsCount')" width="84" align="center"><template #default="{ row }">{{ row.items.length }}</template></el-table-column>
+          <el-table-column prop="models_count" :label="t('customFieldSet.modelsCount')" width="92" align="center" />
+          <el-table-column prop="device_types_count" :label="t('customFieldSet.deviceTypesCount')" width="132" align="center" />
+          <el-table-column prop="assets_count" :label="t('customFieldSet.assetsCount')" width="92" align="center" />
+          <el-table-column :label="t('common.status')" width="94">
             <template #default="{ row }">
               <StatusTag :tone="row.is_active ? 'success' : 'info'" :label="row.is_active ? t('status.active') : t('status.inactive')" />
             </template>
           </el-table-column>
-          <el-table-column v-if="canManage" :label="t('common.operation')" width="116" fixed="right">
+          <el-table-column v-if="canManage" :label="t('common.operation')" width="152" fixed="right">
             <template #default="{ row }">
               <div class="ep-table-actions">
                 <el-button-group>
                   <TableIconButton :icon="Edit" :label="t('common.edit')" type="primary" @click="openModal(row)" />
+                  <TableIconButton :icon="CopyDocument" :label="t('customFieldSet.clone')" @click="cloneFieldset(row)" />
                   <TableIconButton :icon="row.is_active ? CircleClose : CircleCheck" :label="row.is_active ? t('status.inactive') : t('status.active')" @click="toggleStatus(row)" />
                   <TableIconButton :icon="Delete" :label="row.models_count || row.device_types_count ? t('customFieldSet.deleteBlocked') : t('common.delete')" type="danger" :disabled="row.models_count > 0 || row.device_types_count > 0" @click="remove(row)" />
                 </el-button-group>
@@ -354,12 +450,20 @@ onMounted(() => void loadAll());
         </div>
         <div v-if="filteredAvailableFields.length" class="fieldset-library">
           <el-checkbox v-for="field in filteredAvailableFields" :key="field.id" :model-value="selected(field.id)" @change="toggleField(field, Boolean($event))">
-            {{ field.name }} <span class="fieldset-library__code">{{ field.key }}</span>
+            <span class="fieldset-library__label">
+              <span>{{ field.name }}</span>
+              <span class="fieldset-library__code">{{ field.key }}</span>
+              <el-tag size="small" effect="plain" type="info">{{ fieldTypeLabel(field.field_type) }}</el-tag>
+              <el-tag v-if="field.is_global" size="small" effect="light" type="primary">{{ t('customField.scopeGlobal') }}</el-tag>
+            </span>
           </el-checkbox>
         </div>
-        <p v-else class="fieldset-library__empty">
-          {{ fieldSearch.trim() ? t('assetReport.noMatchingFields') : t('customFieldSet.allFieldsSelected') }}
-        </p>
+        <div v-else class="fieldset-library__empty">
+          <span>{{ fieldSearch.trim() ? t('assetReport.noMatchingFields') : !fields.length ? t('customFieldSet.noAvailableFields') : t('customFieldSet.allFieldsSelected') }}</span>
+          <el-button v-if="!fields.length && !fieldSearch.trim()" link type="primary" @click="goToCustomFields">
+            {{ t('customFieldSet.goCreateFields') }}
+          </el-button>
+        </div>
       </section>
       <section v-if="form.items.length" class="form-dialog__section">
         <h3 class="form-dialog__section-title">
@@ -372,11 +476,32 @@ onMounted(() => void loadAll());
               <el-icon aria-hidden="true"><Rank /></el-icon>
             </button>
             <div class="fieldset-item__identity">
-              <strong>{{ fieldName(item) }}</strong>
-              <span>{{ fields.find((field) => field.id === item.field)?.key }}</span>
+              <div class="fieldset-item__name-row">
+                <strong>{{ fieldName(item) }}</strong>
+                <el-tag v-if="item.field_type || itemFieldMeta(item)?.field_type" size="small" effect="plain" type="info">
+                  {{ fieldTypeLabel(item.field_type || itemFieldMeta(item)?.field_type) }}
+                </el-tag>
+                <el-tooltip v-if="isItemGlobal(item)" :content="t('customFieldSet.globalOverrideHint')" placement="top">
+                  <el-tag size="small" effect="light" type="primary">{{ t('customField.scopeGlobal') }}</el-tag>
+                </el-tooltip>
+              </div>
+              <span>{{ itemFieldMeta(item)?.key || item.field_key }}</span>
             </div>
-            <el-input v-model="item.group" :placeholder="t('customFieldSet.group')" />
-            <el-checkbox v-model="item.required">{{ t('customFieldSet.required') }}</el-checkbox>
+            <el-select
+              v-model="item.group"
+              filterable
+              allow-create
+              default-first-option
+              clearable
+              value-on-clear=""
+              :reserve-keyword="false"
+              :placeholder="t('customFieldSet.group')"
+            >
+              <el-option v-for="groupName in existingGroupSuggestions" :key="groupName" :label="groupName" :value="groupName" />
+            </el-select>
+            <el-tooltip :disabled="!isItemFormHidden(item)" :content="t('customField.hiddenCannotBeRequired')" placement="top">
+              <el-checkbox v-model="item.required" :disabled="isItemFormHidden(item)">{{ t('customFieldSet.required') }}</el-checkbox>
+            </el-tooltip>
             <div class="ep-table-actions">
               <TableIconButton :icon="ArrowUp" :label="t('customFieldSet.moveUp')" :disabled="index === 0" @click="move(index, -1)" />
               <TableIconButton :icon="ArrowDown" :label="t('customFieldSet.moveDown')" :disabled="index === form.items.length - 1" @click="move(index, 1)" />
@@ -401,11 +526,13 @@ onMounted(() => void loadAll());
 .fieldset-field-search { width: 220px; }
 .fieldset-count-badge { display: inline-flex; align-items: center; justify-content: center; margin-left: 6px; padding: 0 7px; border-radius: 999px; background: var(--el-fill-color-light); color: var(--el-text-color-secondary); font-size: var(--font-size-xs); font-weight: 500; line-height: 18px; }
 .fieldset-library { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 18px; max-height: 220px; overflow-y: auto; padding: 10px 12px; border: 1px solid var(--el-border-color-lighter); border-radius: var(--radius-md); background: var(--el-fill-color-lighter); }
-.fieldset-library__empty { margin: 0; padding: 12px; border-radius: var(--radius-md); background: var(--el-fill-color-lighter); color: var(--el-text-color-secondary); font-size: var(--font-size-xs); text-align: center; }
+.fieldset-library__label { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.fieldset-library__empty { display: flex; align-items: center; justify-content: center; gap: 8px; margin: 0; padding: 12px; border-radius: var(--radius-md); background: var(--el-fill-color-lighter); color: var(--el-text-color-secondary); font-size: var(--font-size-xs); text-align: center; }
 .fieldset-library__code, .fieldset-item__identity span { color: var(--el-text-color-secondary); font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: var(--font-size-xs); }
 .fieldset-items { display: grid; gap: 8px; }
-.fieldset-item { display: grid; grid-template-columns: 28px minmax(160px, 1fr) minmax(140px, .8fr) auto auto; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid var(--el-border-color-lighter); border-radius: var(--radius-md); background: var(--el-fill-color-blank); }
+.fieldset-item { display: grid; grid-template-columns: 28px minmax(180px, 1.2fr) minmax(150px, .8fr) auto auto; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid var(--el-border-color-lighter); border-radius: var(--radius-md); background: var(--el-fill-color-blank); }
 .fieldset-item__identity { min-width: 0; display: grid; gap: 2px; }
+.fieldset-item__name-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
 .fieldset-item__handle { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: var(--radius-sm); color: var(--el-text-color-secondary); background: transparent; cursor: grab; }
 .fieldset-item__handle:focus-visible, .fieldset-item__handle:hover { color: var(--el-color-primary); background: var(--el-color-primary-light-9); outline: none; }
 @media (max-width: 720px) { .fieldset-library { grid-template-columns: 1fr; } .fieldset-item { grid-template-columns: 1fr; } .fieldset-section-header { flex-direction: column; align-items: stretch; } .fieldset-field-search { width: 100%; } }

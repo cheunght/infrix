@@ -108,6 +108,7 @@ export interface AssetFormState {
 }
 
 export interface DashboardContext {
+  currentUsername: Ref<string>;
   dashboard: Ref<DashboardOverview | null>;
   dashboardLoading: Ref<boolean>;
   dashboardError: Ref<string>;
@@ -121,6 +122,7 @@ export interface DashboardContext {
   goToRepairs: (query?: Record<string, string>) => void;
   goToLicenses: (query?: Record<string, string>) => void;
   openNewAssetModal: () => void | Promise<void>;
+  openImportDialog: () => void;
   openRackSection: (section: RackSection | string, query?: Record<string, string>) => void;
   assetSearch: Ref<string>;
   searchLedger: () => void | Promise<void>;
@@ -152,6 +154,7 @@ export interface AssetLedgerColumnOption {
 
 export interface AssetLedgerContext {
   request: RequestFn;
+  currentUsername: Ref<string>;
   loading: Ref<boolean>;
   showAssetDetail: Ref<boolean>;
   detailAsset: Ref<AssetDetail | null>;
@@ -213,7 +216,7 @@ export interface AssetLedgerContext {
   batchAssignAssets: (
     action: AssetBatchAssignmentAction,
     assetIds: number[],
-    targetPersonId: number,
+    targetPersonId: number | null,
     reason: string,
   ) => void | Promise<boolean>;
   closeAssetBatchAssignmentResult: () => void;
@@ -222,6 +225,8 @@ export interface AssetLedgerContext {
   exportAssets: (options?: import("./types").AssetExportOptions) => void | Promise<boolean>;
   loadAllAssetsForLabels: () => Promise<Asset[] | null>;
   registerFaultFromSelection: () => void | Promise<void>;
+  openFaultModal: (assetId?: number | Event) => void | Promise<void>;
+  returnAsset: (assetId: number, reason: string) => void | Promise<boolean>;
   downloadImportTemplate: () => void | Promise<void>;
   openImportDialog: () => void;
   assets: Ref<Asset[]>;
@@ -521,7 +526,7 @@ export interface RepairContext {
   exportRepairs: () => void | Promise<void>;
   can: CapabilityFn;
   request: RequestFn;
-  openFaultModal: () => void | Promise<void>;
+  openFaultModal: (assetId?: number | Event) => void | Promise<void>;
   openAssetDetail: (assetId: number) => void | Promise<void>;
   repairRows: Ref<FaultEvent[]>;
   openRepairModal: (fault: FaultEvent) => void | Promise<void>;
@@ -706,6 +711,7 @@ export interface CustomFieldContext {
   customFieldCount: ComputedRef<number>;
   customFieldSearch: Ref<string>;
   customFieldType: Ref<string>;
+  customFieldGlobal: Ref<string>;
   loadCustomFields: () => void | Promise<boolean>;
   refreshCustomFieldList: () => void | Promise<void>;
   changeCustomFieldPage: (page: number) => void;
@@ -773,6 +779,7 @@ export interface TagContext {
   toggleTag: (tag: Tag) => void | Promise<void>;
   deleteTag: (tag: Tag) => void | Promise<void>;
   tagActionId: Ref<number | null>;
+  goToAssets: (query?: Record<string, string>) => void;
 }
 
 export interface AppPageContext extends DashboardContext, AssetLedgerContext, AssetFormContext, AssetResponsibilityContext, LocationManagementContext, RackSharedContext, LicenseContext, RepairContext, SpareContext, InventoryContext, SettingsContext, CustomFieldContext, TagContext {

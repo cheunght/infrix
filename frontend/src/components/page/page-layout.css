@@ -11,14 +11,14 @@
   --page-toolbar-gap: 12px;
   --page-header-min-height: 48px;
   --page-content-min-height: 0px;
-  --toolbar-search-width: 300px;
-  --toolbar-search-min-width: 248px;
-  --toolbar-filter-sm-width: 150px;
-  --toolbar-filter-sm-min-width: 136px;
-  --toolbar-filter-md-width: 200px;
-  --toolbar-filter-md-min-width: 168px;
-  --toolbar-filter-lg-width: 260px;
-  --toolbar-filter-lg-min-width: 208px;
+  --toolbar-search-width: 240px;
+  --toolbar-search-min-width: 180px;
+  --toolbar-filter-sm-width: 128px;
+  --toolbar-filter-sm-min-width: 112px;
+  --toolbar-filter-md-width: 164px;
+  --toolbar-filter-md-min-width: 140px;
+  --toolbar-filter-lg-width: 200px;
+  --toolbar-filter-lg-min-width: 160px;
 }
 
 .page-container {
@@ -147,7 +147,13 @@ header.page-header.page-header--compact {
   min-width: 0;
   margin: 0;
   overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
   box-shadow: inset 0 -1px var(--el-border-color-light);
+}
+
+.page-tabs::-webkit-scrollbar {
+  display: none;
 }
 
 .page-tabs > button {
@@ -185,7 +191,7 @@ header.page-header.page-header--compact {
   display: flex;
   flex-direction: row;
   flex-wrap: wrap;
-  align-items: center;
+  align-items: flex-start;
   justify-content: flex-start;
   gap: var(--page-toolbar-gap);
   --page-toolbar-gap: 8px;
@@ -215,6 +221,7 @@ header.page-header.page-header--compact {
   justify-content: flex-end;
   gap: var(--page-toolbar-gap);
   min-width: 0;
+  min-height: var(--el-component-size);
   max-width: 100%;
   margin-left: auto;
 }
@@ -461,6 +468,10 @@ header.page-header.page-header--compact {
     justify-content: flex-end;
   }
 
+  .page-toolbar__actions {
+    flex-wrap: wrap;
+  }
+
   .page-toolbar__left > .toolbar-search,
   .page-toolbar__left > .toolbar-filters {
     flex: 1 1 100%;
@@ -684,6 +695,7 @@ header.page-header.page-header--compact {
     gap: var(--space-sm);
   }
 
+  .app-header .header-search-wrap,
   .app-header .ep-global-search {
     flex: 1 1 100%;
     width: 100%;

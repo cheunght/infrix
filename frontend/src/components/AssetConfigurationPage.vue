@@ -2,6 +2,7 @@
 import { computed, useId } from "vue";
 import { useI18n } from "vue-i18n";
 import { useRoute, useRouter } from "vue-router";
+import { InfoFilled } from "@element-plus/icons-vue";
 import CustomFieldSettingsPage from "./CustomFieldSettingsPage.vue";
 import TagSettingsPage from "./TagSettingsPage.vue";
 import AssetModelSettingsPage from "./AssetModelSettingsPage.vue";
@@ -19,13 +20,13 @@ const { t } = useI18n();
 const panelId = useId();
 
 const activeSection = computed<AssetConfigSection>(() => {
-  if (route.query.tab === "models" && props.context.can("settings.view")) return "models";
-  if (route.query.tab === "device-types" && props.context.can("settings.view")) return "device-types";
-  if (route.query.tab === "fieldsets" && props.context.can("custom_fields.view")) return "fieldsets";
-  if (route.query.tab === "tags" && props.context.can("tags.view")) return "tags";
   if (route.query.tab === "custom-fields" && props.context.can("custom_fields.view")) return "custom-fields";
-  if (props.context.can("settings.view")) return "models";
-  if (props.context.can("custom_fields.view")) return "fieldsets";
+  if (route.query.tab === "fieldsets" && props.context.can("custom_fields.view")) return "fieldsets";
+  if (route.query.tab === "device-types" && props.context.can("settings.view")) return "device-types";
+  if (route.query.tab === "models" && props.context.can("settings.view")) return "models";
+  if (route.query.tab === "tags" && props.context.can("tags.view")) return "tags";
+  if (props.context.can("custom_fields.view")) return "custom-fields";
+  if (props.context.can("settings.view")) return "device-types";
   if (props.context.can("tags.view")) return "tags";
   return "models";
 });
@@ -38,13 +39,17 @@ function canView(section: AssetConfigSection): boolean {
 
 const configTabs = computed<PageTabItem[]>(() => {
   const items: PageTabItem[] = [];
-  if (canView("models")) items.push({ value: "models", label: t("nav.assetModels") });
-  if (canView("device-types")) items.push({ value: "device-types", label: t("nav.deviceTypes") });
-  if (canView("fieldsets")) items.push({ value: "fieldsets", label: t("nav.customFieldSets") });
   if (canView("custom-fields")) items.push({ value: "custom-fields", label: t("nav.customFields") });
+  if (canView("fieldsets")) items.push({ value: "fieldsets", label: t("nav.customFieldSets") });
+  if (canView("device-types")) items.push({ value: "device-types", label: t("nav.deviceTypes") });
+  if (canView("models")) items.push({ value: "models", label: t("nav.assetModels") });
   if (canView("tags")) items.push({ value: "tags", label: t("nav.tags") });
   return items;
 });
+
+const showFlowGuide = computed(() =>
+  ["custom-fields", "fieldsets", "device-types", "models"].includes(activeSection.value),
+);
 
 function selectSection(value: string) {
   if (value === activeSection.value) return;
@@ -75,6 +80,10 @@ function selectSection(value: string) {
         @update:model-value="selectSection"
       />
     </template>
+    <div v-if="showFlowGuide" class="asset-config-flow-guide" role="note">
+      <el-icon class="asset-config-flow-guide__icon" aria-hidden="true"><InfoFilled /></el-icon>
+      <span>{{ t('customField.configFlowGuide') }}</span>
+    </div>
     <CustomFieldSettingsPage
       v-if="activeSection === 'custom-fields' && canView('custom-fields')"
       :context="props.context"
@@ -97,3 +106,25 @@ function selectSection(value: string) {
     />
   </PageContainer>
 </template>
+
+<style scoped>
+.asset-config-flow-guide {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+  padding: 8px 12px;
+  border-radius: var(--radius-md);
+  background: var(--el-color-primary-light-9);
+  border: 1px solid var(--el-color-primary-light-7);
+  color: var(--el-text-color-regular);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.asset-config-flow-guide__icon {
+  flex-shrink: 0;
+  color: var(--el-color-primary);
+  font-size: 15px;
+}
+</style>

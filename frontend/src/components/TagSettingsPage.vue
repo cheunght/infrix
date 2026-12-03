@@ -11,7 +11,10 @@ import StatusTag from "./StatusTag.vue";
 import PagedTable from "./PagedTable.vue";
 import FormDialogShell from "./FormDialogShell.vue";
 import TableIconButton from "./TableIconButton.vue";
+import { useUnsavedDialogGuard } from "../composables/useUnsavedDialogGuard";
+import { validateFormAndScroll } from "../form-validation";
 import type { TagContext } from "../page-context";
+import type { Tag } from "../types";
 
 const props = defineProps<{ context: TagContext }>();
 const { t } = useI18n();
@@ -24,9 +27,25 @@ const tagFormRules = computed<FormRules>(() => ({
   ],
 }));
 
+const tagDialogGuard = useUnsavedDialogGuard({
+  visible: computed({
+    get: () => c.showTagModal,
+    set: (val) => {
+      c.showTagModal = val;
+    },
+  }),
+  saving: computed(() => c.tagSaving),
+  snapshot: () => JSON.stringify(c.tagForm),
+  resetOn: [() => c.editingTag?.id],
+});
+
+function openTagAssets(row: Tag) {
+  if (!c.can("assets.view") || !c.goToAssets) return;
+  c.goToAssets({ tags: String(row.id) });
+}
+
 async function submitTag() {
-  const valid = await tagFormRef.value?.validate().catch(() => false);
-  if (valid !== true) return;
+  if (!(await validateFormAndScroll(tagFormRef.value))) return;
   await c.saveTag();
 }
 </script>
@@ -48,7 +67,7 @@ async function submitTag() {
           <el-select
             v-model="c.tagActive"
             clearable
-            class="config-inline-select"
+            class="toolbar-filter--sm config-inline-select"
             :placeholder="t('common.status')"
             :aria-label="t('common.status')"
             @change="c.refreshTagList()"
@@ -89,7 +108,20 @@ async function submitTag() {
               <el-tag :type="row.is_active ? undefined : 'info'" effect="plain">{{ row.name }}</el-tag>
             </template>
           </el-table-column>
-          <el-table-column prop="assets_count" :label="t('tag.referencedAssets')" width="140" align="center" />
+          <el-table-column prop="assets_count" :label="t('tag.referencedAssets')" width="140" align="center">
+            <template #default="{ row }">
+              <el-button
+                v-if="(row.assets_count || 0) > 0 && c.can('assets.view') && c.goToAssets"
+                link
+                type="primary"
+                class="config-count-link"
+                @click="openTagAssets(row)"
+              >
+                {{ row.assets_count }}
+              </el-button>
+              <span v-else class="config-count-muted">{{ row.assets_count || 0 }}</span>
+            </template>
+          </el-table-column>
           <el-table-column :label="t('common.status')" width="96">
             <template #default="{ row }"><StatusTag :tone="row.is_active ? 'success' : 'info'" :label="row.is_active ? t('status.active') : t('status.inactive')" /></template>
           </el-table-column>
@@ -121,27 +153,44 @@ async function submitTag() {
     </PageContent>
   </PageContainer>
 
-  <FormDialogShell v-model="c.showTagModal" :title="c.editingTag ? t('tag.editTitle') : t('tag.createTitle')" size="small" :saving="c.tagSaving" :show-close="!c.tagSaving" :close-disabled="c.tagSaving" :close-on-click-modal="false" :close-on-press-escape="!c.tagSaving">
+  <FormDialogShell
+    v-model="c.showTagModal"
+    :title="c.editingTag ? t('tag.editTitle') : t('tag.createTitle')"
+    size="small"
+    :saving="c.tagSaving"
+    :show-close="!c.tagSaving"
+    :close-disabled="c.tagSaving"
+    :close-on-click-modal="false"
+    :close-on-press-escape="!c.tagSaving"
+    :confirm-close="tagDialogGuard.confirmClose"
+  >
     <el-form ref="tagFormRef" class="horizontal-form" :model="c.tagForm" :rules="tagFormRules" label-position="right" :validate-on-rule-change="false" @submit.prevent="submitTag">
       <section class="form-dialog__section">
         <h3 class="form-dialog__section-title">{{ t('tag.basicInfo') }}</h3>
         <div class="horizontal-form__rows">
           <el-form-item :label="t('tag.name')" prop="name" required :error="c.tagFormErrors.name"><el-input v-model="c.tagForm.name" maxlength="80" /></el-form-item>
           <el-form-item :label="t('common.status')">
-            <el-select v-model="c.tagForm.is_active" :aria-label="t('common.status')">
-              <el-option :label="t('status.active')" :value="true" />
-              <el-option :label="t('status.inactive')" :value="false" />
-            </el-select>
+            <el-switch v-model="c.tagForm.is_active" :active-text="t('status.active')" :inactive-text="t('status.inactive')" :aria-label="t('common.status')" />
           </el-form-item>
         </div>
       </section>
     </el-form>
-    <template #footer><el-button :disabled="c.tagSaving" @click="c.showTagModal = false">{{ t('common.cancel') }}</el-button><el-button type="primary" :loading="c.tagSaving" :disabled="c.tagSaving" @click="submitTag">{{ c.editingTag ? t('common.save') : t('common.create') }}</el-button></template>
+    <template #footer><el-button :disabled="c.tagSaving" @click="tagDialogGuard.requestClose()">{{ t('common.cancel') }}</el-button><el-button type="primary" :loading="c.tagSaving" :disabled="c.tagSaving" @click="submitTag">{{ c.editingTag ? t('common.save') : t('common.create') }}</el-button></template>
   </FormDialogShell>
 </template>
 
 <style scoped>
 .config-inline-select {
   width: 132px;
+}
+
+.config-count-link {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.config-count-muted {
+  font-variant-numeric: tabular-nums;
+  color: var(--el-text-color-secondary);
 }
 </style>

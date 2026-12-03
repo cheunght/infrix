@@ -14,11 +14,13 @@ import {
 } from "@element-plus/icons-vue";
 import { useI18n } from "vue-i18n";
 import { useSidebarKeyboard } from "../../composables/useSidebarKeyboard";
+import { useTheme } from "../../composables/useTheme";
 
 const props = defineProps<{
   collapsed: boolean;
   activeMenu: string;
   brandingLogo: string;
+  isCustomLogo?: boolean;
   brandingDisplayName: string;
   can: (capability: string) => boolean;
   canUseSystemSettings: (capability: string) => boolean;
@@ -31,6 +33,7 @@ const emit = defineEmits<{
 }>();
 
 const { t } = useI18n();
+const { isDark } = useTheme();
 const sidebarMenu = ref<MenuInstance>();
 const collapsedRef = computed(() => props.collapsed);
 const activeMenuRef = computed(() => props.activeMenu);
@@ -51,6 +54,7 @@ defineExpose({ openSubmenu });
         <img
           v-show="!collapsed"
           class="sidebar-wordmark"
+          :class="{ 'is-custom-logo': isCustomLogo }"
           :src="brandingLogo"
           :alt="brandingDisplayName"
           @error="emit('logo-error')"
@@ -75,7 +79,7 @@ defineExpose({ openSubmenu });
       :unique-opened="true"
       :collapse="collapsed"
       :collapse-transition="false"
-      popper-effect="light"
+      :popper-effect="isDark ? 'dark' : 'light'"
       popper-class="ep-sidebar-popup"
       :popper-offset="12"
       @select="emit('select', $event)"
@@ -162,7 +166,7 @@ defineExpose({ openSubmenu });
         <el-menu-item v-if="can('organization.manage') || can('settings.manage') || can('settings.view')" index="settings-organization">{{ t('nav.organization') }}</el-menu-item>
         <el-menu-item v-if="can('settings.view')" index="settings-dictionaries">{{ t('nav.dictionaries') }}</el-menu-item>
         <el-menu-item v-if="can('audit.view')" index="settings-audit">{{ t('nav.audit') }}</el-menu-item>
-        <el-menu-item v-if="can('settings.view')" index="settings-maintenance">{{ t('nav.maintenance') }}</el-menu-item>
+        <el-menu-item v-if="can('settings.view') || can('system.reset')" index="settings-maintenance">{{ t('nav.maintenance') }}</el-menu-item>
       </el-sub-menu>
     </el-menu>
   </el-aside>

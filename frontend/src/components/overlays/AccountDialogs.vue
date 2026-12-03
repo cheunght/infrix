@@ -13,6 +13,8 @@ import { roleLabel } from "../../business-enums";
 import type { Locale } from "../../i18n";
 import type { RequestFn } from "../../page-context";
 import { formatSystemDateTime, systemSettingsState } from "../../system-settings";
+import { validateFormAndScroll } from "../../form-validation";
+import { useUnsavedDialogGuard } from "../../composables/useUnsavedDialogGuard";
 
 export interface OverlayAuthContext {
   username: Ref<string>;
@@ -164,16 +166,38 @@ function handleOpenPasswordFromSecurity() {
   }
 }
 
+const profileDialogGuard = useUnsavedDialogGuard({
+  visible: computed({
+    get: () => showProfileModal.value && !profileError.value,
+    set: (value) => {
+      showProfileModal.value = value;
+    },
+  }),
+  saving: profileSaving,
+  loading: profileLoading,
+  snapshot: () => JSON.stringify(profileForm.value),
+});
+
+const passwordDialogGuard = useUnsavedDialogGuard({
+  visible: computed({
+    get: () => showPasswordModal.value && !passwordChangeRequired.value,
+    set: (value) => {
+      showPasswordModal.value = value;
+    },
+  }),
+  saving: computed(() => passwordSaving.value || passwordChangeRequired.value),
+  snapshot: () => JSON.stringify(passwordForm.value),
+});
+
 async function submitPassword() {
-  const valid = await passwordFormRef.value?.validate().catch(() => false);
-  if (valid !== true) return;
+  if (!(await validateFormAndScroll(passwordFormRef.value))) return;
   await changePassword();
 }
 
 async function submitProfile() {
-  const valid = await profileFormRef.value?.validate().catch(() => false);
-  if (valid !== true) return;
-  await saveProfile();
+  if (!(await validateFormAndScroll(profileFormRef.value))) return;
+  const saved = await saveProfile();
+  if (saved) profileDialogGuard.resetBaseline();
 }
 </script>
 
@@ -188,6 +212,7 @@ async function submitProfile() {
     :close-on-click-modal="false"
     :close-on-press-escape="!profileSaving"
     :close-disabled="profileSaving"
+    :confirm-close="profileDialogGuard.confirmClose"
   >
     <div v-if="profileError" class="settings-state settings-state--error profile-state profile-settings-state" role="alert">
       <div class="settings-state__copy"><strong>{{ t('auth.profileLoadFailed') }}</strong><span>{{ profileError }}</span></div>
@@ -272,10 +297,10 @@ async function submitProfile() {
     </template>
     <template #footer>
       <template v-if="activeProfileTab === 'profile'">
-        <el-button :disabled="profileSaving" @click="showProfileModal = false">{{ t('common.cancel') }}</el-button>
+        <el-button :disabled="profileSaving" @click="profileDialogGuard.requestClose()">{{ t('common.cancel') }}</el-button>
         <el-button v-if="!profileError" type="primary" :loading="profileSaving" :disabled="profileSaving" @click="submitProfile">{{ t('common.save') }}</el-button>
       </template>
-      <el-button v-else @click="showProfileModal = false">{{ t('common.close') }}</el-button>
+      <el-button v-else @click="profileDialogGuard.requestClose()">{{ t('common.close') }}</el-button>
     </template>
   </FormDialogShell>
 
@@ -289,6 +314,7 @@ async function submitProfile() {
     :close-on-click-modal="false"
     :close-on-press-escape="!passwordChangeRequired && !passwordSaving"
     :close-disabled="passwordSaving"
+    :confirm-close="passwordDialogGuard.confirmClose"
   >
     <el-form ref="passwordFormRef" :model="passwordForm" :rules="passwordFormRules" label-position="top" :validate-on-rule-change="false" @submit.prevent="submitPassword">
       <section class="form-dialog__section">
@@ -322,7 +348,7 @@ async function submitProfile() {
       </section>
     </el-form>
     <template #footer>
-      <el-button v-if="!passwordChangeRequired" :disabled="passwordSaving" @click="showPasswordModal = false">{{ t('common.cancel') }}</el-button>
+      <el-button v-if="!passwordChangeRequired" :disabled="passwordSaving" @click="passwordDialogGuard.requestClose()">{{ t('common.cancel') }}</el-button>
       <el-button type="primary" :loading="passwordSaving" :disabled="passwordSaving" @click="submitPassword">{{ t('common.save') }}</el-button>
     </template>
   </ActionDialogShell>
