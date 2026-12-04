@@ -1938,3 +1938,93 @@ button.rack-slot-row:enabled:focus-visible::after {
   color: var(--el-text-color-secondary);
   font-variant-numeric: tabular-nums;
 }
+
+/* --- Drag-to-reposition U-slot preview --- */
+.rack-device--draggable {
+  cursor: grab;
+  touch-action: none;
+}
+
+.rack-layout-panel--dragging,
+.rack-layout-panel--dragging * {
+  cursor: grabbing !important;
+  user-select: none;
+}
+
+.rack-device-slot.is-dragging-source .device.el-button {
+  opacity: 0.32;
+  border-style: dashed;
+}
+
+.rack-drag-preview {
+  grid-column: 1;
+  z-index: 4;
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+  min-height: 0;
+  margin: 0 4px;
+  padding: 0 8px;
+  border-radius: var(--radius-sm);
+  border: 1.5px solid var(--el-color-primary);
+  background: color-mix(in srgb, var(--el-color-primary) 18%, var(--el-bg-color));
+  color: var(--el-text-color-primary);
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.16);
+  box-sizing: border-box;
+  overflow: visible;
+  transition: border-color 0.1s ease, background-color 0.1s ease;
+}
+
+.rack-drag-preview.is-valid {
+  border-color: var(--el-color-success);
+  background: color-mix(in srgb, var(--el-color-success) 20%, var(--el-bg-color));
+}
+
+.rack-drag-preview.is-conflict {
+  border-color: var(--el-color-danger);
+  background: color-mix(in srgb, var(--el-color-danger) 20%, var(--el-bg-color));
+}
+
+.rack-drag-preview.is-unchanged {
+  border-style: dashed;
+  border-color: var(--el-border-color-darker);
+  background: color-mix(in srgb, var(--el-fill-color) 75%, transparent);
+  box-shadow: none;
+}
+
+.rack-drag-preview__name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.rack-drag-preview__badge {
+  flex: 0 0 auto;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 14px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  background: var(--el-bg-color);
+  color: var(--el-text-color-primary);
+}
+
+.rack-drag-preview.is-valid .rack-drag-preview__badge {
+  background: var(--el-color-success);
+  color: #ffffff;
+}
+
+.rack-drag-preview.is-conflict .rack-drag-preview__badge {
+  background: var(--el-color-danger);
+  color: #ffffff;
+}

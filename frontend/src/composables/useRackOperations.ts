@@ -454,6 +454,71 @@ export function useRackOperations(
     }
     if (refreshed === false) throw new Error(tr("common.refreshFailed"));
   }
+  async function quickAdjust(
+    targetRackId: number,
+    assetId: number,
+    nextStartU: number,
+    nextEndU: number,
+  ): Promise<boolean> {
+    if (
+      !c.can("assets.manage") ||
+      busy.value ||
+      preparing.value ||
+      Date.now() < cooldown
+    ) {
+      return false;
+    }
+    busy.value = true;
+    const account = c.currentUsername.value;
+    const version = ++writeVersion;
+    try {
+      const source = await read<AssetDetail>(`/assets/${assetId}/`);
+      if (!alive || version !== writeVersion || account !== c.currentUsername.value) return false;
+      if (source.archived_at || source.status === "retired" || !source.rack_allocation) {
+        ElMessage.warning(tr("rackOps.operationUnavailable"));
+        return false;
+      }
+      if (source.rack_allocation.rack !== targetRackId) {
+        ElMessage.warning(tr("rackOps.dragStaleRefresh"));
+        await c.loadRackView();
+        return false;
+      }
+      const detail = await c.request<AssetDetail>(`/assets/${source.id}/placement/`, {
+        method: "PUT",
+        headers: revisionHeaders(source),
+        body: JSON.stringify({
+          rack_id: targetRackId,
+          start_u: nextStartU,
+          end_u: nextEndU,
+          note: "",
+        }),
+      });
+      if (!alive || version !== writeVersion || account !== c.currentUsername.value) return false;
+      placementRevision.value += 1;
+      const range = nextStartU === nextEndU ? `U${nextStartU}` : `U${nextStartU}–U${nextEndU}`;
+      ElMessage.success(tr("rackOps.dragMoved", { range }));
+      try {
+        await refreshAfterWrite(detail, account, version);
+      } catch {
+        if (alive && version === writeVersion && account === c.currentUsername.value) {
+          ElMessage.warning(tr("rackOps.refreshFailed"));
+        }
+      }
+      return true;
+    } catch (cause) {
+      if (!alive || version !== writeVersion || account !== c.currentUsername.value) return false;
+      if (cause instanceof ApiError && cause.status === 503) {
+        cooldown = Date.now() + Math.max(1000, cause.retryAfterMs);
+      }
+      ElMessage.error(message(cause));
+      if (cause instanceof ApiError && cause.status === 409) {
+        void c.loadRackView();
+      }
+      return false;
+    } finally {
+      if (version === writeVersion) busy.value = false;
+    }
+  }
   async function save() {
     if (
       !c.can("assets.manage") ||
@@ -648,6 +713,7 @@ export function useRackOperations(
     close,
     setCenter,
     setRoom,
+    quickAdjust,
     save,
     reconcile,
   };

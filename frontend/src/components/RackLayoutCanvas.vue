@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, inject, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { ElMessage } from "element-plus";
 import { RackReservationsKey } from "../composables/useRackReservations";
 import { RackOperationsKey } from "../composables/useRackOperations";
 import { useI18n } from "vue-i18n";
@@ -205,6 +206,215 @@ function mountInFreeSpan(rack: Rack, span: RackFreeSpan) {
   if (!canMountFreeSpan()) return;
   void operations?.open("mount", null, rack, span.start_u, null, props.requiredFreeU || 1);
 }
+
+type RackAllocationItem = Rack["allocations"][number];
+
+type RackDragState = {
+  rackId: number;
+  rack: Rack;
+  allocation: RackAllocationItem;
+  pointerId: number;
+  startY: number;
+  rowHeight: number;
+  scrollContainer: HTMLElement | null;
+  startScrollTop: number;
+  active: boolean;
+  targetStartU: number;
+  targetEndU: number;
+  valid: boolean;
+  unchanged: boolean;
+};
+
+const DRAG_THRESHOLD_PX = 5;
+const dragState = ref<RackDragState | null>(null);
+let suppressNextClick = false;
+let suppressClickTimer: number | null = null;
+
+function canDragAllocation(rack: Rack, allocation: RackAllocationItem): boolean {
+  return Boolean(
+    !props.previewOnly &&
+    operations &&
+    props.context.can?.("assets.manage") &&
+    props.context.can?.("assets.view") &&
+    !rack.occupancy_restricted &&
+    rack.status === "in_use" &&
+    rack.is_active !== false &&
+    allocation.status !== "retired" &&
+    !operations.busy.value,
+  );
+}
+
+function isRangeAvailableForDrag(
+  rack: Rack,
+  movingAssetId: number,
+  startU: number,
+  endU: number,
+): boolean {
+  if (startU < 1 || endU > rack.total_u || startU > endU) return false;
+  for (let u = startU; u <= endU; u += 1) {
+    if (rackGapUnavailable(rack, u)) return false;
+  }
+  const hitsAllocation = rack.allocations.some(
+    (other) => other.asset !== movingAssetId && startU <= other.end_u && endU >= other.start_u,
+  );
+  if (hitsAllocation) return false;
+  const hitsReservation = (rack.reservations || []).some(
+    (item) => startU <= item.end_u && endU >= item.start_u,
+  );
+  return !hitsReservation;
+}
+
+function formatURange(startU: number, endU: number): string {
+  return startU === endU ? `U${startU}` : `U${startU}–U${endU}`;
+}
+
+function cleanupDragListeners() {
+  if (typeof window === "undefined") return;
+  window.removeEventListener("pointermove", handleDragPointerMove);
+  window.removeEventListener("pointerup", handleDragPointerUp);
+  window.removeEventListener("pointercancel", handleDragPointerCancel);
+  window.removeEventListener("keydown", handleDragKeydown);
+}
+
+function cancelDrag() {
+  cleanupDragListeners();
+  dragState.value = null;
+}
+
+function handleDragKeydown(event: KeyboardEvent) {
+  if (event.key === "Escape") {
+    event.preventDefault();
+    cancelDrag();
+  }
+}
+
+function handleDragPointerMove(event: PointerEvent) {
+  const state = dragState.value;
+  if (!state || event.pointerId !== state.pointerId) return;
+
+  // Gentle auto-scroll when dragging near top/bottom edge of a scrollable rack body.
+  if (state.scrollContainer && state.scrollContainer.scrollHeight > state.scrollContainer.clientHeight) {
+    const rect = state.scrollContainer.getBoundingClientRect();
+    const edgeZone = 32;
+    if (event.clientY < rect.top + edgeZone) {
+      state.scrollContainer.scrollTop = Math.max(0, state.scrollContainer.scrollTop - 10);
+    } else if (event.clientY > rect.bottom - edgeZone) {
+      state.scrollContainer.scrollTop = Math.min(
+        state.scrollContainer.scrollHeight - state.scrollContainer.clientHeight,
+        state.scrollContainer.scrollTop + 10,
+      );
+    }
+  }
+
+  const scrollDelta = state.scrollContainer
+    ? state.scrollContainer.scrollTop - state.startScrollTop
+    : 0;
+  const totalDeltaY = (event.clientY - state.startY) + scrollDelta;
+
+  if (!state.active) {
+    if (Math.abs(totalDeltaY) < DRAG_THRESHOLD_PX) return;
+    state.active = true;
+    suppressNextClick = true;
+  }
+
+  const deltaU = Math.round(-totalDeltaY / Math.max(1, state.rowHeight));
+  const maxStart = Math.max(1, state.rack.total_u - state.allocation.units + 1);
+  const nextStartU = Math.max(1, Math.min(maxStart, state.allocation.start_u + deltaU));
+  const nextEndU = nextStartU + state.allocation.units - 1;
+  state.targetStartU = nextStartU;
+  state.targetEndU = nextEndU;
+  state.unchanged = nextStartU === state.allocation.start_u;
+  state.valid = state.unchanged || isRangeAvailableForDrag(
+    state.rack,
+    state.allocation.asset,
+    nextStartU,
+    nextEndU,
+  );
+}
+
+function handleDragPointerUp(event: PointerEvent) {
+  const state = dragState.value;
+  if (!state || event.pointerId !== state.pointerId) return;
+  cleanupDragListeners();
+  dragState.value = null;
+
+  if (!state.active) return;
+
+  if (suppressClickTimer !== null) window.clearTimeout(suppressClickTimer);
+  suppressClickTimer = window.setTimeout(() => {
+    suppressNextClick = false;
+    suppressClickTimer = null;
+  }, 80);
+
+  if (state.unchanged) return;
+  if (!state.valid) {
+    ElMessage.warning(t("rackOps.dragConflict"));
+    return;
+  }
+  void operations?.quickAdjust(
+    state.rackId,
+    state.allocation.asset,
+    state.targetStartU,
+    state.targetEndU,
+  );
+}
+
+function handleDragPointerCancel(event: PointerEvent) {
+  const state = dragState.value;
+  if (!state || event.pointerId !== state.pointerId) return;
+  cancelDrag();
+}
+
+function onDevicePointerDown(
+  event: PointerEvent,
+  rack: Rack,
+  allocation: RackAllocationItem,
+) {
+  if (event.button !== 0 || !canDragAllocation(rack, allocation)) return;
+  const slotArea = (event.currentTarget as HTMLElement | null)?.closest<HTMLElement>(".rack-slot-area");
+  const areaHeight = slotArea?.getBoundingClientRect().height || 0;
+  const computedRowHeight = areaHeight > 0
+    ? areaHeight / Math.max(1, rack.total_u)
+    : (fitCabinet.value ? unitHeight(rack) : COMFORT_U_HEIGHT);
+  const scrollContainer = slotArea?.closest<HTMLElement>(".rack-body-scroll") || null;
+
+  dragState.value = {
+    rackId: rack.id,
+    rack,
+    allocation,
+    pointerId: event.pointerId,
+    startY: event.clientY,
+    rowHeight: computedRowHeight,
+    scrollContainer,
+    startScrollTop: scrollContainer?.scrollTop || 0,
+    active: false,
+    targetStartU: allocation.start_u,
+    targetEndU: allocation.end_u,
+    valid: true,
+    unchanged: true,
+  };
+  window.addEventListener("pointermove", handleDragPointerMove);
+  window.addEventListener("pointerup", handleDragPointerUp);
+  window.addEventListener("pointercancel", handleDragPointerCancel);
+  window.addEventListener("keydown", handleDragKeydown);
+}
+
+function handleDeviceClick(rack: Rack, allocation: RackAllocationItem) {
+  if (suppressNextClick) {
+    suppressNextClick = false;
+    return;
+  }
+  if (operations) {
+    void operations.locate(allocation.asset);
+  } else {
+    void openRackAssetDetail(allocation.asset, rack.id);
+  }
+}
+
+onBeforeUnmount(() => {
+  cleanupDragListeners();
+  if (suppressClickTimer !== null) window.clearTimeout(suppressClickTimer);
+});
 </script>
 
 <template>
@@ -214,6 +424,7 @@ function mountInFreeSpan(rack: Rack, span: RackFreeSpan) {
     :class="{
       'rack-layout-panel--cabinet': cabinet,
       'rack-layout-panel--comfort': cabinet && !fitCabinet,
+      'rack-layout-panel--dragging': Boolean(dragState?.active),
     }"
   >
     <div
@@ -368,6 +579,12 @@ function mountInFreeSpan(rack: Rack, span: RackFreeSpan) {
                   v-for="allocation in rack.allocations"
                   :key="allocation.asset"
                   class="rack-device-slot"
+                  :class="{
+                    'is-dragging-source':
+                      dragState?.active &&
+                      dragState.rackId === rack.id &&
+                      dragState.allocation.asset === allocation.asset,
+                  }"
                   :style="rackAllocationStyle(rack, allocation)"
                 >
                   <span class="rack-device-tooltip">
@@ -378,7 +595,8 @@ function mountInFreeSpan(rack: Rack, span: RackFreeSpan) {
                       "
                       :subtitle="allocation.asset_no?.trim()"
                       :disabled="
-                        context.can ? !context.can('assets.view') : false
+                        Boolean(dragState?.active) ||
+                        (context.can ? !context.can('assets.view') : false)
                       "
                       :fields="allocationHintFields(allocation)"
                     >
@@ -389,6 +607,7 @@ function mountInFreeSpan(rack: Rack, span: RackFreeSpan) {
                         :class="{
                           'device-selected':
                             detailAsset?.id === allocation.asset,
+                          'rack-device--draggable': canDragAllocation(rack, allocation),
                           'rack-device--one-u': allocation.units === 1,
                           'rack-device--repair': allocation.status === 'repair',
                           'rack-device--retired': allocation.status === 'retired',
@@ -397,11 +616,8 @@ function mountInFreeSpan(rack: Rack, span: RackFreeSpan) {
                         :disabled="
                           context.can ? !context.can('assets.view') : false
                         "
-                        @click.stop="
-                          operations
-                            ? operations.locate(allocation.asset)
-                            : openRackAssetDetail(allocation.asset, rack.id)
-                        "
+                        @pointerdown="onDevicePointerDown($event, rack, allocation)"
+                        @click.stop="handleDeviceClick(rack, allocation)"
                       >
                         <span class="rack-device__content">
                           <span
@@ -432,6 +648,37 @@ function mountInFreeSpan(rack: Rack, span: RackFreeSpan) {
                         />
                       </el-button>
                     </RackHint>
+                  </span>
+                </div>
+                <div
+                  v-if="dragState?.active && dragState.rackId === rack.id"
+                  class="rack-drag-preview"
+                  :class="{
+                    'is-valid': dragState.valid && !dragState.unchanged,
+                    'is-conflict': !dragState.valid,
+                    'is-unchanged': dragState.unchanged,
+                  }"
+                  :style="{
+                    gridRow: `${rack.total_u - dragState.targetEndU + 1} / span ${dragState.allocation.units}`,
+                  }"
+                  aria-live="polite"
+                >
+                  <span
+                    v-if="blockHeight(rack, dragState.allocation.units) >= 14"
+                    class="rack-drag-preview__name"
+                  >
+                    {{ displayName(dragState.allocation) }}
+                  </span>
+                  <span class="rack-drag-preview__badge">
+                    <template v-if="!dragState.valid">
+                      {{ t("rackOps.dragTargetConflict", { range: formatURange(dragState.targetStartU, dragState.targetEndU) }) }}
+                    </template>
+                    <template v-else-if="dragState.unchanged">
+                      {{ formatURange(dragState.targetStartU, dragState.targetEndU) }}
+                    </template>
+                    <template v-else>
+                      {{ t("rackOps.dragTargetValid", { range: formatURange(dragState.targetStartU, dragState.targetEndU) }) }}
+                    </template>
                   </span>
                 </div>
               </div>
