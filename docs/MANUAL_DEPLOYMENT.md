@@ -267,12 +267,28 @@ cd /opt/infrix/backend
 Run Gunicorn as the dedicated non-root application account and bind it only to
 loopback, a protected socket, or another internal interface.
 
-The reference systemd unit is:
+For systemd, save the listener as `/etc/systemd/system/infrix.socket`:
+
+```ini
+[Unit]
+Description=Infrix loopback listener
+
+[Socket]
+ListenStream=127.0.0.1:8001
+
+[Install]
+WantedBy=sockets.target
+```
+
+Save the application service as `/etc/systemd/system/infrix.service`. Gunicorn
+inherits the listener from systemd. New connections can wait on it while
+the service restarts.
 
 ```ini
 [Unit]
 Description=Infrix Django API
-After=network-online.target mariadb.service
+Requires=infrix.socket
+After=infrix.socket network-online.target mariadb.service
 Wants=network-online.target
 
 [Service]
@@ -281,7 +297,9 @@ User=infrix
 Group=infrix
 WorkingDirectory=/opt/infrix/backend
 EnvironmentFile=/etc/infrix/infrix.env
+Sockets=infrix.socket
 ExecStart=/opt/infrix/backend/.venv/bin/gunicorn config.wsgi:application --bind 127.0.0.1:8001 --workers 3 --timeout 120 --graceful-timeout 75
+KillMode=mixed
 TimeoutStopSec=90
 Restart=always
 RestartSec=5
@@ -299,6 +317,11 @@ WantedBy=multi-user.target
 
 The environment file must be required. Do not use an optional
 `EnvironmentFile=-/etc/infrix/infrix.env` form.
+
+```bash
+sudo systemctl daemon-reload
+sudo systemctl enable --now infrix.socket infrix.service
+```
 
 ### Daily notification digest
 
@@ -443,7 +466,7 @@ For an in-place upgrade:
 1. Put the new source in a staging directory; do not overwrite the live directory.
 2. Confirm `/etc/infrix/infrix.env` is present and contains the existing secret.
 3. Create and verify a restricted MariaDB backup.
-4. Stop the application service, daily digest timer, and digest service before replacing files or applying migrations. If `infrix-worker.service` is still installed, retire it with `systemctl disable --now infrix-worker.service`.
+4. Stop `infrix.socket` and `infrix.service` together before replacing files or applying migrations. Stop the daily digest timer and service as well. If `infrix-worker.service` is still installed, retire it with `systemctl disable --now infrix-worker.service`.
 5. Synchronize the source, install dependencies, and rebuild the frontend.
 6. Run `manage.py migrate --noinput` and `manage.py check`.
 7. Start the application service and daily digest timer, then complete the deployment health checks.

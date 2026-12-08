@@ -155,6 +155,7 @@ export interface AssetLedgerColumnOption {
 export interface AssetLedgerContext {
   request: RequestFn;
   currentUsername: Ref<string>;
+  currentAccountId: Ref<number | undefined>;
   loading: Ref<boolean>;
   showAssetDetail: Ref<boolean>;
   detailAsset: Ref<AssetDetail | null>;
@@ -681,11 +682,13 @@ export interface SettingsContext extends CustomFieldContext, TagContext {
   systemSettingsDirty: ComputedRef<boolean>;
   systemSmtpTesting: Ref<boolean>;
   systemSmtpTestRecipient: Ref<string>;
+  systemWebhookTesting: Ref<boolean>;
   loadSystemSettings: () => void | Promise<boolean>;
   retrySystemSettings: () => void | Promise<boolean>;
   resetSystemSettingsForm: (keys?: readonly (keyof SystemSettingsForm)[]) => void;
   saveSystemSettings: (keys?: readonly (keyof SystemSettingsForm)[]) => void | Promise<void>;
   testSystemSmtp: () => void | Promise<void>;
+  testSystemWebhook: () => void | Promise<void>;
   systemMaintenance: SystemMaintenanceDependencies;
   auditFilters: Ref<Record<string, string>>;
   auditListLoading: Ref<boolean>;

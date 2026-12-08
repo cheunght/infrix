@@ -18,7 +18,7 @@ from django.contrib.auth import get_user_model
 from django.http import JsonResponse
 from django.views.decorators.http import require_GET
 
-from .account_policy import requires_password_change
+from .account_policy import requires_password_change, requires_two_factor_setup
 from .backups import BACKUP_CONFIRMATION, BACKUP_FILENAME_RE, BackupServiceError, _require_mariadb
 from .data_scope import scope_for
 from .maintenance_gate import MaintenanceUnavailable, _open_lock, _read_state, _reject_active, _root, _sync_directory
@@ -54,7 +54,10 @@ def _write(path, record):
 
 def _actor(user_id):
     user = get_user_model().objects.filter(pk=user_id, is_active=True).first()
-    if user is None or not can(user, "system.reset") or not scope_for(user).global_write or requires_password_change(user):
+    if (
+        user is None or not can(user, "system.reset") or not scope_for(user).global_write
+        or requires_password_change(user) or requires_two_factor_setup(user)
+    ):
         raise BackupServiceError("账号权限已变化，未执行维护。", code="maintenance_authorization_denied", status_code=403)
     return user
 

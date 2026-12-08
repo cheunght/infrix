@@ -16,7 +16,7 @@ export type SettingsSection =
   | "maintenance";
 export type AssetConfigSection = "models" | "device-types" | "fieldsets" | "custom-fields" | "tags";
 export type OrganizationTab = "users" | "roles" | "ldap" | "departments" | "people";
-export type SystemSettingsTab = "general" | "security" | "smtp" | "notifications" | "branding";
+export type SystemSettingsTab = "general" | "security" | "smtp" | "notifications" | "delivery" | "branding";
 export type MaintenanceTab = "operations" | "backup" | "reset";
 
 export type RackSection = "locations" | "view";
@@ -68,6 +68,7 @@ const pageComponents: Partial<Record<Page, () => Promise<Component>>> = {
     "ElRadioGroup",
     "ElSelect",
     "ElSkeleton",
+    "ElSwitch",
     "ElTable",
     "ElTableColumn",
     "ElTag",

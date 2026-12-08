@@ -101,3 +101,52 @@ class MaintenanceAdmissionMiddleware:
         except BaseException:
             release()
             raise
+
+
+class SessionIdleTimeoutMiddleware:
+    """Enforce configurable session idle logout for authenticated browser sessions."""
+
+    SESSION_ACTIVITY_KEY = "infrix.last_activity_ts"
+    EXEMPT_PATHS = frozenset({
+        "/api/v1/auth/login/",
+        "/api/v1/auth/logout/",
+        "/api/v1/auth/csrf/",
+        "/api/v1/auth/2fa/verify/",
+    })
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        import time
+        from django.contrib.auth import logout
+
+        if (
+            request.path_info.startswith("/api/")
+            and request.path_info not in self.EXEMPT_PATHS
+            and not request.META.get("HTTP_AUTHORIZATION", "").strip()
+            and getattr(request, "user", None) is not None
+            and request.user.is_authenticated
+            and hasattr(request, "session")
+        ):
+            timeout_minutes = 0
+            try:
+                from .system_settings import get_local_auth_policy
+                timeout_minutes = get_local_auth_policy().session_idle_timeout_minutes
+            except Exception:
+                timeout_minutes = 0
+            if timeout_minutes > 0:
+                now = int(time.time())
+                last_activity = request.session.get(self.SESSION_ACTIVITY_KEY)
+                if isinstance(last_activity, (int, float)) and now - int(last_activity) >= timeout_minutes * 60:
+                    logout(request)
+                    return JsonResponse(
+                        {
+                            "detail": "登录会话已因长时间无操作自动退出，请重新登录",
+                            "code": "session_idle_expired",
+                        },
+                        status=401,
+                    )
+                if not isinstance(last_activity, (int, float)) or now - int(last_activity) >= 30:
+                    request.session[self.SESSION_ACTIVITY_KEY] = now
+        return self.get_response(request)

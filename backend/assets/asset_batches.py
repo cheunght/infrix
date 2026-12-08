@@ -582,3 +582,157 @@ def batch_renew_maintenance(request, validated):
         "results": results,
     }
 
+
+def batch_create_assets(request, validated):
+    """Create a batch of similar assets with sequential auto-numbering and per-row atomicity."""
+    from .models import AssetModel
+    from .serializers import AssetSerializer, AssetWriteSerializer
+
+    _require_manager(request.user)
+    common = dict(validated.get("common") or {})
+    items = list(validated.get("items") or [])
+    name_prefix = str(common.pop("name_prefix", "") or "").strip()
+    common_config = dict(common.pop("configuration", None) or {})
+    default_model_label = ""
+    if common.get("asset_model"):
+        model_obj = AssetModel.objects.filter(pk=common["asset_model"]).only("name").first()
+        if model_obj:
+            default_model_label = model_obj.name
+    batch_operation_id = uuid4()
+
+    created_ids: list[int] = []
+    results = []
+    succeeded = 0
+
+    for index, raw_item in enumerate(items, start=1):
+        item = dict(raw_item)
+        asset_no_input = str(item.get("asset_no") or "").strip()
+        serial_number = str(item.get("serial_number") or "").strip()
+        item_name = str(item.get("name") or "").strip()
+        if not item_name:
+            if name_prefix:
+                item_name = f"{name_prefix}{index:02d}"
+            elif default_model_label:
+                item_name = f"{default_model_label}-{index:02d}"
+            elif common.get("model_text"):
+                item_name = f"{common['model_text']}-{index:02d}"
+            else:
+                item_name = f"资产-{index:02d}"
+
+        payload = {
+            **common,
+            "asset_no": asset_no_input,
+            "name": item_name,
+        }
+        if serial_number:
+            payload["serial_number"] = serial_number
+        else:
+            payload["serial_number"] = None
+        if str(item.get("notes") or "").strip():
+            payload["notes"] = str(item["notes"]).strip()
+
+        row_config = dict(common_config)
+        for ip_key in ("business_ip", "management_ip", "oob_ip"):
+            ip_val = str(item.get(ip_key) or "").strip()
+            if ip_val:
+                row_config[ip_key] = ip_val
+        if row_config:
+            payload["configuration"] = row_config
+
+        try:
+            with transaction.atomic():
+                serializer = AssetWriteSerializer(
+                    data=payload,
+                    context={"request": request, "asset_write_audit": False},
+                )
+                serializer.is_valid(raise_exception=True)
+                asset = serializer.save()
+                after = asset_audit_snapshot(asset.pk)
+                write_audit_log(
+                    request,
+                    action="create",
+                    resource_type="asset",
+                    resource_id=asset.pk,
+                    before=None,
+                    after=after,
+                    extra={
+                        "source": "asset_batch_create",
+                        "batch_operation_id": str(batch_operation_id),
+                        "row_index": index,
+                    },
+                )
+        except (DRFValidationError, APIException) as exc:
+            results.append({
+                "index": index,
+                "id": None,
+                "asset_no": asset_no_input,
+                "name": item_name,
+                "serial_number": serial_number,
+                "success": False,
+                "code": _batch_error_code(exc, "CREATE_REJECTED"),
+                "reason": _batch_error_message(exc, "该行资产校验失败，未创建"),
+            })
+        except DjangoValidationError as exc:
+            results.append({
+                "index": index,
+                "id": None,
+                "asset_no": asset_no_input,
+                "name": item_name,
+                "serial_number": serial_number,
+                "success": False,
+                "code": "CREATE_REJECTED",
+                "reason": _batch_error_message(exc, "该行资产校验失败，未创建"),
+            })
+        except DatabaseError:
+            results.append({
+                "index": index,
+                "id": None,
+                "asset_no": asset_no_input,
+                "name": item_name,
+                "serial_number": serial_number,
+                "success": False,
+                "code": "CONFLICT",
+                "reason": "资产编号、序列号或 IP 与现有资产冲突",
+            })
+        else:
+            succeeded += 1
+            created_ids.append(asset.pk)
+            results.append({
+                "index": index,
+                "id": asset.pk,
+                "asset_no": asset.asset_no,
+                "name": asset.name,
+                "serial_number": asset.serial_number or "",
+                "success": True,
+                "code": "",
+                "reason": "",
+            })
+
+    created_assets = []
+    if created_ids:
+        queryset = (
+            Asset.objects.select_related(
+                "asset_model__manufacturer",
+                "asset_model__device_type",
+                "standalone_manufacturer",
+                "standalone_device_type",
+                "asset_data_center",
+                "owning_department",
+                "assigned_person__department",
+                "rack_allocation__rack__room__data_center",
+            )
+            .prefetch_related("network_addresses", "asset_tags__tag", "procurement_records", "maintenance_contracts")
+            .filter(pk__in=created_ids)
+        )
+        by_id = {asset.pk: asset for asset in queryset}
+        ordered = [by_id[pk] for pk in created_ids if pk in by_id]
+        created_assets = AssetSerializer(ordered, many=True, context={"request": request}).data
+
+    return {
+        "requested": len(items),
+        "succeeded": succeeded,
+        "failed": len(items) - succeeded,
+        "results": results,
+        "created_assets": created_assets,
+    }
+

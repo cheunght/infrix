@@ -18,12 +18,15 @@ from django.db import transaction
 from django.utils import timezone as django_timezone
 
 from .audit import write_audit_log
-from .configuration_secrets import encrypt_secret
+from .configuration_secrets import ConfigurationSecretError, encrypt_secret
 from .models import (
+    ASSET_NO_RESET_POLICY_CHOICES,
     DEFAULT_ASSET_STATUS_CHOICES,
     DirectoryIdentity,
     SystemSetting,
+    TWO_FACTOR_POLICY_CHOICES,
     UserSecurityProfile,
+    WEBHOOK_ALERT_KIND_VALUES,
 )
 from .runtime_clock import system_timezone_name
 
@@ -63,6 +66,60 @@ SETTING_METADATA = {
         "section": "general",
         "help_text": "影响金额输入和资产折旧金额的货币符号展示，不会换算已保存金额。",
     },
+    "asset_no_auto_enabled": {
+        "label": "启用资产自动编号",
+        "type": "boolean",
+        "section": "general",
+        "help_text": "启用后，新建、克隆或批量入库资产时可留空由系统按规则自动分配唯一资产编号。",
+    },
+    "asset_no_prefix": {
+        "label": "默认编号前缀",
+        "type": "string",
+        "section": "general",
+        "help_text": "替换模板中的 {PREFIX} 占位符，例如 AST、SRV 或企业简称。",
+    },
+    "asset_no_pattern": {
+        "label": "资产编号模板",
+        "type": "string",
+        "section": "general",
+        "help_text": "支持占位符：{PREFIX}、{TYPE}、{DC}、{YYYY}、{YY}、{YYYYMM}、{YYYYMMDD}、{SEQ}（必选）。",
+    },
+    "asset_no_seq_digits": {
+        "label": "流水号位数",
+        "type": "integer",
+        "section": "general",
+        "help_text": "流水号左侧补零位数，例如 4 位显示为 0001。",
+    },
+    "asset_no_next_seq": {
+        "label": "下一流水号",
+        "type": "integer",
+        "section": "general",
+        "help_text": "下次自动生成资产编号时尝试使用的起始序号；若编号已存在会自动顺延。",
+    },
+    "asset_no_reset_policy": {
+        "label": "流水号重置周期",
+        "type": "enum",
+        "section": "general",
+        "help_text": "跨年或跨月时自动将流水号归 1（建议与 {YYYY} / {YYYYMM} 占位符配合使用）。",
+    },
+    "default_depreciation_years": {
+        "label": "默认折旧年限（年）",
+        "type": "integer",
+        "section": "general",
+        "help_text": "在资产表单开启折旧计算时的默认折旧年限，仅作用于新建或新启用折旧的资产。",
+    },
+    "default_residual_rate": {
+        "label": "默认残值率（%）",
+        "type": "integer",
+        "section": "general",
+        "help_text": "在资产表单开启折旧计算时的默认残值百分比（0–50%）。",
+    },
+    "default_rack_total_u": {
+        "label": "新建机柜默认总 U 数",
+        "type": "integer",
+        "section": "general",
+        "help_text": "新建机柜时默认填充的总 U 位高度，机房常见为 42U、45U 或 47U。",
+    },
     "password_min_length": {
         "label": "本地账号密码最小长度",
         "type": "integer",
@@ -92,6 +149,24 @@ SETTING_METADATA = {
         "type": "integer",
         "section": "security",
         "help_text": "达到失败次数上限后，账号和来源 IP 暂停登录的时间。",
+    },
+    "password_require_complexity": {
+        "label": "强制密码复杂度",
+        "type": "boolean",
+        "section": "security",
+        "help_text": "开启后，本地账号新密码必须同时包含大写字母、小写字母和数字。",
+    },
+    "two_factor_policy": {
+        "label": "两步验证（2FA）策略",
+        "type": "enum",
+        "section": "security",
+        "help_text": "控制是否要求管理员或全部本地账号绑定两步验证。",
+    },
+    "session_idle_timeout_minutes": {
+        "label": "会话空闲超时（分钟）",
+        "type": "integer",
+        "section": "security",
+        "help_text": "设置为 0 表示不启用额外空闲登出；设为 5–1440 分钟时，无操作超时将自动登出。",
     },
     "smtp_enabled": {
         "label": "启用 SMTP",
@@ -141,6 +216,12 @@ SETTING_METADATA = {
         "section": "smtp",
         "help_text": "连接邮件服务端的最大等待时间。",
     },
+    "smtp_allow_insecure_tls": {
+        "label": "允许自签名 TLS 证书",
+        "type": "boolean",
+        "section": "smtp",
+        "help_text": "仅适用于企业内网自建邮件服务器的自签名证书，公网环境请保持关闭。",
+    },
     "notify_maintenance": {
         "label": "维保到期提醒",
         "type": "boolean",
@@ -183,12 +264,45 @@ SETTING_METADATA = {
         "section": "notifications",
         "help_text": "在站内提醒中显示低于安全库存的备件。",
     },
+    "webhook_enabled": {
+        "label": "启用群机器人 Webhook 推送",
+        "type": "boolean",
+        "section": "notifications",
+        "help_text": "启用后，可将每日业务提醒摘要直接推送至企业微信、钉钉、飞书群或通用 Webhook。",
+    },
+    "webhook_provider": {
+        "label": "群机器人平台",
+        "type": "enum",
+        "section": "notifications",
+        "help_text": "选择目标群机器人协议，自动适配 Markdown / 卡片消息与签名方式。",
+    },
+    "webhook_timeout": {
+        "label": "Webhook 超时（秒）",
+        "type": "integer",
+        "section": "notifications",
+        "help_text": "调用群机器人 Webhook 接口的最大等待时间。",
+    },
+    "webhook_realtime_fault": {
+        "label": "故障报修即时推送",
+        "type": "boolean",
+        "section": "notifications",
+        "help_text": "开启后，新登记资产故障将立即推送至群机器人，无需等待每日汇总。",
+    },
+    "webhook_alert_kinds": {
+        "label": "每日汇总推送告警类型",
+        "type": "emails",
+        "section": "notifications",
+        "help_text": "仅将已勾选的业务提醒类型推送至群机器人。",
+    },
 }
 
 PUBLIC_SETTING_KEYS = tuple(SETTING_METADATA)
 RESET_SETTING_KEYS = (
     *PUBLIC_SETTING_KEYS,
+    "asset_no_last_reset_period",
     "smtp_password_encrypted",
+    "webhook_url_encrypted",
+    "webhook_secret_encrypted",
 )
 
 GENERAL_SETTING_KEYS = (
@@ -197,6 +311,15 @@ GENERAL_SETTING_KEYS = (
     "default_locale",
     "date_format",
     "currency",
+    "asset_no_auto_enabled",
+    "asset_no_prefix",
+    "asset_no_pattern",
+    "asset_no_seq_digits",
+    "asset_no_next_seq",
+    "asset_no_reset_policy",
+    "default_depreciation_years",
+    "default_residual_rate",
+    "default_rack_total_u",
 )
 SECURITY_SETTING_KEYS = (
     "password_min_length",
@@ -204,6 +327,9 @@ SECURITY_SETTING_KEYS = (
     "login_max_attempts",
     "login_window_seconds",
     "login_lock_seconds",
+    "password_require_complexity",
+    "two_factor_policy",
+    "session_idle_timeout_minutes",
 )
 SMTP_SETTING_KEYS = (
     "smtp_enabled",
@@ -214,6 +340,7 @@ SMTP_SETTING_KEYS = (
     "smtp_from_email",
     "smtp_from_name",
     "smtp_timeout",
+    "smtp_allow_insecure_tls",
 )
 SMTP_PATCH_TO_MODEL = {
     "enabled": "smtp_enabled",
@@ -224,6 +351,7 @@ SMTP_PATCH_TO_MODEL = {
     "from_email": "smtp_from_email",
     "from_name": "smtp_from_name",
     "timeout": "smtp_timeout",
+    "allow_insecure_tls": "smtp_allow_insecure_tls",
 }
 IN_APP_NOTIFICATION_KEYS = (
     "notify_maintenance",
@@ -240,12 +368,27 @@ EMAIL_DIGEST_KEYS = (
     "email_digest_recipients",
     "application_url",
 )
+WEBHOOK_SETTING_KEYS = (
+    "webhook_enabled",
+    "webhook_provider",
+    "webhook_timeout",
+    "webhook_realtime_fault",
+    "webhook_alert_kinds",
+)
+WEBHOOK_PATCH_TO_MODEL = {
+    "enabled": "webhook_enabled",
+    "provider": "webhook_provider",
+    "timeout": "webhook_timeout",
+    "realtime_fault": "webhook_realtime_fault",
+    "alert_kinds": "webhook_alert_kinds",
+}
 SETTING_GROUP_KEYS = {
     "general": GENERAL_SETTING_KEYS,
     "security": SECURITY_SETTING_KEYS,
     "smtp": SMTP_SETTING_KEYS,
     "notifications.in_app": IN_APP_NOTIFICATION_KEYS,
     "notifications.email_digest": EMAIL_DIGEST_KEYS,
+    "notifications.webhook": WEBHOOK_SETTING_KEYS,
 }
 
 
@@ -256,6 +399,15 @@ class RuntimePreferences:
     default_locale: str
     date_format: str
     currency: str
+    asset_no_auto_enabled: bool = False
+    asset_no_prefix: str = "AST"
+    asset_no_pattern: str = "{PREFIX}-{YYYY}-{SEQ}"
+    asset_no_seq_digits: int = 4
+    asset_no_next_seq: int = 1
+    asset_no_reset_policy: str = "never"
+    default_depreciation_years: int = 5
+    default_residual_rate: int = 5
+    default_rack_total_u: int = 45
 
 
 @dataclass(frozen=True)
@@ -268,11 +420,24 @@ class SystemSettingsData:
     default_locale: str
     date_format: str
     currency: str
+    asset_no_auto_enabled: bool
+    asset_no_prefix: str
+    asset_no_pattern: str
+    asset_no_seq_digits: int
+    asset_no_next_seq: int
+    asset_no_reset_policy: str
+    asset_no_last_reset_period: str
+    default_depreciation_years: int
+    default_residual_rate: int
+    default_rack_total_u: int
     password_min_length: int
     password_expiry_days: int
     login_max_attempts: int
     login_window_seconds: int
     login_lock_seconds: int
+    password_require_complexity: bool
+    two_factor_policy: str
+    session_idle_timeout_minutes: int
     smtp_enabled: bool
     smtp_host: str
     smtp_port: int
@@ -282,6 +447,7 @@ class SystemSettingsData:
     smtp_from_email: str
     smtp_from_name: str
     smtp_timeout: int
+    smtp_allow_insecure_tls: bool
     notify_maintenance: bool
     maintenance_expiry_days: int
     notify_license_expiry: bool
@@ -297,6 +463,13 @@ class SystemSettingsData:
     email_digest_people: tuple[int, ...]
     email_digest_recipients: tuple[str, ...]
     application_url: str
+    webhook_enabled: bool
+    webhook_provider: str
+    webhook_url_encrypted: str
+    webhook_secret_encrypted: str
+    webhook_timeout: int
+    webhook_realtime_fault: bool
+    webhook_alert_kinds: tuple[str, ...]
 
 
 @dataclass(frozen=True)
@@ -306,6 +479,9 @@ class LocalAuthPolicy:
     login_max_attempts: int
     login_window_seconds: int
     login_lock_seconds: int
+    password_require_complexity: bool = False
+    two_factor_policy: str = "optional"
+    session_idle_timeout_minutes: int = 0
 
 
 @dataclass(frozen=True)
@@ -323,6 +499,13 @@ class NotificationPolicy:
     application_url: str
     default_locale: str
     branding_display_name: str
+    webhook_enabled: bool = False
+    webhook_provider: str = "wecom"
+    webhook_url_encrypted: str = ""
+    webhook_secret_encrypted: str = ""
+    webhook_timeout: int = 10
+    webhook_realtime_fault: bool = False
+    webhook_alert_kinds: tuple[str, ...] = WEBHOOK_ALERT_KIND_VALUES
 
 
 class SystemSettingsValidationError(Exception):
@@ -355,6 +538,7 @@ def ensure_system_settings() -> SystemSetting:
 _READ_MODEL_FIELDS = (
     "revision",
     *GENERAL_SETTING_KEYS,
+    "asset_no_last_reset_period",
     *SECURITY_SETTING_KEYS,
     *SMTP_SETTING_KEYS,
     "smtp_password_encrypted",
@@ -364,6 +548,9 @@ _READ_MODEL_FIELDS = (
     "branding_favicon",
     *IN_APP_NOTIFICATION_KEYS,
     *EMAIL_DIGEST_KEYS,
+    *WEBHOOK_SETTING_KEYS,
+    "webhook_url_encrypted",
+    "webhook_secret_encrypted",
 )
 
 
@@ -371,6 +558,12 @@ def _read_model_from_row(setting: SystemSetting) -> SystemSettingsData:
     values = {key: getattr(setting, key) for key in _READ_MODEL_FIELDS}
     values["email_digest_people"] = tuple(values["email_digest_people"] or [])
     values["email_digest_recipients"] = tuple(values["email_digest_recipients"] or [])
+    raw_kinds = values.get("webhook_alert_kinds")
+    if isinstance(raw_kinds, (list, tuple)):
+        cleaned = [item for item in raw_kinds if item in WEBHOOK_ALERT_KIND_VALUES]
+        values["webhook_alert_kinds"] = tuple(dict.fromkeys(cleaned))
+    else:
+        values["webhook_alert_kinds"] = WEBHOOK_ALERT_KIND_VALUES
     values["branding_logo"] = bytes(values["branding_logo"] or b"")
     values["branding_compact_logo"] = bytes(values["branding_compact_logo"] or b"")
     values["branding_favicon"] = bytes(values["branding_favicon"] or b"")
@@ -412,12 +605,30 @@ def get_runtime_preferences(setting: SystemSettingsData | SystemSetting | None =
 def get_local_auth_policy(setting: SystemSettingsData | SystemSetting | None = None) -> LocalAuthPolicy:
     setting = setting or read_system_settings()
     values = _values(setting, SECURITY_SETTING_KEYS)
-    return LocalAuthPolicy(**{key: int(value) for key, value in values.items()})
+    policy_value = str(values.get("two_factor_policy") or "optional")
+    allowed_2fa = {item[0] for item in TWO_FACTOR_POLICY_CHOICES}
+    if policy_value not in allowed_2fa:
+        policy_value = "optional"
+    return LocalAuthPolicy(
+        password_min_length=int(values["password_min_length"]),
+        password_expiry_days=int(values["password_expiry_days"]),
+        login_max_attempts=int(values["login_max_attempts"]),
+        login_window_seconds=int(values["login_window_seconds"]),
+        login_lock_seconds=int(values["login_lock_seconds"]),
+        password_require_complexity=bool(values["password_require_complexity"]),
+        two_factor_policy=policy_value,
+        session_idle_timeout_minutes=max(0, int(values["session_idle_timeout_minutes"] or 0)),
+    )
 
 
 def get_notification_policy(setting: SystemSettingsData | SystemSetting | None = None) -> NotificationPolicy:
     setting = setting or read_system_settings()
-    values = _values(setting, IN_APP_NOTIFICATION_KEYS + EMAIL_DIGEST_KEYS)
+    values = _values(setting, IN_APP_NOTIFICATION_KEYS + EMAIL_DIGEST_KEYS + WEBHOOK_SETTING_KEYS)
+    raw_kinds = values.get("webhook_alert_kinds")
+    if isinstance(raw_kinds, (list, tuple)):
+        alert_kinds = tuple(dict.fromkeys(item for item in raw_kinds if item in WEBHOOK_ALERT_KIND_VALUES))
+    else:
+        alert_kinds = WEBHOOK_ALERT_KIND_VALUES
     return NotificationPolicy(
         **{key: values[key] for key in IN_APP_NOTIFICATION_KEYS},
         email_digest_enabled=bool(values["email_digest_enabled"]),
@@ -426,6 +637,13 @@ def get_notification_policy(setting: SystemSettingsData | SystemSetting | None =
         application_url=str(values["application_url"] or ""),
         default_locale=str(getattr(setting, "default_locale", "zh-CN") or "zh-CN"),
         branding_display_name=str(getattr(setting, "branding_display_name", "infrix") or "infrix"),
+        webhook_enabled=bool(values["webhook_enabled"]),
+        webhook_provider=str(values["webhook_provider"] or "wecom"),
+        webhook_url_encrypted=str(getattr(setting, "webhook_url_encrypted", "") or ""),
+        webhook_secret_encrypted=str(getattr(setting, "webhook_secret_encrypted", "") or ""),
+        webhook_timeout=int(values["webhook_timeout"] or 10),
+        webhook_realtime_fault=bool(values["webhook_realtime_fault"]),
+        webhook_alert_kinds=alert_kinds,
     )
 
 
@@ -438,6 +656,8 @@ def system_settings_snapshot(setting: SystemSettingsData | SystemSetting | None 
         for key in PUBLIC_SETTING_KEYS
     } | {
         "smtp_password_configured": bool(setting.smtp_password_encrypted),
+        "webhook_url_configured": bool(setting.webhook_url_encrypted),
+        "webhook_secret_configured": bool(setting.webhook_secret_encrypted),
     }
 
 
@@ -459,18 +679,28 @@ def get_system_settings_snapshot(setting: SystemSettingsData | SystemSetting | N
             "from_email": setting.smtp_from_email,
             "from_name": setting.smtp_from_name,
             "timeout": setting.smtp_timeout,
+            "allow_insecure_tls": setting.smtp_allow_insecure_tls,
             "password_configured": bool(setting.smtp_password_encrypted),
         },
         "notifications": {
             "in_app": _values(setting, IN_APP_NOTIFICATION_KEYS),
             "email_digest": _values(setting, EMAIL_DIGEST_KEYS),
+            "webhook": {
+                "enabled": setting.webhook_enabled,
+                "provider": setting.webhook_provider,
+                "timeout": setting.webhook_timeout,
+                "realtime_fault": setting.webhook_realtime_fault,
+                "alert_kinds": list(setting.webhook_alert_kinds),
+                "url_configured": bool(setting.webhook_url_encrypted),
+                "secret_configured": bool(setting.webhook_secret_encrypted),
+            },
         },
         "runtime": {"timezone": system_timezone_name()},
         "definitions": system_setting_definitions(),
     }
 
 
-def _flatten_system_settings_patch(patch: Mapping[str, Any]) -> tuple[dict[str, Any], str]:
+def _flatten_system_settings_patch(patch: Mapping[str, Any]) -> tuple[dict[str, Any], str, dict[str, Any]]:
     values: dict[str, Any] = {}
     for group, fields in (("general", patch.get("general")), ("security", patch.get("security"))):
         if fields:
@@ -483,17 +713,36 @@ def _flatten_system_settings_patch(patch: Mapping[str, Any]) -> tuple[dict[str, 
     notifications = patch.get("notifications") or {}
     values.update(notifications.get("in_app") or {})
     values.update(notifications.get("email_digest") or {})
-    return values, str(smtp.get("password") or "")
+    webhook = notifications.get("webhook") or {}
+    for key, value in webhook.items():
+        if key in {"url", "secret", "clear_url", "clear_secret"}:
+            continue
+        values[WEBHOOK_PATCH_TO_MODEL[key]] = value
+    webhook_secrets = {
+        "url": str(webhook.get("url") or "").strip(),
+        "secret": str(webhook.get("secret") or ""),
+        "clear_url": bool(webhook.get("clear_url")),
+        "clear_secret": bool(webhook.get("clear_secret")),
+    }
+    return values, str(smtp.get("password") or ""), webhook_secrets
 
 
 def _validate_candidate_values(
     values: Mapping[str, Any],
     *,
     smtp_password: str,
+    webhook_secrets: Mapping[str, Any],
     current: SystemSetting,
     submitted: Mapping[str, Any] | None = None,
     clear_smtp_password: bool = False,
 ) -> None:
+    if submitted and "two_factor_policy" in submitted and values["two_factor_policy"] != "optional":
+        try:
+            encrypt_secret("two-factor enrollment")
+        except ConfigurationSecretError as exc:
+            raise SystemSettingsValidationError({
+                "security": {"two_factor_policy": ["启用强制双重验证前请配置有效的系统加密密钥"]},
+            }) from exc
     if submitted and "default_asset_status" in submitted:
         allowed_default_statuses = {value for value, _label in DEFAULT_ASSET_STATUS_CHOICES}
         if submitted["default_asset_status"] not in allowed_default_statuses:
@@ -501,6 +750,18 @@ def _validate_candidate_values(
                 "general": {
                     "default_asset_status": ["新资产默认状态不能设置为已报废"],
                 },
+            })
+    numbering_keys = {"asset_no_auto_enabled", "asset_no_pattern", "asset_no_prefix"}
+    if submitted and numbering_keys.intersection(submitted) and (
+        values.get("asset_no_auto_enabled") or {"asset_no_pattern", "asset_no_prefix"}.intersection(submitted)
+    ):
+        from .asset_numbering import validate_asset_no_pattern
+        pattern_error = validate_asset_no_pattern(
+            str(values.get("asset_no_pattern") or ""), prefix=str(values.get("asset_no_prefix") or "AST"),
+        )
+        if pattern_error:
+            raise SystemSettingsValidationError({
+                "general": {"asset_no_pattern": [pattern_error]},
             })
     people = values.get("email_digest_people") or []
     recipients = values.get("email_digest_recipients") or []
@@ -528,6 +789,18 @@ def _validate_candidate_values(
                 errors["application_url"] = "请输入不含账号、查询参数或片段的 HTTPS 应用地址"
         if errors:
             raise SystemSettingsValidationError({"notifications": {"email_digest": {key: [value] for key, value in errors.items()}}})
+    webhook_url = str(webhook_secrets.get("url") or "").strip()
+    clear_webhook_url = bool(webhook_secrets.get("clear_url"))
+    if webhook_url:
+        from .webhook import validate_webhook_url
+        url_error = validate_webhook_url(webhook_url)
+        if url_error:
+            raise SystemSettingsValidationError({"notifications": {"webhook": {"url": [url_error]}}})
+    webhook_url_configured = bool(webhook_url) or (bool(current.webhook_url_encrypted) and not clear_webhook_url)
+    if values.get("webhook_enabled") and not webhook_url_configured:
+        raise SystemSettingsValidationError({
+            "notifications": {"webhook": {"url": ["启用群机器人 Webhook 推送前必须配置 Webhook 地址"]}},
+        })
     if current.smtp_password_encrypted and not smtp_password and not clear_smtp_password and any(
         values[field] != getattr(current, field)
         for field in ("smtp_host", "smtp_port", "smtp_username", "smtp_security_mode")
@@ -568,13 +841,14 @@ def apply_system_settings_patch(
             from .resource_revision import check_resource_revision
             check_resource_revision(setting, request)
         before = system_settings_snapshot(setting)
-        values, smtp_password = _flatten_system_settings_patch(patch)
+        values, smtp_password, webhook_secrets = _flatten_system_settings_patch(patch)
         clear_smtp_password = values.get("smtp_username") == "" and not smtp_password
         candidate = {key: getattr(setting, key) for key in PUBLIC_SETTING_KEYS}
         candidate.update(values)
         _validate_candidate_values(
             candidate,
             smtp_password=smtp_password,
+            webhook_secrets=webhook_secrets,
             current=setting,
             submitted=values,
             clear_smtp_password=clear_smtp_password,
@@ -593,6 +867,20 @@ def apply_system_settings_patch(
                 setting.smtp_password_encrypted = encrypted
                 changed_fields.append("smtp_password")
                 storage_fields.append("smtp_password_encrypted")
+        webhook_url = webhook_secrets.get("url") or ""
+        if webhook_url or webhook_secrets.get("clear_url"):
+            encrypted_url = encrypt_secret(webhook_url, field_name="Webhook 地址") if webhook_url else ""
+            if encrypted_url != setting.webhook_url_encrypted:
+                setting.webhook_url_encrypted = encrypted_url
+                changed_fields.append("webhook_url")
+                storage_fields.append("webhook_url_encrypted")
+        webhook_secret = webhook_secrets.get("secret") or ""
+        if webhook_secret or webhook_secrets.get("clear_secret"):
+            encrypted_secret = encrypt_secret(webhook_secret, field_name="Webhook 签名密钥") if webhook_secret else ""
+            if encrypted_secret != setting.webhook_secret_encrypted:
+                setting.webhook_secret_encrypted = encrypted_secret
+                changed_fields.append("webhook_secret")
+                storage_fields.append("webhook_secret_encrypted")
         if changed_fields:
             setting.save(update_fields=[*sorted(set(storage_fields)), "updated_at"])
             after = system_settings_snapshot(setting)
@@ -732,6 +1020,12 @@ def validate_local_password(password: str, *, user=None) -> None:
         raise DjangoValidationError(
             f"密码至少需要 {policy.password_min_length} 位"
         )
+    if policy.password_require_complexity:
+        has_upper = any(ch.isupper() for ch in password)
+        has_lower = any(ch.islower() for ch in password)
+        has_digit = any(ch.isdigit() for ch in password)
+        if not (has_upper and has_lower and has_digit):
+            raise DjangoValidationError("密码必须同时包含大写字母、小写字母和数字")
     validate_password(password, user=user)
 
 

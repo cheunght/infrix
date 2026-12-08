@@ -457,6 +457,7 @@ export function useRackOperations(
   async function quickAdjust(
     targetRackId: number,
     assetId: number,
+    originalRevision: number,
     nextStartU: number,
     nextEndU: number,
   ): Promise<boolean> {
@@ -470,22 +471,12 @@ export function useRackOperations(
     }
     busy.value = true;
     const account = c.currentUsername.value;
+    const location = route.fullPath;
     const version = ++writeVersion;
     try {
-      const source = await read<AssetDetail>(`/assets/${assetId}/`);
-      if (!alive || version !== writeVersion || account !== c.currentUsername.value) return false;
-      if (source.archived_at || source.status === "retired" || !source.rack_allocation) {
-        ElMessage.warning(tr("rackOps.operationUnavailable"));
-        return false;
-      }
-      if (source.rack_allocation.rack !== targetRackId) {
-        ElMessage.warning(tr("rackOps.dragStaleRefresh"));
-        await c.loadRackView();
-        return false;
-      }
-      const detail = await c.request<AssetDetail>(`/assets/${source.id}/placement/`, {
+      const detail = await c.request<AssetDetail>(`/assets/${assetId}/placement/`, {
         method: "PUT",
-        headers: revisionHeaders(source),
+        headers: revisionHeaders({ revision: originalRevision }),
         body: JSON.stringify({
           rack_id: targetRackId,
           start_u: nextStartU,
@@ -498,7 +489,11 @@ export function useRackOperations(
       const range = nextStartU === nextEndU ? `U${nextStartU}` : `U${nextStartU}–U${nextEndU}`;
       ElMessage.success(tr("rackOps.dragMoved", { range }));
       try {
-        await refreshAfterWrite(detail, account, version);
+        if (route.fullPath === location) {
+          await refreshAfterWrite(detail, account, version);
+        } else if ((await c.loadRackView()) === false) {
+          throw new Error(tr("common.refreshFailed"));
+        }
       } catch {
         if (alive && version === writeVersion && account === c.currentUsername.value) {
           ElMessage.warning(tr("rackOps.refreshFailed"));
@@ -510,9 +505,21 @@ export function useRackOperations(
       if (cause instanceof ApiError && cause.status === 503) {
         cooldown = Date.now() + Math.max(1000, cause.retryAfterMs);
       }
-      ElMessage.error(message(cause));
-      if (cause instanceof ApiError && cause.status === 409) {
-        void c.loadRackView();
+      if (!(cause instanceof ApiError) || (cause.status >= 500 && cause.status !== 503)) {
+        ElMessage.warning(tr("rackOps.uncertain"));
+      } else if (cause.status === 409) {
+        ElMessage.warning(tr("rackOps.dragStaleRefresh"));
+      } else {
+        ElMessage.error(message(cause));
+      }
+      if (!(cause instanceof ApiError) || cause.status !== 503) {
+        try {
+          if (await c.loadRackView() === false) throw new Error(tr("common.refreshFailed"));
+        } catch {
+          if (alive && version === writeVersion && account === c.currentUsername.value) {
+            ElMessage.warning(tr("rackOps.refreshFailed"));
+          }
+        }
       }
       return false;
     } finally {

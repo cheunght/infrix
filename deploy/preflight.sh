@@ -13,6 +13,12 @@ check_machine_readiness() {
   if command -v ss >/dev/null 2>&1; then
     for port in 80 443 8001; do
       listener="$(ss -ltnpH | awk -v port="$port" '$4 ~ (":" port "$") {print}')"
+      if [[ "$port" == 8001 && "$listener" != *$'\n'* && "$listener" == *'("systemd",pid=1,'* ]] &&
+        systemctl is-active --quiet infrix.socket &&
+        [[ "$(systemctl show infrix.socket -p Listen --value)" == '127.0.0.1:8001 (Stream)' ]] &&
+        [[ "$(awk '{ print $4 }' <<< "$listener")" == '127.0.0.1:8001' ]]; then
+        continue
+      fi
       if [[ -n "$listener" && "$listener" != *nginx* && "$listener" != *gunicorn* ]]; then
         echo "检查失败：端口 $port 已被其他程序占用。" >&2
         problems=$((problems + 1))

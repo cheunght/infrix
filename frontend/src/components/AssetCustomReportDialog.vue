@@ -24,7 +24,6 @@ interface BuiltinPreset {
   columns: string[] | "ALL";
 }
 
-const STORAGE_KEY = "infrix.asset-custom-report-templates.v1";
 const MAX_SAVED_TEMPLATES = 20;
 
 const BUILTIN_PRESETS: readonly BuiltinPreset[] = [
@@ -150,6 +149,7 @@ const LEDGER_COLUMN_MAP: Record<string, string[]> = {
 
 const props = defineProps<{
   modelValue: boolean;
+  accountId?: number;
   request: RequestFn;
   exporting: boolean;
   totalFilteredCount: number;
@@ -164,6 +164,7 @@ const emit = defineEmits<{
 }>();
 
 const { t, locale } = useI18n();
+const storageKey = props.accountId ? `infrix.asset-custom-report-templates.v2.${props.accountId}` : null;
 
 const loadingColumns = ref(false);
 const loadError = ref("");
@@ -183,9 +184,9 @@ const savedTemplates = ref<AssetReportTemplate[]>(loadSavedTemplates());
 const recentlyDeletedTemplate = ref<AssetReportTemplate | null>(null);
 
 function loadSavedTemplates(): AssetReportTemplate[] {
-  if (typeof window === "undefined") return [];
+  if (!storageKey || typeof window === "undefined") return [];
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
+    const raw = window.localStorage.getItem(storageKey);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
@@ -206,9 +207,9 @@ function loadSavedTemplates(): AssetReportTemplate[] {
 
 function persistSavedTemplates(templates: AssetReportTemplate[]) {
   savedTemplates.value = templates;
-  if (typeof window === "undefined") return;
+  if (!storageKey || typeof window === "undefined") return;
   try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(templates));
+    window.localStorage.setItem(storageKey, JSON.stringify(templates));
   } catch {
     // Ignore storage quota errors.
   }
@@ -253,7 +254,8 @@ const selectedColumnItems = computed(() =>
 const canUseSelectedScope = computed(() => props.selectedAssetIds.length > 0 && props.selectedAssetIds.length <= 500);
 
 const canSubmit = computed(
-  () => !props.exporting && !loadingColumns.value && selectedColumns.value.length > 0,
+  () => !props.exporting && !loadingColumns.value && !loadError.value &&
+    selectedColumns.value.length > 0 && (scope.value === "filtered" || canUseSelectedScope.value),
 );
 
 async function fetchColumns(force = false) {
@@ -287,7 +289,7 @@ watch(
     if (!open) return;
     fieldKeyword.value = "";
     showSaveTemplateInput.value = false;
-    scope.value = props.initialScope === "selected" && canUseSelectedScope.value ? "selected" : "filtered";
+    scope.value = props.initialScope ?? "filtered";
     void fetchColumns();
   },
   { immediate: true },
@@ -437,7 +439,7 @@ async function handleExport() {
   const options: AssetExportOptions = {
     format: format.value,
     columns: isAllInDefaultOrder ? undefined : [...selectedColumns.value],
-    ids: scope.value === "selected" && canUseSelectedScope.value ? [...props.selectedAssetIds] : undefined,
+    ids: scope.value === "selected" ? [...props.selectedAssetIds] : undefined,
     filename: reportFilename.value.trim() || undefined,
   };
   const ok = await props.runExport(options);
@@ -565,7 +567,7 @@ async function handleExport() {
                 <el-radio value="filtered">
                   {{ t('assetReport.scopeFiltered', { count: totalFilteredCount }) }}
                 </el-radio>
-                <el-radio v-if="selectedAssetIds.length" value="selected" :disabled="!canUseSelectedScope">
+                <el-radio v-if="scope === 'selected' || selectedAssetIds.length" value="selected" :disabled="!canUseSelectedScope">
                   {{ t('assetReport.scopeSelected', { count: selectedAssetIds.length }) }}
                 </el-radio>
               </el-radio-group>

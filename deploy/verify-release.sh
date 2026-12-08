@@ -151,6 +151,11 @@ if grep -Eq '^EnvironmentFile=-' "$SYSTEMD_UNIT_FILE"; then
   fail "systemd 服务不允许将生产环境文件标记为 optional。"
 fi
 systemctl is-active --quiet infrix || fail "infrix.service 未运行。"
+if grep -Fxq 'Sockets=infrix.socket' "$SYSTEMD_UNIT_FILE"; then
+  systemctl is-active --quiet infrix.socket || fail "infrix.socket 未运行。"
+  [[ "$(systemctl show infrix.socket -p Listen --value)" == '127.0.0.1:8001 (Stream)' ]] || \
+    fail "infrix.socket 必须只监听 127.0.0.1:8001。"
+fi
 systemctl is-active --quiet nginx || fail "nginx 未运行。"
 
 log "检查 Django 配置和迁移"

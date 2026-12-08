@@ -6,7 +6,7 @@ import { ArrowDown, ArrowUp, Plus } from "@element-plus/icons-vue";
 import { ElMessage } from "element-plus/es/components/message/index.mjs";
 import type { FormInstance, FormRules, InputInstance } from "element-plus";
 import type { AssetFormContext } from "../page-context";
-import type { AssetModel, CustomFieldSchema, CustomFieldSet, DataCenter, DictionaryItem, PersonOption, Rack, ServerRoom, Tag } from "../types";
+import type { AssetModel, AssetNextNoResponse, CustomFieldSchema, CustomFieldSet, DataCenter, DictionaryItem, PersonOption, Rack, ServerRoom, Tag } from "../types";
 import { normalizeApiError } from "../error-handling";
 import { isPositiveDecimalString, percentageToRate } from "../depreciation";
 import DynamicFieldRenderer from "./fields/DynamicFieldRenderer.vue";
@@ -21,7 +21,7 @@ import {
   CUSTOM_FIELD_NUMBER_MAX_DECIMAL_PLACES,
   isValidIsoDate,
 } from "../custom-field-validation";
-import { systemDatePickerFormat } from "../system-settings";
+import { systemDatePickerFormat, systemSettingsState } from "../system-settings";
 import { useUnsavedDialogGuard } from "../composables/useUnsavedDialogGuard";
 
 const mapOwningDepartment = (item: Record<string, unknown>): SearchableSelectOption => ({value: String(item.id), label: String(item.name)});
@@ -589,9 +589,39 @@ function customFieldRule(field: CustomFieldSchema) {
   };
 }
 
+const assetNoPreview = ref("");
+const assetNoAutoEnabled = ref(systemSettingsState.assetNoAutoEnabled);
+const assetNoGenerating = ref(false);
+
+async function fetchNextAssetNo(fillInput = false) {
+  if (editingAsset.value || assetNoGenerating.value) return;
+  assetNoGenerating.value = true;
+  try {
+    const params = new URLSearchParams({ count: "1" });
+    if (assetForm.value.asset_model_id) params.set("asset_model", assetForm.value.asset_model_id);
+    else if (assetForm.value.device_type) params.set("device_type", assetForm.value.device_type);
+    const dcId = assetForm.value.rack_mounted ? assetForm.value.data_center : assetForm.value.asset_data_center;
+    if (dcId) params.set("data_center", dcId);
+    const data = await request<AssetNextNoResponse>(`/assets/next-asset-no/?${params.toString()}`);
+    if (data) {
+      assetNoAutoEnabled.value = Boolean(data.enabled);
+      assetNoPreview.value = data.previews?.[0] || "";
+      if (fillInput && assetNoPreview.value) {
+        assetForm.value.asset_no = assetNoPreview.value;
+      }
+    }
+  } catch {
+    // Non-blocking preview helper.
+  } finally {
+    assetNoGenerating.value = false;
+  }
+}
+
+const assetNoOptional = computed(() => !editingAsset.value && assetNoAutoEnabled.value);
+
 const assetRules = computed<FormRules>(() => {
   const rules: FormRules = {
-    asset_no: [requiredRule(t("asset.code"))],
+    asset_no: assetNoOptional.value ? [] : [requiredRule(t("asset.code"))],
     name: [requiredRule(t("asset.name"))],
     device_type: [requiredRule(t("asset.deviceType"))],
     status: [requiredRule(t("asset.status"))],
@@ -815,6 +845,7 @@ async function runValidatedSubmit(keepOpen = false) {
     await nextTick();
     formRef.value?.clearValidate();
     assetDialogGuard.resetBaseline();
+    void fetchNextAssetNo(false);
     assetNoInputRef.value?.focus();
   }
 }
@@ -828,8 +859,31 @@ async function submitAssetAndContinue() {
 }
 
 watch(showAssetModal, (open) => {
-  if (open) nextTick(() => formRef.value?.clearValidate());
+  if (open) {
+    nextTick(() => formRef.value?.clearValidate());
+    if (!editingAsset.value) {
+      assetNoAutoEnabled.value = systemSettingsState.assetNoAutoEnabled;
+      void fetchNextAssetNo(false);
+    }
+  } else {
+    assetNoPreview.value = "";
+  }
 });
+
+watch(
+  () => [
+    assetForm.value.asset_model_id,
+    assetForm.value.device_type,
+    assetForm.value.asset_data_center,
+    assetForm.value.data_center,
+    assetForm.value.rack_mounted,
+  ],
+  () => {
+    if (showAssetModal.value && !editingAsset.value && !assetFormLoading.value) {
+      void fetchNextAssetNo(false);
+    }
+  },
+);
 
 watch(() => assetForm.value.purchase_date, () => {
   syncDepreciationStartFromPurchase();
@@ -904,8 +958,28 @@ const assetDialogGuard = useUnsavedDialogGuard({
       <section class="form-dialog__section">
         <h3 class="form-dialog__section-title">{{ t('assetForm.basicInfo') }}</h3>
         <div class="asset-form__grid">
-        <el-form-item :label="t('asset.code')" prop="asset_no" required :error="fieldError('asset_no')">
-          <el-input ref="assetNoInputRef" v-model="assetForm.asset_no" :disabled="!!editingAsset" autocomplete="off" />
+        <el-form-item :label="t('asset.code')" prop="asset_no" :required="!assetNoOptional" :error="fieldError('asset_no')">
+          <div class="asset-no-input-row">
+            <el-input
+              ref="assetNoInputRef"
+              v-model="assetForm.asset_no"
+              :disabled="!!editingAsset"
+              :placeholder="assetNoOptional
+                ? (assetNoPreview ? t('assetForm.autoNumberPlaceholderWithPreview', { preview: assetNoPreview }) : t('assetForm.autoNumberPlaceholder'))
+                : undefined"
+              autocomplete="off"
+            />
+            <el-button
+              v-if="!editingAsset"
+              class="asset-no-generate-btn"
+              :loading="assetNoGenerating"
+              :disabled="assetFormSaving"
+              @click="fetchNextAssetNo(true)"
+            >{{ t('assetForm.generateAssetNo') }}</el-button>
+          </div>
+          <div v-if="assetNoOptional && assetNoPreview && !assetForm.asset_no.trim()" class="asset-no-preview-hint">
+            {{ t('assetForm.autoNumberHint', { preview: assetNoPreview }) }}
+          </div>
         </el-form-item>
         <el-form-item :label="t('asset.name')" prop="name" required :error="fieldError('name')">
           <el-input v-model="assetForm.name" />
@@ -1462,6 +1536,28 @@ const assetDialogGuard = useUnsavedDialogGuard({
   border-radius: var(--el-border-radius-base);
   background: var(--el-fill-color-lighter);
   font-size: var(--font-size-xs);
+  color: var(--el-text-color-secondary);
+}
+
+.asset-no-input-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+}
+
+.asset-no-input-row :deep(.el-input) {
+  flex: 1;
+  min-width: 0;
+}
+
+.asset-no-generate-btn {
+  flex-shrink: 0;
+}
+
+.asset-no-preview-hint {
+  margin-top: 4px;
+  font-size: 12px;
   color: var(--el-text-color-secondary);
 }
 </style>

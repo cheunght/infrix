@@ -13,6 +13,7 @@ export interface ApiClientOptions {
   csrfToken: Ref<string>;
   authenticated: Ref<boolean>;
   passwordChangeRequired?: Ref<boolean>;
+  twoFactorSetupRequired?: Ref<boolean>;
 }
 
 /**
@@ -25,11 +26,23 @@ export function useApiClient({
   csrfToken,
   authenticated,
   passwordChangeRequired,
+  twoFactorSetupRequired,
 }: ApiClientOptions) {
   const loadVersion = ref(0);
   let activeLoadController: AbortController | null = null;
   const loadRequests = createRequestCoordinator();
   let disposed = false;
+
+  function applyAccountRestriction(error: unknown) {
+    if (!(error instanceof ApiError) || error.status !== 403 ||
+        !error.details || typeof error.details !== "object" || !("code" in error.details)) return;
+    if (error.details.code === "password_change_required" && passwordChangeRequired)
+      passwordChangeRequired.value = true;
+    if (error.details.code === "two_factor_setup_required" && twoFactorSetupRequired)
+      twoFactorSetupRequired.value = true;
+    if (error.details.code === "two_factor_reauthentication_required")
+      authenticated.value = false;
+  }
 
   function beginLoad() {
     activeLoadController?.abort();
@@ -86,16 +99,7 @@ export function useApiClient({
         retryCsrf,
       );
     } catch (error) {
-      if (
-        error instanceof ApiError &&
-        error.status === 403 &&
-        error.details &&
-        typeof error.details === "object" &&
-        "code" in error.details &&
-        error.details.code === "password_change_required" &&
-        passwordChangeRequired
-      )
-        passwordChangeRequired.value = true;
+      applyAccountRestriction(error);
       throw error;
     }
   }
@@ -106,13 +110,18 @@ export function useApiClient({
     options: RequestInit = {},
   ) {
     if (disposed) throw new DOMException("Session ended", "AbortError");
-    await downloadBlob(path, {
-      ...options,
-      filename,
-      onUnauthorized: () => {
-        authenticated.value = false;
-      },
-    });
+    try {
+      await downloadBlob(path, {
+        ...options,
+        filename,
+        onUnauthorized: () => {
+          authenticated.value = false;
+        },
+      });
+    } catch (error) {
+      applyAccountRestriction(error);
+      throw error;
+    }
     ElMessage.success(String(i18n.global.t("common.downloadStarted")));
   }
 

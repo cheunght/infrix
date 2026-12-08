@@ -310,6 +310,9 @@ def create_fault(*, request, asset_id):
     fault = serializer.save()
     _audit(fault, request, "create", None, model_snapshot(fault))
     sync_asset_fault_status(fault.asset_id, request=request, fault_id=fault.pk)
+    fault_id = fault.pk
+    from .webhook import dispatch_fault_webhook_async
+    transaction.on_commit(lambda: dispatch_fault_webhook_async(fault_id))
     return fault
 
 

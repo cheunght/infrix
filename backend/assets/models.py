@@ -799,6 +799,27 @@ SMTP_SECURITY_MODE_CHOICES = (
     ("starttls", "STARTTLS"),
     ("ssl", "SSL/TLS"),
 )
+WEBHOOK_PROVIDER_CHOICES = (
+    ("wecom", "企业微信"),
+    ("dingtalk", "钉钉"),
+    ("feishu", "飞书"),
+    ("generic", "通用 Webhook"),
+)
+ASSET_NO_RESET_POLICY_CHOICES = (
+    ("never", "永不重置"),
+    ("yearly", "按年重置"),
+    ("monthly", "按月重置"),
+)
+TWO_FACTOR_POLICY_CHOICES = (
+    ("optional", "不强制"),
+    ("admins", "仅管理员强制"),
+    ("all_local", "全部本地账号强制"),
+)
+WEBHOOK_ALERT_KIND_VALUES = ("maintenance", "license", "fault", "inventory", "spare")
+
+
+def default_webhook_alert_kinds():
+    return list(WEBHOOK_ALERT_KIND_VALUES)
 
 
 class SystemSetting(RevisionedTimestamped):
@@ -874,6 +895,39 @@ class SystemSetting(RevisionedTimestamped):
     email_digest_people = models.JSONField(default=list, blank=True)
     email_digest_recipients = models.JSONField(default=list, blank=True)
     application_url = models.URLField(max_length=500, blank=True, default="")
+    asset_no_auto_enabled = models.BooleanField(default=False)
+    asset_no_prefix = models.CharField(max_length=24, blank=True, default="AST")
+    asset_no_pattern = models.CharField(max_length=80, blank=True, default="{PREFIX}-{YYYY}-{SEQ}")
+    asset_no_seq_digits = models.PositiveSmallIntegerField(default=4)
+    asset_no_next_seq = models.PositiveIntegerField(default=1)
+    asset_no_reset_policy = models.CharField(
+        max_length=16,
+        choices=ASSET_NO_RESET_POLICY_CHOICES,
+        default="never",
+    )
+    asset_no_last_reset_period = models.CharField(max_length=16, blank=True, default="")
+    default_depreciation_years = models.PositiveSmallIntegerField(default=5)
+    default_residual_rate = models.PositiveSmallIntegerField(default=5)
+    default_rack_total_u = models.PositiveSmallIntegerField(default=45)
+    password_require_complexity = models.BooleanField(default=False)
+    two_factor_policy = models.CharField(
+        max_length=16,
+        choices=TWO_FACTOR_POLICY_CHOICES,
+        default="optional",
+    )
+    session_idle_timeout_minutes = models.PositiveIntegerField(default=0)
+    smtp_allow_insecure_tls = models.BooleanField(default=False)
+    webhook_enabled = models.BooleanField(default=False)
+    webhook_provider = models.CharField(
+        max_length=20,
+        choices=WEBHOOK_PROVIDER_CHOICES,
+        default="wecom",
+    )
+    webhook_url_encrypted = models.TextField(blank=True, default="")
+    webhook_secret_encrypted = models.TextField(blank=True, default="")
+    webhook_timeout = models.PositiveSmallIntegerField(default=10)
+    webhook_realtime_fault = models.BooleanField(default=False)
+    webhook_alert_kinds = models.JSONField(default=default_webhook_alert_kinds, blank=True)
 
     def __str__(self):
         return "系统设置"
@@ -1574,6 +1628,7 @@ class PersonalAccessToken(Timestamped):
     expires_at = models.DateField(null=True, blank=True)
     last_used_at = models.DateTimeField(null=True, blank=True)
     revoked_at = models.DateTimeField(null=True, blank=True)
+    two_factor_enrollment_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         ordering = ["-created_at", "-id"]

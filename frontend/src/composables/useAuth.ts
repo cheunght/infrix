@@ -22,6 +22,7 @@ export interface AuthDeps {
   resetBootstrap: () => void;
   authenticated: Ref<boolean>;
   passwordChangeRequired: Ref<boolean>;
+  twoFactorSetupRequired: Ref<boolean>;
   authSource: Ref<AuthSource>;
   authorization: Ref<AuthorizationSnapshot>;
   hasBusinessCapability: Ref<boolean>;
@@ -53,6 +54,7 @@ export interface AuthDeps {
 }
 
 type AuthPayload = {
+  id?: number;
   revision?: number;
   username: string;
   display_name: string;
@@ -69,13 +71,16 @@ type AuthPayload = {
   password_change_required: boolean;
   two_factor_required?: boolean;
   two_factor_enabled?: boolean;
+  two_factor_setup_required?: boolean;
   last_login?: string | null;
   locale?: string;
 };
 
 export function useAuth(deps: AuthDeps) {
+  const accountId = ref<number>();
   const profileRevision = ref<number>();
   const loggingIn = ref(false);
+  const { twoFactorSetupRequired } = deps;
   let disposed = false;
   onScopeDispose(() => { disposed = true; }, true);
   function setActionMessage(message: string, type: ActionMessageType = "success") {
@@ -138,6 +143,7 @@ export function useAuth(deps: AuthDeps) {
     if (disposed || signal?.aborted) throw new DOMException("Session ended", "AbortError");
     // Apply the loaded language before publishing the session to the shell.
     deps.setLocale(locale);
+    accountId.value = user.id;
     profileRevision.value = user.revision;
     deps.username.value = user.username;
     deps.userName.value = user.display_name;
@@ -152,6 +158,7 @@ export function useAuth(deps: AuthDeps) {
     deps.authorization.value = normalizeAuthorizationSnapshot(user.authorization);
     deps.authSource.value = user.auth_source === "ldap" ? "ldap" : "local";
     deps.passwordChangeRequired.value = Boolean(user.password_change_required);
+    twoFactorSetupRequired.value = Boolean(user.two_factor_setup_required);
     deps.authenticated.value = true;
   }
 
@@ -161,9 +168,11 @@ export function useAuth(deps: AuthDeps) {
     deps.authSource.value = "local";
     deps.userName.value = "";
     deps.username.value = "";
+    accountId.value = undefined;
     deps.userIsActive.value = false;
     deps.lastLogin.value = null;
     deps.passwordChangeRequired.value = false;
+    twoFactorSetupRequired.value = false;
     deps.twoFactorRequired.value = false;
     deps.twoFactorCode.value = "";
     deps.twoFactorError.value = "";
@@ -205,7 +214,7 @@ export function useAuth(deps: AuthDeps) {
       openPasswordModal();
       return;
     }
-    if (!deps.hasBusinessCapability.value) return;
+    if (twoFactorSetupRequired.value || !deps.hasBusinessCapability.value) return;
     await deps.bootstrapApplication();
   }
 
@@ -420,7 +429,7 @@ export function useAuth(deps: AuthDeps) {
       deps.passwordError.value = "";
       deps.passwordForm.value = { old_password: "", new_password: "", confirm_password: "" };
       setActionMessage(i18n.global.t("auth.passwordChanged"));
-      if (wasRequired) await deps.bootstrapApplication();
+      if (wasRequired && !twoFactorSetupRequired.value) await deps.bootstrapApplication();
     } catch (error) {
       const normalized = normalizeApiError(error);
       deps.passwordFormErrors.value = fieldErrorsToText(
@@ -434,6 +443,7 @@ export function useAuth(deps: AuthDeps) {
   }
 
   return {
+    accountId,
     checkAuth,
     login,
     loggingIn,

@@ -95,6 +95,10 @@ const GlobalOverlayHost = defineAsyncComponent(async () => {
   await ensureElementPlusComponents(globalOverlayElementComponents);
   return import("./components/overlays/GlobalOverlayHost.vue");
 });
+const AccountSecurityPanel = defineAsyncComponent(async () => {
+  await ensureElementPlusComponents(["ElAlert", "ElSkeleton", "ElTag"]);
+  return import("./components/AccountSecurityPanel.vue");
+});
 
 const props = defineProps<{ startSignedOut?: boolean }>();
 const emit = defineEmits<{ "session-ended": [] }>();
@@ -143,6 +147,8 @@ function finishBackupOperation() {
 }
 const bootstrapError = ref(false);
 const passwordChangeRequired = ref(false);
+const twoFactorSetupRequired = ref(false);
+const accountSetupRequired = computed(() => passwordChangeRequired.value || twoFactorSetupRequired.value);
 const authSource = ref<"local" | "ldap">("local");
 const authorization = ref<AuthorizationSnapshot>({
   primary_role_code: null,
@@ -206,7 +212,7 @@ const placeholderTitle = ref("");
 const csrfToken = ref("");
 // Shared API plumbing is kept outside the page shell so every composable
 // uses the same CSRF retry, cancellation and download behaviour.
-const apiClient = useApiClient({ csrfToken, authenticated, passwordChangeRequired });
+const apiClient = useApiClient({ csrfToken, authenticated, passwordChangeRequired, twoFactorSetupRequired });
 const {
   beginLoad,
   isCurrentLoad,
@@ -337,11 +343,13 @@ const {
   systemSettingsDirty,
   systemSmtpTesting,
   systemSmtpTestRecipient,
+  systemWebhookTesting,
   loadSystemSettings,
   retrySystemSettings,
   resetSystemSettingsForm,
   saveSystemSettings,
   testSystemSmtp,
+  testSystemWebhook,
 } = systemSettingsController;
 const {
   manufacturers,
@@ -450,6 +458,7 @@ const auth = useAuth({
   resetBootstrap: () => sessionBootstrap.resetBootstrapState(),
   authenticated,
   passwordChangeRequired,
+  twoFactorSetupRequired,
   authSource,
   authorization,
   hasBusinessCapability,
@@ -1026,7 +1035,7 @@ const sessionBootstrap = useSessionBootstrap({
   authChecked,
   authenticated,
   bootstrapError,
-  passwordChangeRequired,
+  passwordChangeRequired: accountSetupRequired,
   hasBusinessCapability,
   accessDenied,
   sidebarCollapsed,
@@ -1072,7 +1081,7 @@ function closeAssetDetail() {
   detailAsset.value = null;
 }
 async function load(systemSettingsAlreadyLoaded = false) {
-  if (!authenticated.value || passwordChangeRequired.value || !routeIsAllowed()) return;
+  if (!authenticated.value || accountSetupRequired.value || !routeIsAllowed()) return;
   const version = beginLoad();
   // These pages own their loading, error and empty states. Avoid stacking the
   // route-level mask on top of their table/card mask during navigation.
@@ -1159,7 +1168,7 @@ function updateViewportHeight() {
 function handleGlobalShortcut(event: KeyboardEvent) {
   if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey) return;
   if (event.key.toLowerCase() !== "k") return;
-  if (!authenticated.value || passwordChangeRequired.value || !can("assets.view")) return;
+  if (!authenticated.value || accountSetupRequired.value || !can("assets.view")) return;
   const hasBlockingOverlay = Array.from(document.querySelectorAll<HTMLElement>(".el-overlay")).some(
     (el) => el.style.display !== "none" && getComputedStyle(el).display !== "none",
   );
@@ -1184,7 +1193,7 @@ watch(
   () => ({
     authChecked: authChecked.value,
     authenticated: authenticated.value,
-    passwordChangeRequired: passwordChangeRequired.value,
+    accountSetupRequired: accountSetupRequired.value,
     routeName: String(route.name || ""),
     assetId: routeQueryValue("asset_id"),
   }),
@@ -1193,7 +1202,7 @@ watch(
     if (
       !state.authChecked ||
       !state.authenticated ||
-      state.passwordChangeRequired ||
+      state.accountSetupRequired ||
       state.routeName !== "assets" ||
       !assetId
     ) return;
@@ -1211,7 +1220,7 @@ watch(
 watch(
   () => route.fullPath,
   (_fullPath, previousPath) => {
-    if (!authenticated.value || !sessionRouteReady.value || passwordChangeRequired.value) return;
+    if (!authenticated.value || !sessionRouteReady.value || accountSetupRequired.value) return;
     const previousRoute = previousPath ? router.resolve(previousPath) : null;
     // Rack/device selection changes the URL without invalidating the rack list.
     const rackSelectionOnly = route.name === "racks-view"
@@ -1263,6 +1272,7 @@ const pageContext = {
     reload: () => window.location.reload(),
   },
   currentUsername: username,
+  currentAccountId: auth.accountId,
   actionMessage,
   actionMessageType,
   inventoryTaskId,
@@ -1347,8 +1357,8 @@ const pageContext = {
   canUseSystemSettings,
   canManageReferences,
   systemSettingsSaving, systemSettingsError, systemSettingsFormErrors, systemSettingsDirty,
-  systemSmtpTesting, systemSmtpTestRecipient,
-  loadSystemSettings, retrySystemSettings, resetSystemSettingsForm, saveSystemSettings, testSystemSmtp,
+  systemSmtpTesting, systemSmtpTestRecipient, systemWebhookTesting,
+  loadSystemSettings, retrySystemSettings, resetSystemSettingsForm, saveSystemSettings, testSystemSmtp, testSystemWebhook,
   auditFilters, auditListLoading, auditListError,
   loadAuditLogs, retryAuditLogs, searchAuditLogs, auditLogs, auditPage, auditPageSize, auditCount,
   changeAuditPage, changeAuditPageSize,
@@ -1436,7 +1446,7 @@ watch(hasOpenGlobalOverlay, (isOpen) => {
       </template>
     </el-result>
   </div>
-  <div v-else-if="!authChecked || (authenticated && hasBusinessCapability && !passwordChangeRequired && !sessionRouteReady)" class="loading-screen" role="status">{{ t("common.checkingLogin") }}</div>
+  <div v-else-if="!authChecked || (authenticated && hasBusinessCapability && !accountSetupRequired && !sessionRouteReady)" class="loading-screen" role="status">{{ t("common.checkingLogin") }}</div>
   <LoginScreen
     v-else-if="!authenticated"
     v-model:username="username"
@@ -1455,6 +1465,14 @@ watch(hasOpenGlobalOverlay, (isOpen) => {
     @cancel-two-factor="cancelTwoFactor"
     @logo-error="brandingImageFailed('logo')"
   />
+  <main v-else-if="twoFactorSetupRequired && !passwordChangeRequired" class="loading-screen">
+    <section class="two-factor-enrollment">
+      <h1>{{ t("security.twoFactorTitle") }}</h1>
+      <p>{{ t("settings.twoFactorSetupRequiredBanner") }}</p>
+      <AccountSecurityPanel :request="request" active enrollment-required @two-factor-enabled="retryBootstrap" />
+      <el-button @click="logout">{{ t("auth.logout") }}</el-button>
+    </section>
+  </main>
   <div v-else-if="!passwordChangeRequired && !hasBusinessCapability" class="loading-screen" role="status">
     <el-result icon="warning" :title="t('auth.noPermissionsTitle')" :sub-title="t('auth.noPermissionsDescription')">
       <template #extra>
@@ -1527,3 +1545,10 @@ watch(hasOpenGlobalOverlay, (isOpen) => {
   </el-container>
   </el-config-provider>
 </template>
+
+<style scoped>
+.two-factor-enrollment {
+  width: min(100%, 36rem);
+  text-align: start;
+}
+</style>

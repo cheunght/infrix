@@ -18,6 +18,15 @@ export const systemSettingsState = reactive({
   timezone: detectedTimeZone(),
   dateFormat: "YYYY-MM-DD" as DateFormat,
   currency: "CNY" as CurrencyCode,
+  assetNoAutoEnabled: false,
+  assetNoPrefix: "AST",
+  assetNoPattern: "{PREFIX}-{YYYY}-{SEQ}",
+  assetNoSeqDigits: 4,
+  assetNoNextSeq: 1,
+  assetNoResetPolicy: "never" as "never" | "yearly" | "monthly",
+  defaultDepreciationYears: 5,
+  defaultResidualRate: 5,
+  defaultRackTotalU: 45,
   passwordMinLength: 8,
   loaded: false,
 });
@@ -140,6 +149,33 @@ export function applySystemSettings(settings: SystemSettingsSnapshot | SystemSet
   }
   if (general.currency in currencySymbols) {
     systemSettingsState.currency = general.currency;
+  }
+  if (typeof general.asset_no_auto_enabled === "boolean") {
+    systemSettingsState.assetNoAutoEnabled = general.asset_no_auto_enabled;
+  }
+  if (typeof general.asset_no_prefix === "string") {
+    systemSettingsState.assetNoPrefix = general.asset_no_prefix;
+  }
+  if (typeof general.asset_no_pattern === "string" && general.asset_no_pattern.trim()) {
+    systemSettingsState.assetNoPattern = general.asset_no_pattern;
+  }
+  if (Number.isFinite(general.asset_no_seq_digits)) {
+    systemSettingsState.assetNoSeqDigits = general.asset_no_seq_digits;
+  }
+  if (Number.isFinite(general.asset_no_next_seq)) {
+    systemSettingsState.assetNoNextSeq = general.asset_no_next_seq;
+  }
+  if (general.asset_no_reset_policy === "never" || general.asset_no_reset_policy === "yearly" || general.asset_no_reset_policy === "monthly") {
+    systemSettingsState.assetNoResetPolicy = general.asset_no_reset_policy;
+  }
+  if (Number.isFinite(general.default_depreciation_years) && general.default_depreciation_years >= 1) {
+    systemSettingsState.defaultDepreciationYears = general.default_depreciation_years;
+  }
+  if (Number.isFinite(general.default_residual_rate) && general.default_residual_rate >= 0) {
+    systemSettingsState.defaultResidualRate = general.default_residual_rate;
+  }
+  if (Number.isFinite(general.default_rack_total_u) && general.default_rack_total_u >= 1) {
+    systemSettingsState.defaultRackTotalU = general.default_rack_total_u;
   }
   if (Number.isFinite(security.password_min_length)) {
     systemSettingsState.passwordMinLength = Math.max(8, security.password_min_length);

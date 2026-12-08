@@ -205,6 +205,8 @@ cd /opt/infrix/backend
 
 Gunicorn 必须以专用非 root 账号运行，只绑定 loopback 或其他受保护接口。systemd 单元应使用必需的 `EnvironmentFile=/etc/infrix/infrix.env`，不要使用带前导短横线的可选环境文件形式。
 
+使用随附的 systemd 部署方式时，由 `infrix.socket` 监听 `127.0.0.1:8001`。正常重启使用 `sudo systemctl restart infrix.service`，连接会在监听端口等待应用就绪。手动配置时可参照[完整单元配置](MANUAL_DEPLOYMENT.md#9-application-server-and-process-supervision)。
+
 ### 每日通知摘要
 
 SMTP 配置完成后，在“系统设置 → 通知”中明确启用每日摘要、填写收件人和公网 HTTPS 地址。摘要以 `infrix` 账号运行，只在启用且有相关提醒时发送。
@@ -316,7 +318,7 @@ location / {
 1. 将新源码放入 staging 目录，不要覆盖正在运行的目录。
 2. 确认环境文件存在且包含原有密钥。
 3. 创建并验证受限数据库备份。
-4. 停止应用服务及每日摘要定时器、摘要服务，再替换源码或执行迁移；若主机仍安装 `infrix-worker.service`，先用 `systemctl disable --now infrix-worker.service` 停用。
+4. 一起停止 `infrix.socket` 和 `infrix.service`，并停止每日摘要定时器和摘要服务，再替换源码或执行迁移。若主机仍安装 `infrix-worker.service`，先用 `systemctl disable --now infrix-worker.service` 停用。
 5. 同步源码，安装依赖并重新构建前端。
 6. 执行 `manage.py migrate --noinput` 和 `manage.py check`。
 7. 启动应用服务和每日摘要定时器，并完成健康检查。

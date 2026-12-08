@@ -1,6 +1,7 @@
 import { ref, type Ref } from "vue";
 import { fieldErrorsToText, normalizeApiError } from "../../error-handling";
 import { revisionHeaders } from "../../revision";
+import { systemSettingsState } from "../../system-settings";
 import type { Rack, RackFormState, RackStatus, ServerRoom } from "../../types";
 import { tr, type FacilitiesDeps, type FacilityHelpers } from "./shared";
 
@@ -32,7 +33,7 @@ export function useRackCrud(
     rack_type: "标准机柜",
     owner_name: "",
     notes: "",
-    total_u: 45,
+    total_u: systemSettingsState.defaultRackTotalU || 45,
     status: "in_use",
   });
   const rackFormFieldErrors = ref<Record<string, string>>({});
@@ -64,7 +65,7 @@ export function useRackCrud(
       rack_type: "标准机柜",
       owner_name: "",
       notes: "",
-      total_u: 45,
+      total_u: systemSettingsState.defaultRackTotalU || 45,
       status: "in_use",
     };
   }
@@ -81,7 +82,7 @@ export function useRackCrud(
         rack_type: rack.rack_type || "标准机柜",
         owner_name: rack.owner_name || "",
         notes: rack.notes || "",
-        total_u: Number(rack.total_u) || 45,
+        total_u: Number(rack.total_u) || systemSettingsState.defaultRackTotalU || 45,
         status: (rack.status === "reserved" || rack.status === "disabled" ? rack.status : "in_use"),
       };
     } else {

@@ -6,7 +6,7 @@ from .identity_writes import update_own_profile, change_own_password
 from .reference_writes import SharedReferenceWriteMixin, edit_fieldset_items
 from .identity_writes import (_user_audit_snapshot, _security_profile, _locked_security_profile, edit_account, reset_account_password, delete_account, batch_account_status, account_scope_snapshot, replace_account_scope)
 from .asset_writes import archive_asset, restore_asset
-from .asset_batches import batch_archive_assets, batch_assign_assets, batch_renew_maintenance, bulk_edit_assets, handoff_person_assets
+from .asset_batches import batch_archive_assets, batch_assign_assets, batch_create_assets, batch_renew_maintenance, bulk_edit_assets, handoff_person_assets
 from .repair_writes import create_fault, update_fault, delete_fault, create_repair, update_repair, delete_repair, reopen_repair
 from .data_scope import require_queryset, ScopedModelViewSet, ScopedReadOnlyModelViewSet, scoped, require_object, global_endpoint, scope_endpoint, admit, scope_for, lock_creation_locations
 import csv
@@ -15,7 +15,7 @@ import json
 import logging
 
 from django.conf import settings
-from django.db.models import BooleanField, Count, Exists, F, OuterRef, Q, Prefetch, Subquery, Sum
+from django.db.models import BooleanField, Count, Exists, F, FilteredRelation, OuterRef, Q, Prefetch, Subquery, Sum
 from django.db.models.functions import Coalesce
 from django.db import DatabaseError, IntegrityError, connection, transaction
 from django.db.models.expressions import RawSQL
@@ -24,7 +24,8 @@ from uuid import uuid4
 import re
 from decimal import Decimal, InvalidOperation
 from types import SimpleNamespace
-from django.contrib.auth import authenticate, login, logout, update_session_auth_hash
+from django.contrib.auth import HASH_SESSION_KEY, authenticate, login, logout, update_session_auth_hash
+from django.utils.crypto import constant_time_compare
 from django.core.exceptions import ObjectDoesNotExist, ValidationError as DjangoValidationError
 from django.middleware.csrf import get_token
 from django.contrib.auth.models import User
@@ -63,7 +64,7 @@ from .enum_contracts import (
     STOCK_OPERATION_TYPE_LABELS,
     STOCK_OPERATION_TYPE_VALUES,
 )
-from .serializers import AdminPasswordResetSerializer, ApiTokenCreateSerializer, ApiTokenSerializer, AssetAssignmentEventSerializer, AssetAssignmentReturnSerializer, AssetAssignmentTargetSerializer, AssetBatchAssignmentResponseSerializer, AssetBatchAssignmentSerializer, AssetBatchDeleteResponseSerializer, AssetBatchDeleteSerializer, AssetBatchMaintenanceRenewResponseSerializer, AssetBatchMaintenanceRenewSerializer, AssetBulkEditResponseSerializer, AssetBulkEditSerializer, AssetDetailSerializer, AssetDisposalRequestSerializer, AssetListSerializer, AssetModelOptionSerializer, AssetModelSerializer, AssetSerializer, AssetTimelineSerializer, AssetWriteSerializer, AttachmentSerializer, AuditLogSerializer, BackupConfirmationSerializer, CurrentUserProfileSerializer, CustomFieldOptionSerializer, CustomFieldRuntimeSchemaSerializer, CustomFieldSerializer, CustomFieldSetItemsWriteSerializer, CustomFieldSetOptionSerializer, CustomFieldSetSerializer, DataCenterOptionSerializer, DataCenterSerializer, DepartmentOptionSerializer, DepartmentSerializer, DeviceTypeOptionSerializer, DeviceTypeSerializer, DictionaryOptionSerializer, FaultEventSerializer, InventoryBulkNormalResponseSerializer, InventoryBulkNormalSerializer, InventoryBulkResolutionResponseSerializer, InventoryBulkResolutionSerializer, InventoryInspectorSerializer, InventoryItemPageSerializer, InventoryItemSerializer, InventoryResolutionSerializer, InventoryScopePreviewQuerySerializer, InventoryScopePreviewSerializer, InventoryTaskSerializer, LdapConfigurationUpdateSerializer, NotificationDeliverySerializer, PersonOptionSerializer, PersonSerializer, RackOptionSerializer, RackSerializer, RepairPartUsageCreateSerializer, RepairPartUsageSerializer, RepairRecordSerializer, RoleListResponseSerializer, ServerRoomOptionSerializer, ServerRoomSerializer, SoftwareLicenseSerializer, SparePartDetailSerializer, SparePartOptionSerializer, SparePartSerializer, SpareStockOptionSerializer, SpareStockSerializer, SpareStockTransactionSerializer, SmtpTestEmailSerializer, SystemResetSerializer, SystemSettingsPatchSerializer, SystemSettingsSnapshotSerializer, TagOptionSerializer, TagSerializer, TwoFactorCodeSerializer, TwoFactorDisableSerializer, UserBatchStatusResponseSerializer, UserBatchStatusSerializer, UserSerializer, _default_references_option
+from .serializers import AdminPasswordResetSerializer, ApiTokenCreateSerializer, ApiTokenSerializer, AssetAssignmentEventSerializer, AssetAssignmentReturnSerializer, AssetAssignmentTargetSerializer, AssetBatchAssignmentResponseSerializer, AssetBatchAssignmentSerializer, AssetBatchCreateSerializer, AssetBatchDeleteResponseSerializer, AssetBatchDeleteSerializer, AssetBatchMaintenanceRenewResponseSerializer, AssetBatchMaintenanceRenewSerializer, AssetBulkEditResponseSerializer, AssetBulkEditSerializer, AssetDetailSerializer, AssetDisposalRequestSerializer, AssetListSerializer, AssetModelOptionSerializer, AssetModelSerializer, AssetSerializer, AssetTimelineSerializer, AssetWriteSerializer, AttachmentSerializer, AuditLogSerializer, BackupConfirmationSerializer, CurrentUserProfileSerializer, CustomFieldOptionSerializer, CustomFieldRuntimeSchemaSerializer, CustomFieldSerializer, CustomFieldSetItemsWriteSerializer, CustomFieldSetOptionSerializer, CustomFieldSetSerializer, DataCenterOptionSerializer, DataCenterSerializer, DepartmentOptionSerializer, DepartmentSerializer, DeviceTypeOptionSerializer, DeviceTypeSerializer, DictionaryOptionSerializer, FaultEventSerializer, InventoryBulkNormalResponseSerializer, InventoryBulkNormalSerializer, InventoryBulkResolutionResponseSerializer, InventoryBulkResolutionSerializer, InventoryInspectorSerializer, InventoryItemPageSerializer, InventoryItemSerializer, InventoryResolutionSerializer, InventoryScopePreviewQuerySerializer, InventoryScopePreviewSerializer, InventoryTaskSerializer, LdapConfigurationUpdateSerializer, NotificationDeliverySerializer, PersonOptionSerializer, PersonSerializer, RackOptionSerializer, RackSerializer, RepairPartUsageCreateSerializer, RepairPartUsageSerializer, RepairRecordSerializer, RoleListResponseSerializer, ServerRoomOptionSerializer, ServerRoomSerializer, SoftwareLicenseSerializer, SparePartDetailSerializer, SparePartOptionSerializer, SparePartSerializer, SpareStockOptionSerializer, SpareStockSerializer, SpareStockTransactionSerializer, SmtpTestEmailSerializer, SystemResetSerializer, SystemSettingsPatchSerializer, SystemSettingsSnapshotSerializer, TagOptionSerializer, TagSerializer, TwoFactorCodeSerializer, TwoFactorDisableSerializer, UserBatchStatusResponseSerializer, UserBatchStatusSerializer, UserSerializer, _default_references_option
 from .stock import create_spare_part_with_stock, record_stock_transaction, record_repair_part_usage
 from .inventory_writes import resolve_inventory_item, record_inventory_observation, update_inventory_task, delete_inventory_task, change_inventory_task_status, submit_inventory_batch
 from .fieldsets import (
@@ -146,6 +147,7 @@ from .auth_throttle import (
 )
 from . import operation_limits
 from .smtp import SmtpConfigurationError, send_smtp_test_email
+from .webhook import WebhookConfigurationError, send_webhook_test_message
 from .permissions import BusinessRolePermission, CanConfigureSystemSettings, CanExportAssets, CanExportFaults, CanExportInventory, CanExportLicenses, CanExportRacks, CanExportSpares, CanImportAssets, CanManageInventory, CanManageSystemSettings, CanResetSystem, CanViewAssetCustomFieldSchema, CanViewAssetTagsRuntime, CanViewAuditLog, CanViewDashboard, CanViewDepartmentRuntime, CanViewInventory, CanViewLicenses, CanViewManufacturerRuntime, CanViewPeopleRuntime, CanViewSparePartCategoryRuntime, IsSystemAdministrator
 from .organization_access import (
     AccountActionDenied,
@@ -557,6 +559,17 @@ CUSTOM_FILTER_OPERATORS_BY_TYPE = {
 }
 
 
+def _applicable_custom_values():
+    return AssetCustomValue.objects.filter(field__is_active=True).filter(
+        Q(field__is_global=True)
+        | Q(asset__asset_model__fieldset__items__field_id=F("field_id"))
+        | Q(asset__asset_model__isnull=False, asset__asset_model__fieldset__isnull=True,
+            asset__asset_model__device_type__default_fieldset__items__field_id=F("field_id"))
+        | Q(asset__asset_model__isnull=True,
+            asset__standalone_device_type__default_fieldset__items__field_id=F("field_id"))
+    )
+
+
 def _custom_filter_key_and_operator(query_key):
     field_part = query_key[len("custom__"):]
     for operator in CUSTOM_FILTER_OPERATOR_SUFFIXES:
@@ -829,7 +842,7 @@ class AssetViewSet(AuditedModelViewSetMixin, ScopedModelViewSet):
         "procurement_records__purchase_date", "procurement_records__supplier", "procurement_records__order_no", "procurement_records__amount", "procurement_records__notes",
         "maintenance_contracts__provider", "maintenance_contracts__contract_no", "maintenance_contracts__notes",
         "maintenance_contracts__start_date", "maintenance_contracts__expiry_date",
-        "asset_tags__tag__name", "custom_values__text_value", "custom_values__json_value",
+        "asset_tags__tag__name", "searchable_custom_values__text_value", "searchable_custom_values__json_value",
     ]
 
     @extend_schema(
@@ -944,7 +957,9 @@ class AssetViewSet(AuditedModelViewSetMixin, ScopedModelViewSet):
                 | Q(asset_model__isnull=True, model_text__icontains=model)
             )
         if self.request.query_params.get("search", "").strip():
-            queryset = queryset.distinct()
+            queryset = queryset.alias(searchable_custom_values=FilteredRelation(
+                "custom_values", condition=Q(custom_values__pk__in=Subquery(_applicable_custom_values().values("pk"))),
+            )).distinct()
         if self.action == "list" and self.request.query_params.get("compact", "").lower() in {"1", "true", "yes"}:
             requested_custom_columns = self._requested_custom_columns()
             queryset = queryset.select_related(
@@ -1020,10 +1035,9 @@ class AssetViewSet(AuditedModelViewSetMixin, ScopedModelViewSet):
         if maintenance_provider:
             queryset = queryset.filter(maintenance_contracts__provider__icontains=maintenance_provider).distinct()
         for field, operator, value in self._validated_custom_filters():
-            values = AssetCustomValue.objects.filter(
+            values = _applicable_custom_values().filter(
                 asset_id=OuterRef("pk"),
                 field_id=field.id,
-                field__is_active=True,
             )
             if field.field_type in {"text", "textarea"}:
                 lookup = "text_value__icontains" if operator == "contains" else "text_value"
@@ -1381,6 +1395,57 @@ class AssetViewSet(AuditedModelViewSetMixin, ScopedModelViewSet):
         serializer.is_valid(raise_exception=True)
         result = bulk_edit_assets(request, serializer.validated_data)
         return Response(AssetBulkEditResponseSerializer(result).data)
+
+    @extend_schema(
+        responses=OpenApiTypes.OBJECT,
+        description="按当前自动编号规则只读预览接下来可用的资产编号，不消耗流水号。",
+    )
+    @action(detail=False, methods=["get"], url_path="next-asset-no")
+    def next_asset_no(self, request):
+        from .asset_numbering import preview_asset_numbers
+
+        raw_count = request.query_params.get("count", "1")
+        try:
+            count = max(1, min(100, int(raw_count)))
+        except (TypeError, ValueError):
+            count = 1
+        device_type = None
+        asset_model_id = request.query_params.get("asset_model")
+        if asset_model_id and str(asset_model_id).isdigit():
+            model_obj = AssetModel.objects.select_related("device_type").filter(pk=int(asset_model_id)).first()
+            if model_obj is not None:
+                device_type = model_obj.device_type
+        if device_type is None:
+            device_type_id = request.query_params.get("device_type")
+            if device_type_id and str(device_type_id).isdigit():
+                device_type = DeviceType.objects.filter(pk=int(device_type_id)).first()
+        data_center = None
+        data_center_id = request.query_params.get("data_center")
+        if data_center_id:
+            if not re.fullmatch(r"[1-9][0-9]{0,18}", data_center_id) or int(data_center_id) > 9223372036854775807:
+                return Response({"data_center": "数据中心编号无效"}, status=400)
+            data_center = get_object_or_404(scoped(DataCenter.objects.all(), user=request.user), pk=int(data_center_id))
+        try:
+            data = preview_asset_numbers(
+                count=count,
+                device_type=device_type,
+                data_center=data_center,
+            )
+        except ValueError as exc:
+            return Response({"detail": str(exc)}, status=400)
+        return Response(data)
+
+    @extend_schema(
+        request=AssetBatchCreateSerializer,
+        responses=OpenApiTypes.OBJECT,
+        description="批量连号入库资产；公共属性共享，逐行独立事务创建并支持自动编号。",
+    )
+    @action(detail=False, methods=["post"], url_path="batch-create")
+    def batch_create(self, request):
+        serializer = AssetBatchCreateSerializer(data=request.data, context=self.get_serializer_context())
+        serializer.is_valid(raise_exception=True)
+        result = batch_create_assets(request, serializer.validated_data)
+        return Response(result, status=200)
 
     @extend_schema(
         responses=OpenApiTypes.OBJECT,
@@ -3442,6 +3507,7 @@ LOGIN_USERNAME_MAX_LENGTH = User._meta.get_field(User.USERNAME_FIELD).max_length
 TWO_FACTOR_PENDING_USER_KEY = "infrix.pending_2fa_user_id"
 TWO_FACTOR_PENDING_SOURCE_KEY = "infrix.pending_2fa_auth_source"
 TWO_FACTOR_PENDING_FAILURES_KEY = "infrix.pending_2fa_failures"
+TWO_FACTOR_PENDING_STAMP_KEY = "infrix.pending_2fa_stamp"
 
 
 def _clear_pending_two_factor(request):
@@ -3449,6 +3515,7 @@ def _clear_pending_two_factor(request):
         TWO_FACTOR_PENDING_USER_KEY,
         TWO_FACTOR_PENDING_SOURCE_KEY,
         TWO_FACTOR_PENDING_FAILURES_KEY,
+        TWO_FACTOR_PENDING_STAMP_KEY,
     ):
         request.session.pop(key, None)
 
@@ -3590,7 +3657,10 @@ def _auth_response(user):
     except UserSecurityProfile.DoesNotExist:
         security_profile = _security_profile(user)
     directory_identity = DirectoryIdentity.objects.filter(user_id=user.pk).first()
+    from .account_policy import requires_two_factor_setup
+    auth_policy = get_local_auth_policy()
     return {
+        "id": user.pk,
         "revision": security_profile.administration_revision,
         "username": user.username,
         "display_name": user.get_full_name() or user.username,
@@ -3611,6 +3681,10 @@ def _auth_response(user):
         ),
         "password_change_required": security_profile.must_change_password,
         "two_factor_enabled": security_profile.two_factor_enabled,
+        "two_factor_policy": auth_policy.two_factor_policy,
+        "two_factor_setup_required": requires_two_factor_setup(
+            user, profile=security_profile, policy=auth_policy.two_factor_policy,
+        ),
         "locale": security_profile.locale,
         "last_login": user.last_login,
     }
@@ -3621,6 +3695,8 @@ def _auth_response(user):
 @permission_classes([AllowAny])
 @csrf_protect
 def auth_login(request):
+    from .account_policy import two_factor_challenge_stamp
+
     _clear_pending_two_factor(request)
     username = str(request.data.get("username", "")).strip()
     password = request.data.get("password", "")
@@ -3727,6 +3803,7 @@ def auth_login(request):
         request.session[TWO_FACTOR_PENDING_USER_KEY] = user.pk
         request.session[TWO_FACTOR_PENDING_SOURCE_KEY] = authentication.auth_source
         request.session[TWO_FACTOR_PENDING_FAILURES_KEY] = 0
+        request.session[TWO_FACTOR_PENDING_STAMP_KEY] = two_factor_challenge_stamp(user, profile)
         request.session.set_expiry(300)
         write_audit_log(
             request,
@@ -3772,6 +3849,14 @@ def _security_change_requires_session(request, message="请使用浏览器登录
         raise PermissionDenied(message)
 
 
+def _locked_security_account(request):
+    # Password reset, enrollment and token issuance all lock the account before its profile.
+    user = get_object_or_404(User.objects.select_for_update(), pk=request.user.pk, is_active=True)
+    if not constant_time_compare(request.session.get(HASH_SESSION_KEY, ""), user.get_session_auth_hash()):
+        raise PermissionDenied({"detail": "登录会话已失效，请重新登录", "code": "two_factor_reauthentication_required"})
+    return user
+
+
 def _two_factor_status_payload(profile):
     return {
         "enabled": bool(profile.two_factor_enabled),
@@ -3812,7 +3897,12 @@ def _two_factor_secret(profile):
 @api_view(["GET"])
 @permission_classes([IsAuthenticated])
 def auth_2fa_status(request):
-    return Response(_two_factor_status_payload(_security_profile(request.user)))
+    from .account_policy import two_factor_policy_applies
+
+    return Response({
+        **_two_factor_status_payload(_security_profile(request.user)),
+        "enforced": two_factor_policy_applies(request.user),
+    })
 
 
 @extend_schema(request=OpenApiTypes.NONE, responses=OpenApiTypes.OBJECT)
@@ -3821,7 +3911,7 @@ def auth_2fa_status(request):
 def auth_2fa_setup(request):
     _security_change_requires_session(request)
     with transaction.atomic():
-        profile = _locked_security_profile(request.user)
+        profile = _locked_security_profile(_locked_security_account(request))
         if profile.two_factor_enabled:
             return Response(
                 {"detail": "双重验证已经启用", "code": "two_factor_already_enabled"},
@@ -3862,6 +3952,8 @@ def auth_2fa_setup(request):
 @api_view(["POST"])
 @permission_classes([IsAuthenticated])
 def auth_2fa_confirm(request):
+    from .account_policy import mark_two_factor_verified
+
     _security_change_requires_session(request)
     code = str(request.data.get("code", "")).strip()
     client_ip = _login_ip(request)
@@ -3873,7 +3965,7 @@ def auth_2fa_confirm(request):
             headers={"Retry-After": str(retry_after)},
         )
     with transaction.atomic():
-        profile = _locked_security_profile(request.user)
+        profile = _locked_security_profile(_locked_security_account(request))
         if profile.two_factor_enabled:
             return Response(_two_factor_status_payload(profile))
         if not profile.two_factor_secret_encrypted:
@@ -3922,6 +4014,8 @@ def auth_2fa_confirm(request):
             resource_id=request.user.pk,
             actor=request.user,
         )
+    request.session.cycle_key()
+    mark_two_factor_verified(request, profile)
     return Response(_two_factor_status_payload(profile))
 
 
@@ -3929,7 +4023,11 @@ def auth_2fa_confirm(request):
 @api_view(["POST"])
 @permission_classes([IsAuthenticated])
 def auth_2fa_disable(request):
+    from .account_policy import two_factor_policy_applies
+
     _security_change_requires_session(request)
+    if two_factor_policy_applies(request.user):
+        raise PermissionDenied({"detail": "当前安全策略要求启用双重验证", "code": "two_factor_enforced"})
     serializer = TwoFactorDisableSerializer(data=request.data)
     serializer.is_valid(raise_exception=True)
     code = serializer.validated_data["code"]
@@ -3949,7 +4047,10 @@ def auth_2fa_disable(request):
             return Response({"detail": "认证服务暂时不可用", "code": "authentication_service_unavailable"}, status=503)
         password_verified = False
     with transaction.atomic():
-        profile = _locked_security_profile(request.user)
+        account = _locked_security_account(request)
+        if two_factor_policy_applies(account):
+            raise PermissionDenied({"detail": "当前安全策略要求启用双重验证", "code": "two_factor_enforced"})
+        profile = _locked_security_profile(account)
         if not profile.two_factor_enabled:
             return Response(_two_factor_status_payload(profile))
         if not profile.two_factor_secret_encrypted:
@@ -4010,6 +4111,8 @@ def auth_2fa_disable(request):
 @permission_classes([AllowAny])
 @csrf_protect
 def auth_2fa_verify(request):
+    from .account_policy import mark_two_factor_verified, two_factor_challenge_stamp
+
     pending_user_id = request.session.get(TWO_FACTOR_PENDING_USER_KEY)
     if not pending_user_id:
         return Response(
@@ -4034,13 +4137,14 @@ def auth_2fa_verify(request):
             headers={"Retry-After": str(retry_after)},
         )
     with transaction.atomic():
-        if not User.objects.select_for_update().filter(pk=user.pk, is_active=True).exists():
+        user = User.objects.select_for_update().filter(pk=user.pk, is_active=True).first()
+        profile = _locked_security_profile(user) if user else None
+        if profile is None or request.session.get(TWO_FACTOR_PENDING_STAMP_KEY) != two_factor_challenge_stamp(user, profile):
             _clear_pending_two_factor(request)
             return Response(
                 {"detail": "双重验证会话已过期，请重新登录", "code": "two_factor_session_expired"},
                 status=400,
             )
-        profile = _locked_security_profile(user)
         if not profile.two_factor_enabled or not profile.two_factor_secret_encrypted:
             _clear_pending_two_factor(request)
             return Response(
@@ -4086,6 +4190,7 @@ def auth_2fa_verify(request):
             login(request, user, backend=LDAP_MODEL_BACKEND)
         else:
             login(request, user)
+        mark_two_factor_verified(request, profile)
         _clear_pending_two_factor(request)
         request.session.set_expiry(None)
         write_audit_log(
@@ -4117,19 +4222,28 @@ def auth_2fa_verify(request):
 @api_view(["GET", "POST"])
 @permission_classes([IsAuthenticated])
 def auth_api_tokens(request):
+    from .account_policy import enforce_api_account_policy, has_verified_two_factor, two_factor_policy_applies
+
     if request.method == "GET":
         tokens = PersonalAccessToken.objects.filter(user=request.user)
-        return Response(ApiTokenSerializer(tokens, many=True).data)
+        profile = _security_profile(request.user) if two_factor_policy_applies(request.user) else None
+        return Response(ApiTokenSerializer(tokens, many=True, context={"required_two_factor_profile": profile}).data)
     _security_change_requires_session(request)
     serializer = ApiTokenCreateSerializer(data=request.data)
     serializer.is_valid(raise_exception=True)
     raw_token, token_hash, token_prefix = generate_api_token()
     with transaction.atomic():
+        user = _locked_security_account(request)
+        enforce_api_account_policy(request, user)
+        profile = _locked_security_profile(user)
+        if profile.two_factor_enabled and not has_verified_two_factor(request, profile):
+            raise PermissionDenied({"detail": "请重新登录并完成双重验证", "code": "two_factor_reauthentication_required"})
         token = PersonalAccessToken.objects.create(
-            user=request.user,
+            user=user,
             name=serializer.validated_data["name"],
             token_prefix=token_prefix,
             token_hash=token_hash,
+            two_factor_enrollment_at=profile.two_factor_confirmed_at if profile.two_factor_enabled else None,
             expires_at=(
                 serializer.validated_data["expires_at"]
                 if "expires_at" in serializer.validated_data
@@ -4591,7 +4705,7 @@ def system_settings(request):
     except SystemSettingsValidationError as exc:
         return Response(exc.detail, status=400)
     except ConfigurationSecretError as exc:
-        return Response({"smtp": {"password": [str(exc)]}}, status=400)
+        return Response({"detail": str(exc)}, status=400)
     return Response(SystemSettingsSnapshotSerializer(snapshot).data)
 
 
@@ -4642,6 +4756,50 @@ def smtp_test_email(request):
         extra={"success": True},
     )
     return Response({"ok": True, "detail": "测试邮件已发送"})
+
+
+@extend_schema(request=None, responses=OpenApiTypes.OBJECT)
+@api_view(["POST"])
+@permission_classes([IsSystemAdministrator])
+@global_endpoint
+def webhook_test_message(request):
+    try:
+        send_webhook_test_message()
+    except WebhookConfigurationError as exc:
+        write_audit_log(
+            request,
+            action="webhook_test",
+            resource_type="system_settings",
+            resource_id="webhook",
+            extra={"success": False, "code": exc.code},
+        )
+        status = 400 if exc.code in {
+            "webhook_disabled",
+            "webhook_unconfigured",
+            "webhook_invalid_url",
+            "secret_unavailable",
+        } else 502
+        return Response({"detail": exc.detail, "code": exc.code}, status=status)
+    except Exception:
+        write_audit_log(
+            request,
+            action="webhook_test",
+            resource_type="system_settings",
+            resource_id="webhook",
+            extra={"success": False, "code": "delivery_failed"},
+        )
+        return Response(
+            {"detail": "发送测试消息失败，请检查群机器人 Webhook 配置", "code": "delivery_failed"},
+            status=502,
+        )
+    write_audit_log(
+        request,
+        action="webhook_test",
+        resource_type="system_settings",
+        resource_id="webhook",
+        extra={"success": True},
+    )
+    return Response({"ok": True, "detail": "测试消息已发送至群机器人"})
 
 
 @extend_schema(responses=OpenApiTypes.BINARY)
@@ -4906,7 +5064,7 @@ def asset_export_columns(request):
         OpenApiParameter(name="warranty", type=OpenApiTypes.STR, required=False, enum=["within_30_days", "within_90_days", "active", "expired", "none"]),
         OpenApiParameter(name="custom__{field_key}__{operator}", type=OpenApiTypes.STR, required=False),
         OpenApiParameter(name="columns", type=OpenApiTypes.STR, required=False, description="逗号分隔的自定义导出列 key（支持标准列与 custom:<field_key>）；留空导出全部列。"),
-        OpenApiParameter(name="format", type=OpenApiTypes.STR, required=False, enum=["xlsx", "csv"], description="导出文件格式，默认 xlsx。"),
+        OpenApiParameter(name="export_format", type=OpenApiTypes.STR, required=False, enum=["xlsx", "csv"], description="导出文件格式，默认 xlsx。"),
         OpenApiParameter(name="ids", type=OpenApiTypes.STR, required=False, description="可选的逗号分隔资产 ID 列表，仅导出指定勾选资产。"),
         OpenApiParameter(name="filename", type=OpenApiTypes.STR, required=False, description="可选的自定义导出文件名称前缀。"),
         OpenApiParameter(name="locale", type=OpenApiTypes.STR, required=False, enum=["zh-CN", "en-US"], description="导出表头和系统标签使用的语言。"),
@@ -4919,7 +5077,7 @@ def asset_export_columns(request):
 @scope_endpoint
 def asset_export(request):
     export_locale = _asset_export_locale(request)
-    export_format = (request.query_params.get("format") or "xlsx").strip().lower()
+    export_format = (request.query_params.get("export_format") or "xlsx").strip().lower()
     if export_format not in {"xlsx", "csv"}:
         return Response({"detail": "不支持的导出格式，仅支持 xlsx 或 csv"}, status=400)
 
@@ -4932,20 +5090,13 @@ def asset_export(request):
     if not request.query_params.get("ordering", "").strip():
         queryset = queryset.order_by("asset_no", "id")
 
-    raw_ids = request.query_params.get("ids", "").strip()
-    if raw_ids:
-        selected_ids = []
-        for token in raw_ids.split(","):
-            token = token.strip()
-            if not token:
-                continue
-            if not token.isdigit() or int(token) <= 0:
-                return Response({"detail": "资产 ID 参数格式无效"}, status=400)
-            selected_ids.append(int(token))
-        if len(selected_ids) > 500:
+    if "ids" in request.query_params:
+        id_tokens = [token.strip() for token in request.query_params["ids"].split(",")]
+        if len(id_tokens) > 500:
             return Response({"detail": "单次按勾选 ID 导出最多支持 500 项资产"}, status=400)
-        if selected_ids:
-            queryset = queryset.filter(pk__in=selected_ids)
+        if any(not re.fullmatch(r"[0-9]{1,19}", token) or int(token) <= 0 for token in id_tokens):
+            return Response({"detail": "资产 ID 参数格式无效"}, status=400)
+        queryset = queryset.filter(pk__in=[int(token) for token in id_tokens])
 
     limit_response = _export_limit_response(queryset, "资产导出结果")
     if limit_response:
@@ -5035,8 +5186,13 @@ def asset_export(request):
         maintenance = next(iter(asset.maintenance_contracts.all()), None)
         depreciation = calculate_asset_depreciation(asset, as_of_date=as_of_date)
         custom_by_key = {}
-        for item in asset.custom_values.all():
+        snapshot = asset.archive_snapshot if asset.archived_at else {}
+        fieldset = asset.resolved_fieldset
+        fieldset_field_ids = {item.field_id for item in fieldset.items.all()} if fieldset else set()
+        for item in () if snapshot else asset.custom_values.all():
             field = item.field
+            if not field.is_active or not (field.is_global or field.pk in fieldset_field_ids):
+                continue
             option_labels = {option.value: option.label for option in field.options.all()}
             if field.field_type in {"text", "textarea"}:
                 value = item.text_value
@@ -5074,8 +5230,7 @@ def asset_export(request):
             maintenance.provider if maintenance else "", maintenance.contract_no if maintenance else "", maintenance.start_date if maintenance else "", maintenance.expiry_date if maintenance else "", maintenance.notes if maintenance else "", asset.notes,
             tag_text,
         ]
-        if asset.archived_at and asset.archive_snapshot:
-            snapshot = asset.archive_snapshot
+        if snapshot:
             model = snapshot.get("asset_model") or {}
             for index, key in ((0, "asset_no"), (1, "name"), (3, "model_name"), (4, "model_number"),
                                (5, "model_text"), (6, "manufacturer_name"), (7, "device_type_name")):

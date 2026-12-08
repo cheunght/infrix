@@ -58,7 +58,18 @@ AUDIT_TIMELINE_MIGRATIONS = {
 AUDIT_TIMELINE_PREVIOUS_MIGRATION = "assets.0003_rack_unit_reservation"
 CUSTOM_FIELD_GLOBAL_SCOPE_MIGRATION = "assets.0006_customfield_global_scope"
 CUSTOM_FIELD_GLOBAL_SCOPE_PREVIOUS_MIGRATION = "assets.0005_backfill_audit_timeline_asset"
-FORWARD_COMPATIBLE_MIGRATIONS = AUDIT_TIMELINE_MIGRATIONS | {CUSTOM_FIELD_GLOBAL_SCOPE_MIGRATION}
+ASSET_NUMBERING_AND_WEBHOOK_MIGRATION = "assets.0007_asset_numbering_and_webhook"
+ASSET_NUMBERING_AND_WEBHOOK_PREVIOUS_MIGRATION = "assets.0006_customfield_global_scope"
+EXTENDED_SYSTEM_SETTINGS_MIGRATION = "assets.0008_extended_system_settings"
+EXTENDED_SYSTEM_SETTINGS_PREVIOUS_MIGRATION = "assets.0007_asset_numbering_and_webhook"
+FORWARD_COMPATIBLE_MIGRATIONS = (
+    AUDIT_TIMELINE_MIGRATIONS
+    | {
+        CUSTOM_FIELD_GLOBAL_SCOPE_MIGRATION,
+        ASSET_NUMBERING_AND_WEBHOOK_MIGRATION,
+        EXTENDED_SYSTEM_SETTINGS_MIGRATION,
+    }
+)
 
 
 def _forward_compatible_missing_migrations(backup_state: list[str], current_state: list[str]) -> set[str] | None:
@@ -72,9 +83,28 @@ def _forward_compatible_missing_migrations(backup_state: list[str], current_stat
     expected_from_0003 = current_set & FORWARD_COMPATIBLE_MIGRATIONS
     if AUDIT_TIMELINE_PREVIOUS_MIGRATION in backup_set and missing == expected_from_0003:
         return missing
+    expected_from_0005 = current_set & {
+        CUSTOM_FIELD_GLOBAL_SCOPE_MIGRATION,
+        ASSET_NUMBERING_AND_WEBHOOK_MIGRATION,
+        EXTENDED_SYSTEM_SETTINGS_MIGRATION,
+    }
     if (
         CUSTOM_FIELD_GLOBAL_SCOPE_PREVIOUS_MIGRATION in backup_set
-        and missing == {CUSTOM_FIELD_GLOBAL_SCOPE_MIGRATION}
+        and missing == expected_from_0005
+    ):
+        return missing
+    expected_from_0006 = current_set & {
+        ASSET_NUMBERING_AND_WEBHOOK_MIGRATION,
+        EXTENDED_SYSTEM_SETTINGS_MIGRATION,
+    }
+    if (
+        ASSET_NUMBERING_AND_WEBHOOK_PREVIOUS_MIGRATION in backup_set
+        and missing == expected_from_0006
+    ):
+        return missing
+    if (
+        EXTENDED_SYSTEM_SETTINGS_PREVIOUS_MIGRATION in backup_set
+        and missing == {EXTENDED_SYSTEM_SETTINGS_MIGRATION}
     ):
         return missing
     return None
@@ -1509,15 +1539,25 @@ def _restore_backup_locked(
                 and AUDIT_TIMELINE_MIGRATIONS.isdisjoint(restored_state)
             )
             global_scope_migrated = CUSTOM_FIELD_GLOBAL_SCOPE_MIGRATION not in restored_state
+            numbering_webhook_migrated = ASSET_NUMBERING_AND_WEBHOOK_MIGRATION not in restored_state
+            extended_settings_migrated = EXTENDED_SYSTEM_SETTINGS_MIGRATION not in restored_state
             expected_post_migrations = set()
             if timeline_migrated:
                 expected_post_migrations |= AUDIT_TIMELINE_MIGRATIONS
             if global_scope_migrated:
                 expected_post_migrations.add(CUSTOM_FIELD_GLOBAL_SCOPE_MIGRATION)
+            if numbering_webhook_migrated:
+                expected_post_migrations.add(ASSET_NUMBERING_AND_WEBHOOK_MIGRATION)
+            if extended_settings_migrated:
+                expected_post_migrations.add(EXTENDED_SYSTEM_SETTINGS_MIGRATION)
             if expected_post_migrations:
                 operation.stage("updating_audit_timeline_schema")
                 target_migration = (
-                    "0006_customfield_global_scope"
+                    "0008_extended_system_settings"
+                    if extended_settings_migrated
+                    else "0007_asset_numbering_and_webhook"
+                    if numbering_webhook_migrated
+                    else "0006_customfield_global_scope"
                     if global_scope_migrated
                     else "0005_backfill_audit_timeline_asset"
                 )
@@ -1536,6 +1576,10 @@ def _restore_backup_locked(
                 warnings.append("已补齐旧备份中的资产时间线索引。")
             if global_scope_migrated:
                 warnings.append("已自动应用全局自定义字段迁移。")
+            if numbering_webhook_migrated:
+                warnings.append("已自动应用资产自动编号与群机器人 Webhook 迁移。")
+            if extended_settings_migrated:
+                warnings.append("已自动应用扩展系统参数迁移。")
             if validated.manifest.get("backup_format_version") == 1:
                 warnings.append("旧格式备份没有媒体引用清单；已检查恢复后的引用文件存在。")
     except BackupServiceError as exc:

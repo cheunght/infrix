@@ -164,6 +164,20 @@ def validate_asset_write(attrs, *, instance=None, initial_data=None):
         raise DRFValidationError({field: "折旧派生值只读，不能提交"})
     if "status_before_repair" in (initial_data or {}):
         raise DRFValidationError({"status_before_repair": "该字段由维修流程维护"})
+    if instance is None:
+        raw_asset_no = str(attrs.get("asset_no") or "").strip()
+        if raw_asset_no:
+            attrs["asset_no"] = raw_asset_no
+        else:
+            from .system_settings import read_system_settings
+            if not read_system_settings().asset_no_auto_enabled:
+                raise DRFValidationError({"asset_no": "资产编号不能为空"})
+            attrs["asset_no"] = ""
+    elif "asset_no" in attrs:
+        raw_asset_no = str(attrs.get("asset_no") or "").strip()
+        if not raw_asset_no:
+            raise DRFValidationError({"asset_no": "资产编号不能为空"})
+        attrs["asset_no"] = raw_asset_no
     if "configuration" in attrs and not isinstance(attrs["configuration"], dict):
         raise DRFValidationError({"configuration": "配置必须是 JSON 对象"})
     asset_model = attrs.get("asset_model", instance.asset_model if instance else None)

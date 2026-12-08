@@ -43,11 +43,23 @@ const DEFAULT_SYSTEM_SETTINGS_FORM: SystemSettingsForm = {
   default_locale: "zh-CN",
   date_format: "YYYY-MM-DD",
   currency: "CNY",
+  asset_no_auto_enabled: false,
+  asset_no_prefix: "AST",
+  asset_no_pattern: "{PREFIX}-{YYYY}-{SEQ}",
+  asset_no_seq_digits: 4,
+  asset_no_next_seq: 1,
+  asset_no_reset_policy: "never",
+  default_depreciation_years: 5,
+  default_residual_rate: 5,
+  default_rack_total_u: 45,
   password_min_length: 8,
   password_expiry_days: 0,
   login_max_attempts: 5,
   login_window_seconds: 900,
   login_lock_seconds: 900,
+  password_require_complexity: false,
+  two_factor_policy: "optional",
+  session_idle_timeout_minutes: 0,
   smtp_enabled: false,
   smtp_host: "",
   smtp_port: 587,
@@ -57,6 +69,7 @@ const DEFAULT_SYSTEM_SETTINGS_FORM: SystemSettingsForm = {
   smtp_from_email: "",
   smtp_from_name: "",
   smtp_timeout: 10,
+  smtp_allow_insecure_tls: false,
   notify_maintenance: true,
   maintenance_expiry_days: 30,
   notify_license_expiry: true,
@@ -64,6 +77,15 @@ const DEFAULT_SYSTEM_SETTINGS_FORM: SystemSettingsForm = {
   notify_open_faults: true,
   notify_overdue_inventory: true,
   notify_low_spare_stock: true,
+  webhook_enabled: false,
+  webhook_provider: "wecom",
+  webhook_timeout: 10,
+  webhook_realtime_fault: false,
+  webhook_alert_kinds: ["maintenance", "license", "fault", "inventory", "spare"],
+  webhook_url: "",
+  webhook_secret: "",
+  webhook_clear_url: false,
+  webhook_clear_secret: false,
 };
 
 const GROUP_FIELDS: Record<
@@ -76,6 +98,15 @@ const GROUP_FIELDS: Record<
     "default_locale",
     "date_format",
     "currency",
+    "asset_no_auto_enabled",
+    "asset_no_prefix",
+    "asset_no_pattern",
+    "asset_no_seq_digits",
+    "asset_no_next_seq",
+    "asset_no_reset_policy",
+    "default_depreciation_years",
+    "default_residual_rate",
+    "default_rack_total_u",
   ],
   security: [
     "password_min_length",
@@ -83,6 +114,9 @@ const GROUP_FIELDS: Record<
     "login_max_attempts",
     "login_window_seconds",
     "login_lock_seconds",
+    "password_require_complexity",
+    "two_factor_policy",
+    "session_idle_timeout_minutes",
   ],
   smtp: [
     "smtp_enabled",
@@ -94,6 +128,7 @@ const GROUP_FIELDS: Record<
     "smtp_from_email",
     "smtp_from_name",
     "smtp_timeout",
+    "smtp_allow_insecure_tls",
   ],
   notifications: [
     "notify_maintenance",
@@ -107,6 +142,15 @@ const GROUP_FIELDS: Record<
     "email_digest_people",
     "email_digest_recipients",
     "application_url",
+    "webhook_enabled",
+    "webhook_provider",
+    "webhook_timeout",
+    "webhook_realtime_fault",
+    "webhook_alert_kinds",
+    "webhook_url",
+    "webhook_secret",
+    "webhook_clear_url",
+    "webhook_clear_secret",
   ],
 };
 
@@ -119,13 +163,39 @@ const SMTP_PATCH_FIELDS: Record<string, string> = {
   smtp_from_email: "from_email",
   smtp_from_name: "from_name",
   smtp_timeout: "timeout",
+  smtp_allow_insecure_tls: "allow_insecure_tls",
 };
+
+const WEBHOOK_PATCH_FIELDS: Record<string, string> = {
+  webhook_enabled: "enabled",
+  webhook_provider: "provider",
+  webhook_timeout: "timeout",
+  webhook_realtime_fault: "realtime_fault",
+  webhook_alert_kinds: "alert_kinds",
+};
+
+const WRITE_ONLY_SETTINGS_FIELDS = new Set<keyof SystemSettingsForm>([
+  "smtp_password",
+  "webhook_url",
+  "webhook_secret",
+  "webhook_clear_url",
+  "webhook_clear_secret",
+]);
 
 function cloneFormValue(value: unknown): unknown {
   return Array.isArray(value) ? [...value] : value;
 }
 
 function flattenSnapshot(snapshot: SystemSettingsSnapshot): SystemSettings {
+  const webhook = snapshot.notifications.webhook || {
+    enabled: false,
+    provider: "wecom" as const,
+    timeout: 10,
+    realtime_fault: false,
+    alert_kinds: ["maintenance", "license", "fault", "inventory", "spare"] as const,
+    url_configured: false,
+    secret_configured: false,
+  };
   return {
     ...snapshot.general,
     ...snapshot.security,
@@ -137,9 +207,17 @@ function flattenSnapshot(snapshot: SystemSettingsSnapshot): SystemSettings {
     smtp_from_email: snapshot.smtp.from_email,
     smtp_from_name: snapshot.smtp.from_name,
     smtp_timeout: snapshot.smtp.timeout,
+    smtp_allow_insecure_tls: Boolean(snapshot.smtp.allow_insecure_tls),
     smtp_password_configured: snapshot.smtp.password_configured,
     ...snapshot.notifications.in_app,
     ...snapshot.notifications.email_digest,
+    webhook_enabled: webhook.enabled,
+    webhook_provider: webhook.provider,
+    webhook_timeout: webhook.timeout,
+    webhook_realtime_fault: Boolean(webhook.realtime_fault),
+    webhook_alert_kinds: [...(webhook.alert_kinds || ["maintenance", "license", "fault", "inventory", "spare"])],
+    webhook_url_configured: webhook.url_configured,
+    webhook_secret_configured: webhook.secret_configured,
     timezone: snapshot.runtime.timezone,
   };
 }
@@ -151,11 +229,23 @@ function pathToLegacyField(path: string): keyof SystemSettingsForm | null {
     "default_locale",
     "date_format",
     "currency",
+    "asset_no_auto_enabled",
+    "asset_no_prefix",
+    "asset_no_pattern",
+    "asset_no_seq_digits",
+    "asset_no_next_seq",
+    "asset_no_reset_policy",
+    "default_depreciation_years",
+    "default_residual_rate",
+    "default_rack_total_u",
     "password_min_length",
     "password_expiry_days",
     "login_max_attempts",
     "login_window_seconds",
     "login_lock_seconds",
+    "password_require_complexity",
+    "two_factor_policy",
+    "session_idle_timeout_minutes",
     "notify_maintenance",
     "maintenance_expiry_days",
     "notify_license_expiry",
@@ -169,6 +259,14 @@ function pathToLegacyField(path: string): keyof SystemSettingsForm | null {
     "application_url",
   ]);
   if (direct.has(path)) return path as keyof SystemSettingsForm;
+  if (path.startsWith("general.")) {
+    const key = path.slice("general.".length);
+    return direct.has(key) ? (key as keyof SystemSettingsForm) : null;
+  }
+  if (path.startsWith("security.")) {
+    const key = path.slice("security.".length);
+    return direct.has(key) ? (key as keyof SystemSettingsForm) : null;
+  }
   if (path.startsWith("smtp.")) {
     const key = path.slice("smtp.".length);
     if (key === "password" || key === "password_configured")
@@ -185,6 +283,15 @@ function pathToLegacyField(path: string): keyof SystemSettingsForm | null {
   if (path.startsWith("notifications.email_digest.")) {
     const key = path.slice("notifications.email_digest.".length);
     return direct.has(key) ? (key as keyof SystemSettingsForm) : null;
+  }
+  if (path.startsWith("notifications.webhook.")) {
+    const key = path.slice("notifications.webhook.".length);
+    if (key === "url") return "webhook_url";
+    if (key === "secret") return "webhook_secret";
+    const legacy = Object.entries(WEBHOOK_PATCH_FIELDS).find(
+      ([, value]) => value === key,
+    )?.[0];
+    return (legacy as keyof SystemSettingsForm | undefined) || null;
   }
   return null;
 }
@@ -220,6 +327,7 @@ function patchFromForm(
   const notificationPatch = {
     in_app: {} as Record<string, unknown>,
     email_digest: {} as Record<string, unknown>,
+    webhook: {} as Record<string, unknown>,
   };
   for (const key of keys) {
     if (key === "smtp_password") {
@@ -227,6 +335,24 @@ function patchFromForm(
         payload.smtp ||= {};
         payload.smtp.password = form.smtp_password;
       }
+    } else if (key === "webhook_url") {
+      if (form.webhook_url.trim()) {
+        notificationPatch.webhook.url = form.webhook_url.trim();
+      }
+    } else if (key === "webhook_secret") {
+      if (form.webhook_secret) {
+        notificationPatch.webhook.secret = form.webhook_secret;
+      }
+    } else if (key === "webhook_clear_url") {
+      if (form.webhook_clear_url && !form.webhook_url.trim()) {
+        notificationPatch.webhook.clear_url = true;
+      }
+    } else if (key === "webhook_clear_secret") {
+      if (form.webhook_clear_secret && !form.webhook_secret) {
+        notificationPatch.webhook.clear_secret = true;
+      }
+    } else if (key in WEBHOOK_PATCH_FIELDS) {
+      notificationPatch.webhook[WEBHOOK_PATCH_FIELDS[key]] = cloneFormValue(form[key]);
     } else if (general.has(key)) {
       put("general", key, form[key]);
     } else if (security.has(key)) {
@@ -240,9 +366,20 @@ function patchFromForm(
   }
   if (
     Object.keys(notificationPatch.in_app).length ||
-    Object.keys(notificationPatch.email_digest).length
+    Object.keys(notificationPatch.email_digest).length ||
+    Object.keys(notificationPatch.webhook).length
   ) {
-    payload.notifications = notificationPatch;
+    const cleanNotificationPatch: Record<string, Record<string, unknown>> = {};
+    if (Object.keys(notificationPatch.in_app).length) {
+      cleanNotificationPatch.in_app = notificationPatch.in_app;
+    }
+    if (Object.keys(notificationPatch.email_digest).length) {
+      cleanNotificationPatch.email_digest = notificationPatch.email_digest;
+    }
+    if (Object.keys(notificationPatch.webhook).length) {
+      cleanNotificationPatch.webhook = notificationPatch.webhook;
+    }
+    payload.notifications = cleanNotificationPatch;
   }
   return payload as unknown as SystemSettingsPatch;
 }
@@ -260,7 +397,17 @@ export function useSystemSettings(deps: SystemSettingsDeps) {
   const systemSettingsRequestId = ref(0);
   const systemSmtpTesting = ref(false);
   const systemSmtpTestRecipient = ref("");
+  const systemWebhookTesting = ref(false);
   let systemSettingsLoadController: AbortController | null = null;
+
+  function isWriteOnlyFieldDirty(key: keyof SystemSettingsForm): boolean {
+    if (key === "smtp_password") return Boolean(systemSettingsForm.value.smtp_password);
+    if (key === "webhook_url") return Boolean(systemSettingsForm.value.webhook_url.trim());
+    if (key === "webhook_secret") return Boolean(systemSettingsForm.value.webhook_secret);
+    if (key === "webhook_clear_url") return Boolean(systemSettingsForm.value.webhook_clear_url);
+    if (key === "webhook_clear_secret") return Boolean(systemSettingsForm.value.webhook_clear_secret);
+    return false;
+  }
 
   const systemSettingsGroupDirty = computed<
     Record<SystemSettingsGroup, boolean>
@@ -275,8 +422,8 @@ export function useSystemSettings(deps: SystemSettingsDeps) {
     const baseline = systemSettings.value as unknown as Record<string, unknown>;
     for (const group of Object.keys(GROUP_FIELDS) as SystemSettingsGroup[]) {
       result[group] = GROUP_FIELDS[group].some((key) =>
-        key === "smtp_password"
-          ? Boolean(systemSettingsForm.value.smtp_password)
+        WRITE_ONLY_SETTINGS_FIELDS.has(key)
+          ? isWriteOnlyFieldDirty(key)
           : JSON.stringify(systemSettingsForm.value[key]) !==
             JSON.stringify(baseline[key]),
       );
@@ -299,10 +446,15 @@ export function useSystemSettings(deps: SystemSettingsDeps) {
     value: SystemSettings,
     keys: readonly (keyof SystemSettingsForm)[],
   ) {
+    const source = value as unknown as Record<string, unknown>;
     for (const key of keys) {
-      systemSettingsForm.value[key] = (
-        key === "smtp_password" ? "" : cloneFormValue(value[key])
-      ) as never;
+      if (key === "smtp_password" || key === "webhook_url" || key === "webhook_secret") {
+        systemSettingsForm.value[key] = "" as never;
+      } else if (key === "webhook_clear_url" || key === "webhook_clear_secret") {
+        systemSettingsForm.value[key] = false as never;
+      } else {
+        systemSettingsForm.value[key] = cloneFormValue(source[key]) as never;
+      }
     }
   }
 
@@ -359,10 +511,11 @@ export function useSystemSettings(deps: SystemSettingsDeps) {
         return false;
       systemSettingsSnapshot.value = result;
       const flat = flattenSnapshot(result);
+      const baseline = systemSettings.value as unknown as Record<string, unknown> | null;
       const cleanKeys = (Object.keys(DEFAULT_SYSTEM_SETTINGS_FORM) as Array<keyof SystemSettingsForm>)
-        .filter(key => !systemSettings.value || (key === "smtp_password"
-          ? !systemSettingsForm.value.smtp_password
-          : JSON.stringify(systemSettingsForm.value[key]) === JSON.stringify(systemSettings.value[key])));
+        .filter(key => !baseline || (WRITE_ONLY_SETTINGS_FIELDS.has(key)
+          ? !isWriteOnlyFieldDirty(key)
+          : JSON.stringify(systemSettingsForm.value[key]) === JSON.stringify(baseline[key])));
       syncFormFields(flat, cleanKeys);
       systemSettings.value = flat;
       applySystemSettingsSnapshot(result);
@@ -481,6 +634,28 @@ export function useSystemSettings(deps: SystemSettingsDeps) {
     }
   }
 
+  async function testSystemWebhook(): Promise<void> {
+    if (systemWebhookTesting.value) return;
+    if (!deps.can("settings.manage")) {
+      setActionMessage(tr("settings.settingsPermissionDenied"), "error");
+      return;
+    }
+    systemWebhookTesting.value = true;
+    try {
+      await deps.request("/system/settings/webhook/test/", {
+        method: "POST",
+      });
+      setActionMessage(tr("settings.webhookTestSent"));
+    } catch (error) {
+      setActionMessage(
+        normalizeApiError(error).message || tr("settings.webhookTestFailed"),
+        "error",
+      );
+    } finally {
+      systemWebhookTesting.value = false;
+    }
+  }
+
   return {
     systemSettingsSnapshot,
     systemSettings,
@@ -493,10 +668,12 @@ export function useSystemSettings(deps: SystemSettingsDeps) {
     systemSettingsDirty,
     systemSmtpTesting,
     systemSmtpTestRecipient,
+    systemWebhookTesting,
     loadSystemSettings,
     retrySystemSettings,
     resetSystemSettingsForm,
     saveSystemSettings,
     testSystemSmtp,
+    testSystemWebhook,
   };
 }

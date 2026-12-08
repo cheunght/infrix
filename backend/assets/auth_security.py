@@ -21,7 +21,7 @@ from drf_spectacular.authentication import SessionScheme
 from drf_spectacular.plumbing import build_bearer_security_scheme_object
 
 from .models import PersonalAccessToken
-from .account_policy import enforce_api_password_policy
+from .account_policy import enforce_api_account_policy
 
 
 TOTP_PERIOD = 30
@@ -134,7 +134,7 @@ class PersonalAccessTokenAuthentication(BaseAuthentication):
         from .data_scope import admit
         admit(request, token.user)
         record_usage = not _is_read_only_import_preview(request)
-        enforce_api_password_policy(request, token.user, mark_expired=record_usage)
+        enforce_api_account_policy(request, token.user, mark_expired=record_usage, token=token)
 
         if record_usage:
             now = timezone.now()
@@ -155,7 +155,7 @@ class PolicySessionAuthentication(SessionAuthentication):
         if result is not None:
             from .data_scope import admit
             admit(request, result[0])
-            enforce_api_password_policy(request, result[0], mark_expired=not _is_read_only_import_preview(request))
+            enforce_api_account_policy(request, result[0], mark_expired=not _is_read_only_import_preview(request))
         return result
 
 

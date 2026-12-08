@@ -10,6 +10,7 @@ from .smtp import send_smtp_message, SmtpConfigurationError
 from .system_settings import get_notification_policy
 from .runtime_clock import system_now
 from .maintenance_gate import _root, _sync_directory
+from .webhook import send_webhook_digest, WebhookConfigurationError
 
 
 def suppress_restored_notifications():
@@ -90,47 +91,105 @@ def send_digest():
     if suppressed == str(system_now().date()):
         return {"status": "suppressed", "sent": 0, "failed": 0}
     setting = get_notification_policy()
-    if not setting.email_digest_enabled:
+    email_enabled = bool(setting.email_digest_enabled)
+    webhook_enabled = bool(setting.webhook_enabled)
+    if not email_enabled and not webhook_enabled:
         return {"status": "disabled", "sent": 0, "failed": 0}
-    recipients = digest_recipients(setting)
-    if not recipients or not setting.application_url:
+    recipients = digest_recipients(setting) if email_enabled else []
+    email_ready = email_enabled and bool(recipients) and bool(setting.application_url)
+    webhook_ready = webhook_enabled and bool(setting.webhook_url_encrypted)
+    if not email_ready and not webhook_ready:
         return {"status": "unconfigured", "sent": 0, "failed": 1}
     payload = build_alerts_payload(setting=setting)
     if not payload["alerts"]:
         return {"status": "empty", "sent": 0, "failed": 0}
-    subject, body = digest_content(setting, payload)
     day = system_now().date()
-    recipient_count = len(recipients)
     sent = failed = 0
-    for recipient in recipients:
-        key = hashlib.sha256(recipient.lower().encode()).hexdigest()
-        row, _ = NotificationDelivery.objects.get_or_create(window_date=day, recipient_key=key)
-        # Persist the claim before contacting SMTP. A process crash leaves an
-        # indeterminate record, never a blind automatic resend after acceptance.
-        with transaction.atomic():
-            row = NotificationDelivery.objects.select_for_update().get(pk=row.pk)
-            if row.status in {"sent", "sending", "unknown"}:
-                continue
-            now = timezone.now()
-            if row.attempts >= 3 or (row.attempted_at and now - row.attempted_at < timedelta(hours=1)):
-                continue
-            row.status = "sending"
-            row.attempts += 1
-            row.attempted_at = now
-            row.recipient_count = recipient_count
+    if email_enabled and not email_ready:
+        failed += 1
+    if webhook_enabled and not webhook_ready:
+        failed += 1
+
+    if email_ready:
+        subject, body = digest_content(setting, payload)
+        recipient_count = len(recipients)
+        for recipient in recipients:
+            key = hashlib.sha256(recipient.lower().encode()).hexdigest()
+            row, _ = NotificationDelivery.objects.get_or_create(window_date=day, recipient_key=key)
+            # Persist the claim before contacting SMTP. A process crash leaves an
+            # indeterminate record, never a blind automatic resend after acceptance.
+            with transaction.atomic():
+                row = NotificationDelivery.objects.select_for_update().get(pk=row.pk)
+                if row.status in {"sent", "sending", "unknown"}:
+                    continue
+                now = timezone.now()
+                if row.attempts >= 3 or (row.attempted_at and now - row.attempted_at < timedelta(hours=1)):
+                    continue
+                row.status = "sending"
+                row.attempts += 1
+                row.attempted_at = now
+                row.recipient_count = recipient_count
+                row.save()
+            try:
+                send_smtp_message(recipient, subject, body)
+            except SmtpConfigurationError as exc:
+                # SMTP disconnects can happen after acceptance. Keep those
+                # indeterminate instead of risking duplicate delivery.
+                row.status = "unknown" if exc.code == "delivery_failed" and not getattr(exc, "retry_safe", False) else "failed"
+                row.error_code = exc.code
+                failed += 1
+            else:
+                row.status = "sent"
+                row.error_code = ""
+                row.sent_at = timezone.now()
+                sent += 1
             row.save()
-        try:
-            send_smtp_message(recipient, subject, body)
-        except SmtpConfigurationError as exc:
-            # SMTP disconnects can happen after acceptance. Keep those
-            # indeterminate instead of risking duplicate delivery.
-            row.status = "unknown" if exc.code == "delivery_failed" and not getattr(exc, "retry_safe", False) else "failed"
-            row.error_code = exc.code
-            failed += 1
-        else:
-            row.status = "sent"
-            row.error_code = ""
-            row.sent_at = timezone.now()
-            sent += 1
-        row.save()
+
+    if webhook_ready:
+        allowed_kinds = set(setting.webhook_alert_kinds)
+        filtered_alerts = [
+            item for item in payload.get("alerts", [])
+            if item.get("kind") in allowed_kinds
+        ]
+        if not filtered_alerts and not email_ready and not failed:
+            return {"status": "empty", "sent": 0, "failed": 0}
+        if filtered_alerts:
+            webhook_payload = {
+                **payload,
+                "alerts": filtered_alerts,
+                "summary": {**(payload.get("summary") or {}), "total": len(filtered_alerts)},
+            }
+            webhook_key = hashlib.sha256(f"webhook:{setting.webhook_provider}".encode()).hexdigest()
+            row, _ = NotificationDelivery.objects.get_or_create(window_date=day, recipient_key=webhook_key)
+            should_send = False
+            with transaction.atomic():
+                row = NotificationDelivery.objects.select_for_update().get(pk=row.pk)
+                now = timezone.now()
+                if row.status not in {"sent", "sending", "unknown"} and row.attempts < 3 and (
+                    not row.attempted_at or now - row.attempted_at >= timedelta(hours=1)
+                ):
+                    row.status = "sending"
+                    row.attempts += 1
+                    row.attempted_at = now
+                    row.recipient_count = 1
+                    row.save()
+                    should_send = True
+            if should_send:
+                try:
+                    send_webhook_digest(setting, webhook_payload)
+                except WebhookConfigurationError as exc:
+                    row.status = "failed"
+                    row.error_code = exc.code[:40]
+                    failed += 1
+                except Exception:
+                    row.status = "failed"
+                    row.error_code = "webhook_delivery_failed"
+                    failed += 1
+                else:
+                    row.status = "sent"
+                    row.error_code = ""
+                    row.sent_at = timezone.now()
+                    sent += 1
+                row.save()
+
     return {"status": "failed" if failed else "complete", "sent": sent, "failed": failed}

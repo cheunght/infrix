@@ -4,8 +4,10 @@ from __future__ import annotations
 
 from email.utils import formataddr
 from smtplib import SMTPAuthenticationError, SMTPRecipientsRefused, SMTPSenderRefused, SMTPDataError, SMTPConnectError
+import ssl
 
 from django.core.mail import EmailMessage, get_connection
+from django.core.mail.backends.smtp import EmailBackend as DjangoSmtpEmailBackend
 
 from .configuration_secrets import ConfigurationSecretError, decrypt_secret
 from .system_settings import read_system_settings
@@ -79,17 +81,37 @@ def send_smtp_message(recipient: str, subject: str, body: str, *, setting=None) 
         raise SmtpConfigurationError("password_missing", "SMTP 用户名已配置，但服务密码尚未配置")
 
     mode = setting.smtp_security_mode
-    connection = get_connection(
-        backend="django.core.mail.backends.smtp.EmailBackend",
-        host=setting.smtp_host.strip(),
-        port=setting.smtp_port,
-        username=setting.smtp_username.strip() or None,
-        password=password or None,
-        use_tls=mode == "starttls",
-        use_ssl=mode == "ssl",
-        timeout=setting.smtp_timeout,
-        fail_silently=False,
-    )
+    allow_insecure_tls = bool(getattr(setting, "smtp_allow_insecure_tls", False)) and mode in {"starttls", "ssl"}
+    if allow_insecure_tls:
+        class _InsecureTlsEmailBackend(DjangoSmtpEmailBackend):
+            @property
+            def ssl_context(self):
+                ctx = ssl._create_unverified_context()
+                ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+                return ctx
+
+        connection = _InsecureTlsEmailBackend(
+            host=setting.smtp_host.strip(),
+            port=setting.smtp_port,
+            username=setting.smtp_username.strip() or None,
+            password=password or None,
+            use_tls=mode == "starttls",
+            use_ssl=mode == "ssl",
+            timeout=setting.smtp_timeout,
+            fail_silently=False,
+        )
+    else:
+        connection = get_connection(
+            backend="django.core.mail.backends.smtp.EmailBackend",
+            host=setting.smtp_host.strip(),
+            port=setting.smtp_port,
+            username=setting.smtp_username.strip() or None,
+            password=password or None,
+            use_tls=mode == "starttls",
+            use_ssl=mode == "ssl",
+            timeout=setting.smtp_timeout,
+            fail_silently=False,
+        )
     from_email = setting.smtp_from_email.strip()
     if setting.smtp_from_name.strip():
         from_email = formataddr((setting.smtp_from_name.strip(), from_email))

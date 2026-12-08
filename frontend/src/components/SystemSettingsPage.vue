@@ -15,6 +15,7 @@ import GeneralSettingsSection from "./GeneralSettingsSection.vue";
 import SecuritySettingsSection from "./SecuritySettingsSection.vue";
 import SmtpSettingsSection from "./SmtpSettingsSection.vue";
 import NotificationsSettingsSection from "./NotificationsSettingsSection.vue";
+import MessageDeliverySettingsSection from "./MessageDeliverySettingsSection.vue";
 
 const props = defineProps<{ context: SettingsContext }>();
 const context = props.context;
@@ -48,8 +49,35 @@ const systemSettingsCategories = computed<Array<{ value: SystemSettingsTab; labe
   { value: "security", label: t("settings.securitySection") },
   { value: "smtp", label: t("settings.smtpSection") },
   { value: "notifications", label: t("settings.notificationsSection") },
+  { value: "delivery", label: t("settings.deliverySection") },
   { value: "branding", label: t("branding.title") },
 ]);
+
+const IN_APP_ALERT_KEYS: readonly (keyof SystemSettingsForm)[] = [
+  "notify_maintenance",
+  "maintenance_expiry_days",
+  "notify_license_expiry",
+  "license_expiry_days",
+  "notify_open_faults",
+  "notify_overdue_inventory",
+  "notify_low_spare_stock",
+];
+
+const DELIVERY_KEYS: readonly (keyof SystemSettingsForm)[] = [
+  "email_digest_enabled",
+  "email_digest_people",
+  "email_digest_recipients",
+  "application_url",
+  "webhook_enabled",
+  "webhook_provider",
+  "webhook_timeout",
+  "webhook_realtime_fault",
+  "webhook_alert_kinds",
+  "webhook_url",
+  "webhook_secret",
+  "webhook_clear_url",
+  "webhook_clear_secret",
+];
 
 const fieldsByCategory: Record<Exclude<SystemSettingsTab, "branding">, readonly (keyof SystemSettingsForm)[]> = {
   general: SYSTEM_SETTING_DEFINITIONS.filter((item) => item.section === "general").map((item) => item.key as keyof SystemSettingsForm),
@@ -58,7 +86,8 @@ const fieldsByCategory: Record<Exclude<SystemSettingsTab, "branding">, readonly 
     ...SYSTEM_SETTING_DEFINITIONS.filter((item) => item.section === "smtp").map((item) => item.key as keyof SystemSettingsForm),
     "smtp_password",
   ],
-  notifications: SYSTEM_SETTING_DEFINITIONS.filter((item) => item.section === "notifications").map((item) => item.key as keyof SystemSettingsForm),
+  notifications: IN_APP_ALERT_KEYS,
+  delivery: DELIVERY_KEYS,
 };
 
 const systemSettingsCategoryDirty = computed<Record<SystemSettingsTab, boolean>>(() => {
@@ -67,23 +96,34 @@ const systemSettingsCategoryDirty = computed<Record<SystemSettingsTab, boolean>>
     security: false,
     smtp: false,
     notifications: false,
+    delivery: false,
     branding: brandingDirty.value,
   };
   if (!systemSettings.value) return result;
   const baseline = systemSettings.value as unknown as Record<string, unknown>;
-  for (const category of ["general", "security", "smtp", "notifications"] as const) {
-    result[category] = fieldsByCategory[category].some((key) =>
-      key === "smtp_password"
-        ? Boolean(systemSettingsForm.value.smtp_password)
-        : JSON.stringify(systemSettingsForm.value[key]) !== JSON.stringify(baseline[key]),
-    );
+  for (const category of ["general", "security", "smtp", "notifications", "delivery"] as const) {
+    result[category] = fieldsByCategory[category].some((key) => {
+      if (key === "smtp_password") return Boolean(systemSettingsForm.value.smtp_password);
+      if (key === "webhook_url") return Boolean(systemSettingsForm.value.webhook_url.trim());
+      if (key === "webhook_secret") return Boolean(systemSettingsForm.value.webhook_secret);
+      if (key === "webhook_clear_url") return Boolean(systemSettingsForm.value.webhook_clear_url);
+      if (key === "webhook_clear_secret") return Boolean(systemSettingsForm.value.webhook_clear_secret);
+      return JSON.stringify(systemSettingsForm.value[key]) !== JSON.stringify(baseline[key]);
+    });
   }
   return result;
 });
 
 const systemSettingsCategoryErrors = computed<Record<SystemSettingsTab, boolean>>(() => {
-  const result: Record<SystemSettingsTab, boolean> = { general: false, security: false, smtp: false, notifications: false, branding: false };
-  for (const category of ["general", "security", "smtp", "notifications"] as const) {
+  const result: Record<SystemSettingsTab, boolean> = {
+    general: false,
+    security: false,
+    smtp: false,
+    notifications: false,
+    delivery: false,
+    branding: false,
+  };
+  for (const category of ["general", "security", "smtp", "notifications", "delivery"] as const) {
     result[category] = fieldsByCategory[category].some((key) => Boolean(systemSettingsErrors.value[key]));
   }
   result.smtp = result.smtp || Boolean(smtpTestRecipientError.value);
@@ -160,8 +200,9 @@ function saveBranding(reset = false) {
           <el-form label-position="top" @submit.prevent="saveCurrentSystemSettings">
             <GeneralSettingsSection v-if="systemSettingsTab === 'general'" :context="context" />
             <SecuritySettingsSection v-else-if="systemSettingsTab === 'security'" :context="context" />
-            <SmtpSettingsSection v-else-if="systemSettingsTab === 'smtp'" :context="context" />
+            <SmtpSettingsSection v-else-if="systemSettingsTab === 'smtp'" :context="context" :dirty="currentSystemSettingsDirty" />
             <NotificationsSettingsSection v-else-if="systemSettingsTab === 'notifications'" :context="context" />
+            <MessageDeliverySettingsSection v-else-if="systemSettingsTab === 'delivery'" :context="context" :dirty="currentSystemSettingsDirty" />
             <BrandingSettings v-else ref="brandingSettingsRef" :context="context" />
           </el-form>
         </template>

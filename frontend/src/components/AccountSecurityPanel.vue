@@ -13,6 +13,7 @@ import type { RequestFn } from "../page-context";
 type TwoFactorStatus = {
   enabled: boolean;
   configured: boolean;
+  enforced?: boolean;
 };
 
 type TwoFactorSetupResponse = TwoFactorStatus & {
@@ -27,7 +28,7 @@ type ApiToken = {
   expires_at: string | null;
   last_used_at: string | null;
   revoked_at: string | null;
-  status: "active" | "expired" | "revoked";
+  status: "active" | "expired" | "revoked" | "renewal_required";
   created_at: string;
 };
 
@@ -38,6 +39,7 @@ const props = withDefaults(
     request: RequestFn;
     active: boolean;
     authSource?: "local" | "ldap";
+    enrollmentRequired?: boolean;
   }>(),
   {
     authSource: "local",
@@ -46,6 +48,7 @@ const props = withDefaults(
 
 const emit = defineEmits<{
   "change-password": [];
+  "two-factor-enabled": [];
 }>();
 
 const { t } = useI18n();
@@ -108,7 +111,7 @@ async function load() {
   try {
     const [nextStatus, nextTokens] = await Promise.all([
       props.request<TwoFactorStatus>("/auth/2fa/status/"),
-      props.request<ApiToken[]>("/auth/api-tokens/"),
+      props.enrollmentRequired ? [] : props.request<ApiToken[]>("/auth/api-tokens/"),
     ]);
     if (requestId !== loadRequestId) return;
     status.value = nextStatus;
@@ -167,6 +170,7 @@ async function confirmTwoFactor() {
     status.value = response;
     resetSetup(true);
     ElMessage.success(t("security.twoFactorEnabledMessage"));
+    emit("two-factor-enabled");
   } catch (error) {
     ElMessage.error(errorText(error, t("security.securityConfirmFailed")));
   } finally {
@@ -216,12 +220,13 @@ function tokenExpiryLabel(value: string | null): string {
 }
 
 function tokenStatusLabel(value: ApiToken["status"]): string {
+  if (value === "renewal_required") return t("security.apiTokenRenewalRequired");
   return t(`security.apiToken${value[0].toUpperCase()}${value.slice(1)}`);
 }
 
 function tokenStatusTone(value: ApiToken["status"]): StatusTagType {
   if (value === "active") return "success";
-  if (value === "expired") return "warning";
+  if (value === "expired" || value === "renewal_required") return "warning";
   return "neutral";
 }
 
@@ -349,7 +354,7 @@ watch(() => props.active, (active) => {
     </div>
     <template v-else>
       <div class="account-security-settings-list">
-        <section class="account-security-setting">
+        <section v-if="!enrollmentRequired" class="account-security-setting">
           <div class="account-security-setting__lead">
             <span class="account-security-setting__icon" aria-hidden="true"><Lock /></span>
             <div class="account-security-setting__content">
@@ -385,6 +390,7 @@ watch(() => props.active, (active) => {
               :label="status.enabled ? t('security.twoFactorEnabled') : t('security.twoFactorDisabled')"
             />
             <el-button
+              v-if="!status.enabled || !status.enforced"
               text
               type="primary"
               :loading="setupBusy"
@@ -458,7 +464,7 @@ watch(() => props.active, (active) => {
           <p v-else class="account-security-help">{{ t('security.twoFactorDisabledHelp') }}</p>
         </div>
 
-        <section class="account-security-setting">
+        <section v-if="!enrollmentRequired" class="account-security-setting">
           <div class="account-security-setting__lead">
             <span class="account-security-setting__icon" aria-hidden="true"><Key /></span>
             <div class="account-security-setting__content">

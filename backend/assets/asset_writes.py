@@ -447,6 +447,21 @@ def create_asset(validated_data, *, request=None, record_audit=False):
                     if not target_center.is_active:
                         raise DRFValidationError({"asset_data_center": "停用的数据中心不能用于资产"})
                     validated_data["asset_data_center"] = target_center
+            if not str(validated_data.get("asset_no") or "").strip():
+                from .asset_numbering import allocate_asset_number
+                resolved_device_type = (
+                    asset_model.device_type
+                    if asset_model is not None
+                    else validated_data.get("standalone_device_type")
+                )
+                try:
+                    validated_data["asset_no"] = allocate_asset_number(
+                        device_type=resolved_device_type,
+                        data_center=validated_data.get("asset_data_center"),
+                        require_enabled=True,
+                    )
+                except ValueError as exc:
+                    raise DRFValidationError({"asset_no": str(exc)}) from exc
             asset = Asset.objects.create(**validated_data)
             configure_asset(asset, configuration)
             apply_asset_custom_values(asset, custom_values)

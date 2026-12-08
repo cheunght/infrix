@@ -208,7 +208,7 @@ DJANGO_ENV = os.getenv("DJANGO_ENV", "development").strip().lower()
 if DJANGO_ENV not in {"development", "production"}:
     raise ImproperlyConfigured("DJANGO_ENV must be either 'development' or 'production'.")
 IS_PRODUCTION = DJANGO_ENV == "production"
-PRODUCT_VERSION = "0.5.0"
+PRODUCT_VERSION = "0.6.0"
 
 SECRET_KEY = os.getenv(
     "DJANGO_SECRET_KEY",
@@ -277,6 +277,7 @@ MIDDLEWARE = [
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
+    "assets.middleware.SessionIdleTimeoutMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]

@@ -33,17 +33,25 @@ from .ldap_auth import (
     authenticate_with_source_routing,
 )
 from .models import UserSecurityProfile
-from .account_policy import requires_password_change
+from .account_policy import (
+    has_verified_two_factor,
+    mark_two_factor_verified,
+    requires_password_change,
+    requires_two_factor_setup,
+    two_factor_challenge_stamp,
+    two_factor_policy_applies,
+)
 
 
 ADMIN_PENDING_USER_KEY = "infrix.admin_pending_2fa_user_id"
 ADMIN_PENDING_SOURCE_KEY = "infrix.admin_pending_2fa_auth_source"
 ADMIN_PENDING_NEXT_KEY = "infrix.admin_pending_2fa_next"
+ADMIN_PENDING_STAMP_KEY = "infrix.admin_pending_2fa_stamp"
 ADMIN_2FA_VERIFIED_USER_KEY = "infrix.admin_2fa_verified_user_id"
 
 
 def _clear_admin_pending(request):
-    for key in (ADMIN_PENDING_USER_KEY, ADMIN_PENDING_SOURCE_KEY, ADMIN_PENDING_NEXT_KEY):
+    for key in (ADMIN_PENDING_USER_KEY, ADMIN_PENDING_SOURCE_KEY, ADMIN_PENDING_NEXT_KEY, ADMIN_PENDING_STAMP_KEY):
         request.session.pop(key, None)
 
 
@@ -126,10 +134,14 @@ class SecureAdminSite(admin.AdminSite):
             return False
         if requires_password_change(user):
             return False
-        enabled = UserSecurityProfile.objects.filter(user_id=user.pk).values_list(
-            "two_factor_enabled", flat=True
-        ).first()
-        if enabled and str(request.session.get(ADMIN_2FA_VERIFIED_USER_KEY)) != str(user.pk):
+        profile = UserSecurityProfile.objects.filter(user_id=user.pk).first()
+        enabled = profile is not None and profile.two_factor_enabled
+        if two_factor_policy_applies(user) and not enabled:
+            return False
+        if enabled and (
+            request.session.get(ADMIN_2FA_VERIFIED_USER_KEY) != user.pk
+            or not has_verified_two_factor(request, profile)
+        ):
             return False
         return True
 
@@ -143,7 +155,9 @@ class SecureAdminSite(admin.AdminSite):
     @method_decorator(csrf_protect)
     @method_decorator(sensitive_post_parameters())
     def login(self, request, extra_context=None):
-        if request.method == "GET" and request.user.is_authenticated and requires_password_change(request.user):
+        if request.method == "GET" and request.user.is_authenticated and (
+            requires_password_change(request.user) or requires_two_factor_setup(request.user)
+        ):
             return HttpResponseRedirect("/")
         if request.method == "GET" and self.has_permission(request):
             return HttpResponseRedirect(reverse("admin:index", current_app=self.name))
@@ -167,11 +181,13 @@ class SecureAdminSite(admin.AdminSite):
             user = form.get_user()
             _clear_login_throttle(username)
             profile = UserSecurityProfile.objects.filter(user_id=user.pk).first()
-            target = "/" if requires_password_change(user) else _admin_redirect(request, self.name)
+            needs_account_setup = requires_password_change(user) or requires_two_factor_setup(user, profile=profile)
+            target = "/" if needs_account_setup else _admin_redirect(request, self.name)
             if profile and profile.two_factor_enabled:
                 request.session[ADMIN_PENDING_USER_KEY] = user.pk
                 request.session[ADMIN_PENDING_SOURCE_KEY] = form.auth_source or AUTH_SOURCE_LOCAL
                 request.session[ADMIN_PENDING_NEXT_KEY] = target
+                request.session[ADMIN_PENDING_STAMP_KEY] = two_factor_challenge_stamp(user, profile)
                 request.session.set_expiry(300)
                 return HttpResponseRedirect(reverse("admin:login_2fa"))
             if form.auth_source == AUTH_SOURCE_LDAP:
@@ -228,11 +244,12 @@ class SecureAdminSite(admin.AdminSite):
             code = str(request.POST.get("code", "")).strip()
             step = None
             with transaction.atomic():
-                if not User.objects.select_for_update().filter(pk=user.pk, is_active=True, is_staff=True).exists():
+                user = User.objects.select_for_update().filter(pk=user.pk, is_active=True, is_staff=True).first()
+                profile = UserSecurityProfile.objects.select_for_update().filter(user_id=user.pk).first() if user else None
+                if profile is None or request.session.get(ADMIN_PENDING_STAMP_KEY) != two_factor_challenge_stamp(user, profile):
                     _clear_admin_pending(request)
                     return HttpResponseRedirect(reverse("admin:login"))
-                profile = UserSecurityProfile.objects.select_for_update().filter(user_id=user.pk).first()
-                if profile and profile.two_factor_enabled and profile.two_factor_secret_encrypted:
+                if profile.two_factor_enabled and profile.two_factor_secret_encrypted:
                     try:
                         secret = decrypt_secret(profile.two_factor_secret_encrypted)
                         candidate = totp_step_for_code(secret, code)
@@ -246,12 +263,13 @@ class SecureAdminSite(admin.AdminSite):
             if step is not None:
                 clear_two_factor_throttle(user.pk)
                 source = request.session.get(ADMIN_PENDING_SOURCE_KEY)
+                target = request.session.get(ADMIN_PENDING_NEXT_KEY) or reverse("admin:index", current_app=self.name)
                 if source == AUTH_SOURCE_LDAP:
                     auth_login(request, user, backend=LDAP_MODEL_BACKEND)
                 else:
                     auth_login(request, user)
                 request.session[ADMIN_2FA_VERIFIED_USER_KEY] = user.pk
-                target = request.session.get(ADMIN_PENDING_NEXT_KEY) or reverse("admin:index", current_app=self.name)
+                mark_two_factor_verified(request, profile)
                 if requires_password_change(user):
                     target = "/"
                 _clear_admin_pending(request)

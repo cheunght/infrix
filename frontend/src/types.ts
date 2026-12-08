@@ -40,6 +40,10 @@ export type SystemLocale = "zh-CN" | "en-US";
 export type CurrencyCode = "CNY" | "USD" | "EUR" | "GBP" | "JPY" | "HKD";
 export type DateFormat = "YYYY-MM-DD" | "DD/MM/YYYY" | "MM/DD/YYYY";
 export type SmtpSecurityMode = "none" | "starttls" | "ssl";
+export type WebhookProvider = "wecom" | "dingtalk" | "feishu" | "generic";
+export type AssetNoResetPolicy = "never" | "yearly" | "monthly";
+export type TwoFactorPolicy = "optional" | "admins" | "all_local";
+export type WebhookAlertKind = "maintenance" | "license" | "fault" | "inventory" | "spare";
 export type SystemSettingKey =
   | "email_digest_enabled"
   | "email_digest_people"
@@ -50,11 +54,23 @@ export type SystemSettingKey =
   | "default_locale"
   | "date_format"
   | "currency"
+  | "asset_no_auto_enabled"
+  | "asset_no_prefix"
+  | "asset_no_pattern"
+  | "asset_no_seq_digits"
+  | "asset_no_next_seq"
+  | "asset_no_reset_policy"
+  | "default_depreciation_years"
+  | "default_residual_rate"
+  | "default_rack_total_u"
   | "password_min_length"
   | "password_expiry_days"
   | "login_max_attempts"
   | "login_window_seconds"
   | "login_lock_seconds"
+  | "password_require_complexity"
+  | "two_factor_policy"
+  | "session_idle_timeout_minutes"
   | "smtp_enabled"
   | "smtp_host"
   | "smtp_port"
@@ -63,13 +79,19 @@ export type SystemSettingKey =
   | "smtp_from_email"
   | "smtp_from_name"
   | "smtp_timeout"
+  | "smtp_allow_insecure_tls"
   | "notify_maintenance"
   | "maintenance_expiry_days"
   | "notify_license_expiry"
   | "license_expiry_days"
   | "notify_open_faults"
   | "notify_overdue_inventory"
-  | "notify_low_spare_stock";
+  | "notify_low_spare_stock"
+  | "webhook_enabled"
+  | "webhook_provider"
+  | "webhook_timeout"
+  | "webhook_realtime_fault"
+  | "webhook_alert_kinds";
 export type SystemSettingOption = { value: string | number | boolean; label: string };
 export type SystemSettingDefinition = {
   key: SystemSettingKey;
@@ -90,11 +112,23 @@ export type SystemSettingsForm = {
   default_locale: SystemLocale;
   date_format: DateFormat;
   currency: CurrencyCode;
+  asset_no_auto_enabled: boolean;
+  asset_no_prefix: string;
+  asset_no_pattern: string;
+  asset_no_seq_digits: number;
+  asset_no_next_seq: number;
+  asset_no_reset_policy: AssetNoResetPolicy;
+  default_depreciation_years: number;
+  default_residual_rate: number;
+  default_rack_total_u: number;
   password_min_length: number;
   password_expiry_days: number;
   login_max_attempts: number;
   login_window_seconds: number;
   login_lock_seconds: number;
+  password_require_complexity: boolean;
+  two_factor_policy: TwoFactorPolicy;
+  session_idle_timeout_minutes: number;
   smtp_enabled: boolean;
   smtp_host: string;
   smtp_port: number;
@@ -104,6 +138,7 @@ export type SystemSettingsForm = {
   smtp_from_email: string;
   smtp_from_name: string;
   smtp_timeout: number;
+  smtp_allow_insecure_tls: boolean;
   notify_maintenance: boolean;
   maintenance_expiry_days: number;
   notify_license_expiry: boolean;
@@ -111,11 +146,25 @@ export type SystemSettingsForm = {
   notify_open_faults: boolean;
   notify_overdue_inventory: boolean;
   notify_low_spare_stock: boolean;
+  webhook_enabled: boolean;
+  webhook_provider: WebhookProvider;
+  webhook_timeout: number;
+  webhook_realtime_fault: boolean;
+  webhook_alert_kinds: WebhookAlertKind[];
+  webhook_url: string;
+  webhook_secret: string;
+  webhook_clear_url: boolean;
+  webhook_clear_secret: boolean;
 };
-export type SystemSettings = Omit<SystemSettingsForm, "smtp_password"> & {
+export type SystemSettings = Omit<
+  SystemSettingsForm,
+  "smtp_password" | "webhook_url" | "webhook_secret" | "webhook_clear_url" | "webhook_clear_secret"
+> & {
   /** Runtime timezone inherited from the operating system; not editable. */
   timezone: string;
   smtp_password_configured: boolean;
+  webhook_url_configured: boolean;
+  webhook_secret_configured: boolean;
 };
 
 export type GeneralSettings = {
@@ -124,6 +173,15 @@ export type GeneralSettings = {
   default_locale: SystemLocale;
   date_format: DateFormat;
   currency: CurrencyCode;
+  asset_no_auto_enabled: boolean;
+  asset_no_prefix: string;
+  asset_no_pattern: string;
+  asset_no_seq_digits: number;
+  asset_no_next_seq: number;
+  asset_no_reset_policy: AssetNoResetPolicy;
+  default_depreciation_years: number;
+  default_residual_rate: number;
+  default_rack_total_u: number;
 };
 
 export type SecuritySettings = {
@@ -132,6 +190,9 @@ export type SecuritySettings = {
   login_max_attempts: number;
   login_window_seconds: number;
   login_lock_seconds: number;
+  password_require_complexity: boolean;
+  two_factor_policy: TwoFactorPolicy;
+  session_idle_timeout_minutes: number;
 };
 
 export type SmtpSettings = {
@@ -143,6 +204,7 @@ export type SmtpSettings = {
   from_email: string;
   from_name: string;
   timeout: number;
+  allow_insecure_tls: boolean;
   password_configured: boolean;
 };
 
@@ -163,9 +225,20 @@ export type EmailDigestSettings = {
   application_url: string;
 };
 
+export type WebhookSettings = {
+  enabled: boolean;
+  provider: WebhookProvider;
+  timeout: number;
+  realtime_fault: boolean;
+  alert_kinds: WebhookAlertKind[];
+  url_configured: boolean;
+  secret_configured: boolean;
+};
+
 export type NotificationSettings = {
   in_app: InAppNotificationSettings;
   email_digest: EmailDigestSettings;
+  webhook: WebhookSettings;
 };
 
 export type RuntimeSettings = {
@@ -191,7 +264,41 @@ export type SystemSettingsPatch = {
   notifications?: {
     in_app?: Partial<InAppNotificationSettings>;
     email_digest?: Partial<EmailDigestSettings>;
+    webhook?: Partial<Omit<WebhookSettings, "url_configured" | "secret_configured">> & {
+      url?: string;
+      secret?: string;
+      clear_url?: boolean;
+      clear_secret?: boolean;
+    };
   };
+};
+
+export type AssetNextNoResponse = {
+  enabled: boolean;
+  prefix: string;
+  pattern: string;
+  seq_digits: number;
+  next_seq: number;
+  previews: string[];
+};
+
+export type AssetBatchCreateResultItem = {
+  index: number;
+  id: number | null;
+  asset_no: string;
+  name: string;
+  serial_number: string;
+  success: boolean;
+  code: string;
+  reason: string;
+};
+
+export type AssetBatchCreateResponse = {
+  requested: number;
+  succeeded: number;
+  failed: number;
+  results: AssetBatchCreateResultItem[];
+  created_assets: Asset[];
 };
 
 export type BackupEntry = {
@@ -1230,7 +1337,7 @@ export type Rack = { revision?: number;
   free_u?: number | null;
   reserved_u?: number | null;
   reservations?: RackUnitReservation[];
-  allocations: Array<{ asset: number; start_u: number; end_u: number; units: number; asset_no: string; asset_name: string; device_type_name?: string | null; device_type_color?: string | null; manufacturer_name?: string | null; model_name?: string | null; serial_number?: string | null; status: string }>;
+  allocations: Array<{ asset: number; asset_revision: number; start_u: number; end_u: number; units: number; asset_no: string; asset_name: string; device_type_name?: string | null; device_type_color?: string | null; manufacturer_name?: string | null; model_name?: string | null; serial_number?: string | null; status: string }>;
 };
 export type ServerRoom = { revision?: number; id: number; data_center: number; data_center_name: string; name: string; is_active: boolean; owner_name?: string; contact_phone?: string; notes?: string; racks_count: number; assets_count: number | null; created_at?: string; updated_at?: string };
 export type FacilitySummary = {

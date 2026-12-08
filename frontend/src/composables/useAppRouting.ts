@@ -257,10 +257,10 @@ export function useAppRouting(options: UseAppRoutingOptions) {
       settingsSection.value = route.meta.settingsSection || "system";
       if (settingsSection.value === "system") {
         const requestedTab = routeQueryValue("tab");
-        systemSettingsTab.value = requestedTab === "security" || requestedTab === "smtp" || requestedTab === "notifications" || requestedTab === "branding"
+        systemSettingsTab.value = requestedTab === "security" || requestedTab === "smtp" || requestedTab === "notifications" || requestedTab === "delivery" || requestedTab === "branding"
           ? requestedTab
           : "general";
-        if (hasQueryKey("tab") && requestedTab !== "general" && requestedTab !== "security" && requestedTab !== "smtp" && requestedTab !== "notifications" && requestedTab !== "branding") {
+        if (hasQueryKey("tab") && requestedTab !== "general" && requestedTab !== "security" && requestedTab !== "smtp" && requestedTab !== "notifications" && requestedTab !== "delivery" && requestedTab !== "branding") {
           queryKeysToClear.push("tab");
         }
       } else if (settingsSection.value === "organization") {
@@ -641,7 +641,7 @@ export function useAppRouting(options: UseAppRoutingOptions) {
 
   function changeSystemSettingsTab(value: string) {
     if (!canUseSystemSettings("settings.view")) return;
-    if (value !== "general" && value !== "security" && value !== "smtp" && value !== "notifications" && value !== "branding") return;
+    if (value !== "general" && value !== "security" && value !== "smtp" && value !== "notifications" && value !== "delivery" && value !== "branding") return;
     systemSettingsTab.value = value;
     navigateToRoute(routeForPage("settings", {
       settingsSection: "system",

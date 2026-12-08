@@ -3,8 +3,14 @@ set -Eeuo pipefail
 IFS=$'\n\t'
 upgrade_background_units=()
 
-resume_background_after_setup_failure() {
+resume_services_after_setup_failure() {
   [[ "${upgrade_mutation_started:-0}" == 0 ]] || return 0
+  if [[ "${upgrade_socket_was_active:-0}" == 1 ]]; then
+    systemctl start infrix.socket >&2 2>/dev/null || true
+  fi
+  if [[ "${upgrade_service_was_active:-0}" == 1 ]]; then
+    systemctl start infrix >&2 2>/dev/null || true
+  fi
   local background_unit
   for background_unit in "${upgrade_background_units[@]:-}"; do
     [[ -n "$background_unit" ]] || continue
@@ -18,10 +24,7 @@ log() {
 
 fail() {
   echo "错误：$*" >&2
-  if [[ "${upgrade_service_was_active:-0}" == 1 && "${upgrade_mutation_started:-0}" == 0 ]]; then
-    systemctl start infrix >&2 2>/dev/null || true
-  fi
-  resume_background_after_setup_failure
+  resume_services_after_setup_failure
   exit 1
 }
 
@@ -33,10 +36,7 @@ on_error() {
   if [[ -n "${upgrade_backup_file:-}" && -s "${upgrade_backup_file:-}" ]]; then
     echo "升级前数据库备份仍保留：$upgrade_backup_file" >&2
   fi
-  if [[ "${upgrade_service_was_active:-0}" -eq 1 && "${upgrade_mutation_started:-0}" -eq 0 ]]; then
-    systemctl start infrix >&2 2>/dev/null || true
-  fi
-  resume_background_after_setup_failure
+  resume_services_after_setup_failure
 }
 trap 'on_error "$LINENO"' ERR
 
@@ -105,6 +105,7 @@ BACKUP_DIR="${BACKUP_DIR:-/var/backups/infrix}"
 INFRIX_BACKUP_DIR="${INFRIX_BACKUP_DIR:-/var/lib/infrix/backups}"
 INFRIX_MAINTENANCE_DIR="${INFRIX_MAINTENANCE_DIR:-/var/lib/infrix/maintenance}"
 SYSTEMD_UNIT_FILE="${SYSTEMD_UNIT_FILE:-/etc/systemd/system/infrix.service}"
+SYSTEMD_SOCKET_FILE="${SYSTEMD_UNIT_FILE%/*}/infrix.socket"
 DIGEST_SERVICE_UNIT_FILE="${DIGEST_SERVICE_UNIT_FILE:-/etc/systemd/system/infrix-notification-digest.service}"
 DIGEST_TIMER_UNIT_FILE="${DIGEST_TIMER_UNIT_FILE:-/etc/systemd/system/infrix-notification-digest.timer}"
 INSTALL_MODE="${INSTALL_MODE:-auto}"
@@ -278,7 +279,7 @@ load_environment() {
 
 if [[ "$PREFLIGHT_ONLY" == 0 ]]; then
   "$safety_python_bin" -I - "$ENV_FILE" "$SOURCE_DIR" "$APP_DIR" "$BACKUP_DIR" \
-    "$NGINX_CONF_FILE" "$SYSTEMD_UNIT_FILE" "$DIGEST_SERVICE_UNIT_FILE" "$DIGEST_TIMER_UNIT_FILE" <<'PYROOT' || \
+    "$NGINX_CONF_FILE" "$SYSTEMD_UNIT_FILE" "$SYSTEMD_SOCKET_FILE" "$DIGEST_SERVICE_UNIT_FILE" "$DIGEST_TIMER_UNIT_FILE" <<'PYROOT' || \
     fail "配置路径必须由 root 控制，旧安装请从单独的源码目录执行升级。"
 import os
 from pathlib import Path
@@ -646,7 +647,8 @@ sql_literal() {
 }
 
 stop_existing_service_for_upgrade() {
-  [[ ( "$INSTALL_MODE" == "upgrade" || "$resume_phase" == database-ready ) && -f "$SYSTEMD_UNIT_FILE" ]] || return 0
+  [[ "$INSTALL_MODE" == "upgrade" || "$resume_phase" == database-ready ]] || return 0
+  [[ -f "$SYSTEMD_UNIT_FILE" || -f "$SYSTEMD_SOCKET_FILE" ]] || return 0
   if systemctl cat infrix-worker.service >/dev/null 2>&1; then
     systemctl disable --now infrix-worker.service || fail "无法停用旧任务服务，升级已停止。"
   fi
@@ -661,16 +663,16 @@ stop_existing_service_for_upgrade() {
   done
   if systemctl is-active --quiet infrix; then
     upgrade_service_was_active=1
+  fi
+  # Stop socket activation too so requests cannot start Gunicorn during migrations.
+  if systemctl is-active --quiet infrix.socket; then
+    upgrade_socket_was_active=1
+    log "停止 Infrix 服务及监听端口，准备升级。"
+    systemctl stop infrix.socket infrix.service || fail "无法停止 Infrix 服务及监听端口，升级已停止。"
+  elif [[ "${upgrade_service_was_active:-0}" == 1 ]]; then
     log "停止 Infrix 服务，避免升级期间继续使用旧代码。"
     systemctl stop infrix || fail "无法停止现有 Infrix 服务，升级已停止。"
   fi
-}
-
-restart_service_after_upgrade_setup_failure() {
-  if [[ "${upgrade_service_was_active:-0}" -eq 1 && "${upgrade_mutation_started:-0}" -eq 0 ]]; then
-    systemctl start infrix >/dev/null 2>&1 || true
-  fi
-  resume_background_after_setup_failure
 }
 
 # Keep database secrets out of client arguments and subprocess environments.
@@ -771,7 +773,6 @@ backup_existing_database() {
     elif command -v mysqldump >/dev/null 2>&1; then
       dump_binary="mysqldump"
     else
-      restart_service_after_upgrade_setup_failure
       fail "未找到 mariadb-dump 或 mysqldump，无法在升级前创建数据库备份。"
     fi
     backup_file="$BACKUP_DIR/database-${timestamp}.sql"
@@ -780,20 +781,17 @@ backup_existing_database() {
       --protocol=tcp -h "$DB_HOST" -P "$DB_PORT" -u "$DB_USER" \
       --single-transaction --quick --triggers --hex-blob "$DB_NAME" > "$temporary_file"; then
       rm -f -- "$temporary_file"
-      restart_service_after_upgrade_setup_failure
       fail "升级前数据库备份失败，未修改应用代码或数据库。"
     fi
   else
     sqlite_database="$sqlite_source"
     if [[ ! -f "$sqlite_database" ]]; then
-      restart_service_after_upgrade_setup_failure
       fail "升级要求已有 SQLite 数据库：$sqlite_database"
     fi
     backup_file="$BACKUP_DIR/database-${timestamp}.sqlite3"
     temporary_file="${backup_file}.tmp"
     if ! cp -a -- "$sqlite_database" "$temporary_file"; then
       rm -f -- "$temporary_file"
-      restart_service_after_upgrade_setup_failure
       fail "升级前 SQLite 数据库备份失败，未修改应用代码或数据库。"
     fi
   fi
@@ -978,9 +976,45 @@ fi
 log "准备新版本依赖和静态资源：${prepare_dir}（此阶段不停止 Infrix）"
 install -m 644 "$SOURCE_DIR/backend/requirements.txt" "$prepare_dir/requirements.txt"
 install -m 644 "$SOURCE_DIR/backend/requirements.lock" "$prepare_dir/requirements.lock"
+wheel_cache_dir="/var/cache/infrix/wheels"
+install -d -m 755 -o root -g root /var/cache/infrix
+install -d -m 700 -o "$build_user" -g "$build_user" "$wheel_cache_dir"
+pip_timeout="${PIP_TIMEOUT:-60}"
+pip_retries="${PIP_RETRIES:-5}"
 run_build "$PYTHON_BIN" -m venv "$prepare_dir/venv"
-run_build "$prepare_dir/venv/bin/python" -m pip wheel \
-  --wheel-dir "$prepare_dir/wheels" -r "$prepare_dir/requirements.txt"
+prepare_python_wheels() {
+  local extra_args=(--wheel-dir "$prepare_dir/wheels" --find-links "$wheel_cache_dir" -r "$prepare_dir/requirements.txt")
+  if run_build "$prepare_dir/venv/bin/python" -m pip wheel --no-index "${extra_args[@]}" >/dev/null 2>&1; then
+    log "已从本机缓存复用全部 Python 依赖包：$wheel_cache_dir"
+    return 0
+  fi
+  rm -rf -- "$prepare_dir/wheels"
+  local candidates=()
+  if [[ -n "${PIP_INDEX_URL:-}" ]]; then
+    candidates+=("$PIP_INDEX_URL")
+  else
+    candidates+=(
+      "https://pypi.tuna.tsinghua.edu.cn/simple"
+      "https://mirrors.aliyun.com/pypi/simple/"
+      "https://pypi.org/simple"
+    )
+  fi
+  local index_url=""
+  for index_url in "${candidates[@]}"; do
+    log "正在准备 Python 依赖包（源：${index_url}，超时 ${pip_timeout}s，重试 ${pip_retries} 次）"
+    if run_build "$prepare_dir/venv/bin/python" -m pip wheel \
+      --timeout "$pip_timeout" --retries "$pip_retries" \
+      --index-url "$index_url" "${extra_args[@]}"; then
+      rsync -a "$prepare_dir/wheels/" "$wheel_cache_dir/"
+      chown -hR "$build_user":"$build_user" "$wheel_cache_dir"
+      return 0
+    fi
+    rm -rf -- "$prepare_dir/wheels"
+    log "警告：从 ${index_url} 获取 Python 依赖失败，尝试下一个镜像源…"
+  done
+  fail "无法下载 Python 依赖包，请检查网络连通性或通过 PIP_INDEX_URL 指定可用 PyPI 镜像源。"
+}
+prepare_python_wheels
 mkdir "$prepare_dir/frontend"
 if [[ "$prebuilt_frontend" == 1 ]]; then
   mkdir "$prepare_dir/frontend/dist"
@@ -990,7 +1024,11 @@ else
   chown -hR "$build_user" "$prepare_dir/frontend"
   (
     cd "$prepare_dir/frontend"
-    run_build npm ci --no-audit --no-fund
+    if [[ -n "${NPM_CONFIG_REGISTRY:-}" ]]; then
+      run_build env NPM_CONFIG_REGISTRY="$NPM_CONFIG_REGISTRY" npm ci --no-audit --no-fund
+    else
+      run_build npm ci --no-audit --no-fund
+    fi
     run_build npm run build
   )
 fi
@@ -1210,10 +1248,21 @@ maintenance_drain="${INFRIX_MAINTENANCE_DRAIN_SECONDS:-60}"
 gunicorn_grace=$((maintenance_drain + 15))
 systemd_stop_timeout=$((gunicorn_grace + 15))
 log "写入 systemd 服务"
+cat > "$SYSTEMD_SOCKET_FILE" <<EOF
+[Unit]
+Description=Infrix loopback listener
+
+[Socket]
+ListenStream=127.0.0.1:8001
+
+[Install]
+WantedBy=sockets.target
+EOF
 cat > "$SYSTEMD_UNIT_FILE" <<EOF
 [Unit]
 Description=Infrix Django API
-After=network-online.target mariadb.service
+Requires=infrix.socket
+After=infrix.socket network-online.target mariadb.service
 Wants=network-online.target
 
 [Service]
@@ -1222,7 +1271,9 @@ User=$APP_USER
 Group=$APP_GROUP
 WorkingDirectory=$APP_DIR/backend
 EnvironmentFile=$ENV_FILE
+Sockets=infrix.socket
 ExecStart=$APP_DIR/backend/.venv/bin/gunicorn config.wsgi:application --bind 127.0.0.1:8001 --workers $GUNICORN_WORKERS --timeout 120 --graceful-timeout $gunicorn_grace
+KillMode=mixed
 TimeoutStopSec=$systemd_stop_timeout
 Restart=always
 RestartSec=5
@@ -1237,7 +1288,7 @@ Environment=PYTHONDONTWRITEBYTECODE=1
 [Install]
 WantedBy=multi-user.target
 EOF
-chmod 644 "$SYSTEMD_UNIT_FILE"
+chmod 644 "$SYSTEMD_UNIT_FILE" "$SYSTEMD_SOCKET_FILE"
 
 log "写入每日邮件摘要定时任务"
 cat > "$DIGEST_SERVICE_UNIT_FILE" <<EOF
@@ -1533,6 +1584,7 @@ configure_selinux_for_reverse_proxy
 log "启动服务"
 rm -f /etc/systemd/system/infrix-worker.service
 systemctl daemon-reload
+systemctl enable --now infrix.socket
 systemctl enable infrix
 systemctl enable --now nginx
 service_ready=0

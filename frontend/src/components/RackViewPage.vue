@@ -293,7 +293,7 @@ function deleteCurrentRack() {
               <template #dropdown><el-dropdown-menu>
                 <el-dropdown-item v-if="can('racks.view') && !comparison.selecting.value" @click="comparison.enter">{{ t('rackCompare.title') }}</el-dropdown-item>
                 <el-dropdown-item :disabled="!planningRackIds.length" @click="planning.open">{{ t('rackPlan.title') }}</el-dropdown-item>
-                <el-dropdown-item v-if="can('racks.view') || can('racks.export')" :disabled="exportingRackLayout" divided @click="showExportDialog = true">{{ t(exportingRackLayout ? 'rack.exportingLayout' : 'rack.exportLayout') }}</el-dropdown-item>
+                <el-dropdown-item v-if="can('racks.export')" :disabled="exportingRackLayout" divided @click="showExportDialog = true">{{ t(exportingRackLayout ? 'rack.exportingLayout' : 'rack.exportLayout') }}</el-dropdown-item>
               </el-dropdown-menu></template>
             </el-dropdown>
           </template>

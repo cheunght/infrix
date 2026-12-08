@@ -322,7 +322,7 @@ function triggerDisableNow() {
 
       <div v-if="failedResults.length" class="person-assets-drawer__failures">
         <el-table :data="failedResults" size="small" table-layout="fixed">
-          <el-table-column prop="asset_no" :label="t('asset.assetNo')" width="150" show-overflow-tooltip />
+          <el-table-column prop="asset_no" :label="t('asset.code')" width="150" show-overflow-tooltip />
           <el-table-column prop="reason" :label="t('common.reason')" min-width="220" show-overflow-tooltip />
         </el-table>
       </div>
@@ -390,7 +390,7 @@ function triggerDisableNow() {
             width="42"
             :selectable="rowSelectable"
           />
-          <el-table-column :label="t('asset.assetNo')" min-width="170">
+          <el-table-column :label="t('asset.code')" min-width="170">
             <template #default="{ row }">
               <div class="person-assets-drawer__asset-cell">
                 <el-button

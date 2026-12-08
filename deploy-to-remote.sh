@@ -134,5 +134,19 @@ rsync -az --delete --progress \
   --exclude='*.pem' \
   "$PROJECT_ROOT/" "$HOST:$REMOTE_SRC/"
 
+REMOTE_ENV_ARGS="SOURCE_DIR=$REMOTE_SRC_QUOTED APP_DIR=/opt/infrix"
+if [[ -n "${PIP_INDEX_URL:-}" ]]; then
+  REMOTE_ENV_ARGS+=" PIP_INDEX_URL=$(shell_quote "$PIP_INDEX_URL")"
+fi
+if [[ -n "${PIP_TIMEOUT:-}" ]]; then
+  REMOTE_ENV_ARGS+=" PIP_TIMEOUT=$(shell_quote "$PIP_TIMEOUT")"
+fi
+if [[ -n "${PIP_RETRIES:-}" ]]; then
+  REMOTE_ENV_ARGS+=" PIP_RETRIES=$(shell_quote "$PIP_RETRIES")"
+fi
+if [[ -n "${NPM_CONFIG_REGISTRY:-}" ]]; then
+  REMOTE_ENV_ARGS+=" NPM_CONFIG_REGISTRY=$(shell_quote "$NPM_CONFIG_REGISTRY")"
+fi
+
 ssh "${SSH_TTY[@]}" "$HOST" \
-  "cd -- $REMOTE_SRC_QUOTED && $SUDO_COMMAND env SOURCE_DIR=$REMOTE_SRC_QUOTED APP_DIR=/opt/infrix bash deploy/install.sh$INSTALL_ARGS"
+  "cd -- $REMOTE_SRC_QUOTED && $SUDO_COMMAND env $REMOTE_ENV_ARGS bash deploy/install.sh$INSTALL_ARGS"

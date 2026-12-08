@@ -18,6 +18,7 @@ import ResourceState from "./ResourceState.vue";
 import ActionDialogShell from "./ActionDialogShell.vue";
 import TableIconButton from "./TableIconButton.vue";
 import AssetQrDialog from "./AssetQrDialog.vue";
+import AssetBatchCreateDialog from "./AssetBatchCreateDialog.vue";
 import AssetCustomReportDialog from "./AssetCustomReportDialog.vue";
 import BulkEditAssetDialog from "./BulkEditAssetDialog.vue";
 import DynamicFieldDisplay from "./fields/DynamicFieldDisplay.vue";
@@ -115,6 +116,7 @@ const assetTableRef = ref<{
 } | null>(null);
 const showQrDialog = ref(false);
 const qrDialogAssets = ref<Asset[]>([]);
+const showBatchCreateDialog = ref(false);
 const showReportDialog = ref(false);
 const reportDialogScope = ref<"filtered" | "selected">("filtered");
 
@@ -607,7 +609,7 @@ const assetColumnMinWidths: Record<string, number> = {
   maintenance_expiry_date: 128,
   maintenance_provider: 148,
 };
-const assetColumnWidths: Record<string, number> = { status: 96 };
+const assetColumnWidths: Record<string, number> = { status: 90, manufacturer: 140 };
 
 function assetColumnMinWidth(column: { key: string; width?: number }): number {
   return column.width || assetColumnMinWidths[column.key] || 120;
@@ -813,6 +815,23 @@ async function openAllQrDialog() {
   qrDialogAssets.value = allAssets;
   showQrDialog.value = true;
 }
+
+function openBatchCreateDialog() {
+  if (!can("assets.manage")) return;
+  showBatchCreateDialog.value = true;
+}
+
+async function handleBatchCreateCompleted(response: import("../types").AssetBatchCreateResponse) {
+  if (response.succeeded > 0) {
+    await refreshAssetList();
+  }
+}
+
+function openBatchCreatedLabels(createdAssets: Asset[]) {
+  if (!createdAssets.length) return;
+  qrDialogAssets.value = createdAssets;
+  showQrDialog.value = true;
+}
 </script>
 
 <template>
@@ -999,6 +1018,9 @@ async function openAllQrDialog() {
                   </el-button>
                   <template #dropdown>
                     <el-dropdown-menu>
+                      <el-dropdown-item v-if="can('assets.manage')" :icon="CopyDocument" @click="openBatchCreateDialog">
+                        {{ t('assetBatchCreate.menuAction') }}
+                      </el-dropdown-item>
                       <el-dropdown-item v-if="can('assets.manage')" :icon="Upload" @click="openImportDialog">
                         {{ t('common.import') }}
                       </el-dropdown-item>
@@ -1098,7 +1120,7 @@ async function openAllQrDialog() {
               :min-width="assetColumnMinWidth(column)"
               :class-name="column.key === 'status' ? 'asset-ledger-status-cell' : undefined"
               :fixed="column.key === 'name' ? 'left' : undefined"
-              :show-overflow-tooltip="!['name', 'status'].includes(column.key) && !column.dynamic"
+              :show-overflow-tooltip="column.key !== 'name' && !column.dynamic"
               :sortable="assetSortFieldForColumn(column.key) ? 'custom' : false"
             >
               <template #header><span>{{ assetColumnLabel(column) }}</span></template>
@@ -1428,8 +1450,17 @@ async function openAllQrDialog() {
     @unknown="handleBulkEditUnknown"
   />
   <AssetQrDialog v-model="showQrDialog" :assets="qrDialogAssets" />
+  <AssetBatchCreateDialog
+    v-model="showBatchCreateDialog"
+    :request="context.request"
+    @completed="handleBatchCreateCompleted"
+    @print-labels="openBatchCreatedLabels"
+  />
   <AssetCustomReportDialog
+    v-if="can('assets.export')"
+    :key="context.currentAccountId?.value"
     v-model="showReportDialog"
+    :account-id="context.currentAccountId?.value"
     :request="context.request"
     :exporting="exportingAssets"
     :total-filtered-count="assetCount"

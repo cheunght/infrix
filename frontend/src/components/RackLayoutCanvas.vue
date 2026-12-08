@@ -239,6 +239,8 @@ function canDragAllocation(rack: Rack, allocation: RackAllocationItem): boolean 
     !rack.occupancy_restricted &&
     rack.status === "in_use" &&
     rack.is_active !== false &&
+    Number.isSafeInteger(allocation.asset_revision) &&
+    allocation.asset_revision > 0 &&
     allocation.status !== "retired" &&
     !operations.busy.value,
   );
@@ -251,11 +253,12 @@ function isRangeAvailableForDrag(
   endU: number,
 ): boolean {
   if (startU < 1 || endU > rack.total_u || startU > endU) return false;
+  const rackWithoutMoving = { ...rack, allocations: rack.allocations.filter((item) => item.asset !== movingAssetId) };
   for (let u = startU; u <= endU; u += 1) {
-    if (rackGapUnavailable(rack, u)) return false;
+    if (rackGapUnavailable(rackWithoutMoving, u)) return false;
   }
-  const hitsAllocation = rack.allocations.some(
-    (other) => other.asset !== movingAssetId && startU <= other.end_u && endU >= other.start_u,
+  const hitsAllocation = rackWithoutMoving.allocations.some(
+    (other) => startU <= other.end_u && endU >= other.start_u,
   );
   if (hitsAllocation) return false;
   const hitsReservation = (rack.reservations || []).some(
@@ -279,6 +282,7 @@ function cleanupDragListeners() {
 function cancelDrag() {
   cleanupDragListeners();
   dragState.value = null;
+  suppressNextClick = false;
 }
 
 function handleDragKeydown(event: KeyboardEvent) {
@@ -354,6 +358,7 @@ function handleDragPointerUp(event: PointerEvent) {
   void operations?.quickAdjust(
     state.rackId,
     state.allocation.asset,
+    state.allocation.asset_revision,
     state.targetStartU,
     state.targetEndU,
   );
@@ -370,7 +375,7 @@ function onDevicePointerDown(
   rack: Rack,
   allocation: RackAllocationItem,
 ) {
-  if (event.button !== 0 || !canDragAllocation(rack, allocation)) return;
+  if (event.button !== 0 || dragState.value || !canDragAllocation(rack, allocation)) return;
   const slotArea = (event.currentTarget as HTMLElement | null)?.closest<HTMLElement>(".rack-slot-area");
   const areaHeight = slotArea?.getBoundingClientRect().height || 0;
   const computedRowHeight = areaHeight > 0
@@ -381,7 +386,7 @@ function onDevicePointerDown(
   dragState.value = {
     rackId: rack.id,
     rack,
-    allocation,
+    allocation: { ...allocation },
     pointerId: event.pointerId,
     startY: event.clientY,
     rowHeight: computedRowHeight,
@@ -410,6 +415,11 @@ function handleDeviceClick(rack: Rack, allocation: RackAllocationItem) {
     void openRackAssetDetail(allocation.asset, rack.id);
   }
 }
+
+watch(
+  () => canvasRacks.value.map((rack) => rack.id).join(","),
+  cancelDrag,
+);
 
 onBeforeUnmount(() => {
   cleanupDragListeners();

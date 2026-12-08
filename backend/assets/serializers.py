@@ -16,7 +16,7 @@ from typing import Any
 import json
 import re
 from .asset_retention import active_asset_for_update
-from .models import AssetModel, AuditLog, Asset, AssetAssignmentEvent, AssetCustomValue, AssetDisposal, AssetNetworkAddress, AssetTag, Attachment, CustomField, CustomFieldOption, CustomFieldSet, CustomFieldSetItem, DataCenter, Department, DeviceType, DirectoryIdentity, FaultEvent, InventoryItem, InventoryTask, MaintenanceContract, Manufacturer, NotificationDelivery, Person, PersonalAccessToken, ProcurementRecord, Rack, RackUnitAllocation, RepairPartUsage, RepairRecord, ServerRoom, SoftwareLicense, SparePart, SparePartCategory, SpareStock, SpareStockTransaction, SystemSetting, Tag, UserSecurityProfile, DEFAULT_ASSET_STATUS_CHOICES, SYSTEM_CURRENCY_CHOICES, SYSTEM_DATE_FORMAT_CHOICES, SYSTEM_LOCALE_CHOICES, SMTP_SECURITY_MODE_CHOICES
+from .models import AssetModel, AuditLog, Asset, AssetAssignmentEvent, AssetCustomValue, AssetDisposal, AssetNetworkAddress, AssetTag, Attachment, CustomField, CustomFieldOption, CustomFieldSet, CustomFieldSetItem, DataCenter, Department, DeviceType, DirectoryIdentity, FaultEvent, InventoryItem, InventoryTask, MaintenanceContract, Manufacturer, NotificationDelivery, Person, PersonalAccessToken, ProcurementRecord, Rack, RackUnitAllocation, RepairPartUsage, RepairRecord, ServerRoom, SoftwareLicense, SparePart, SparePartCategory, SpareStock, SpareStockTransaction, SystemSetting, Tag, UserSecurityProfile, ASSET_NO_RESET_POLICY_CHOICES, DEFAULT_ASSET_STATUS_CHOICES, SYSTEM_CURRENCY_CHOICES, SYSTEM_DATE_FORMAT_CHOICES, SYSTEM_LOCALE_CHOICES, SMTP_SECURITY_MODE_CHOICES, TWO_FACTOR_POLICY_CHOICES, WEBHOOK_ALERT_KIND_VALUES, WEBHOOK_PROVIDER_CHOICES
 from .inventory_writes import inventory_task_can_delete, validate_inventory_resolution_request
 from .fieldsets import (
     fieldset_items_queryset,
@@ -272,6 +272,11 @@ class ApiTokenSerializer(serializers.ModelSerializer):
             return "revoked"
         if obj.expires_at is not None and obj.expires_at < django_timezone.now().date():
             return "expired"
+        profile = self.context.get("required_two_factor_profile")
+        if profile is not None:
+            from .account_policy import token_matches_two_factor_enrollment
+            if not token_matches_two_factor_enrollment(obj, profile):
+                return "renewal_required"
         return "active"
 
     class Meta:
@@ -333,6 +338,15 @@ class SystemSettingsGeneralSerializer(_StrictSettingsSerializer):
     default_locale = serializers.CharField(read_only=True)
     date_format = serializers.CharField(read_only=True)
     currency = serializers.CharField(read_only=True)
+    asset_no_auto_enabled = serializers.BooleanField(read_only=True)
+    asset_no_prefix = serializers.CharField(read_only=True, allow_blank=True)
+    asset_no_pattern = serializers.CharField(read_only=True, allow_blank=True)
+    asset_no_seq_digits = serializers.IntegerField(read_only=True)
+    asset_no_next_seq = serializers.IntegerField(read_only=True)
+    asset_no_reset_policy = serializers.CharField(read_only=True)
+    default_depreciation_years = serializers.IntegerField(read_only=True)
+    default_residual_rate = serializers.IntegerField(read_only=True)
+    default_rack_total_u = serializers.IntegerField(read_only=True)
 
 
 class SystemSettingsSecuritySerializer(_StrictSettingsSerializer):
@@ -341,6 +355,9 @@ class SystemSettingsSecuritySerializer(_StrictSettingsSerializer):
     login_max_attempts = serializers.IntegerField(read_only=True)
     login_window_seconds = serializers.IntegerField(read_only=True)
     login_lock_seconds = serializers.IntegerField(read_only=True)
+    password_require_complexity = serializers.BooleanField(read_only=True)
+    two_factor_policy = serializers.CharField(read_only=True)
+    session_idle_timeout_minutes = serializers.IntegerField(read_only=True)
 
 
 class SystemSettingsSmtpSerializer(_StrictSettingsSerializer):
@@ -352,6 +369,7 @@ class SystemSettingsSmtpSerializer(_StrictSettingsSerializer):
     from_email = serializers.CharField(read_only=True, allow_blank=True)
     from_name = serializers.CharField(read_only=True, allow_blank=True)
     timeout = serializers.IntegerField(read_only=True)
+    allow_insecure_tls = serializers.BooleanField(read_only=True)
     password_configured = serializers.BooleanField(read_only=True)
 
 
@@ -372,9 +390,20 @@ class SystemSettingsEmailDigestSerializer(_StrictSettingsSerializer):
     application_url = serializers.CharField(read_only=True, allow_blank=True)
 
 
+class SystemSettingsWebhookSerializer(_StrictSettingsSerializer):
+    enabled = serializers.BooleanField(read_only=True)
+    provider = serializers.CharField(read_only=True)
+    timeout = serializers.IntegerField(read_only=True)
+    realtime_fault = serializers.BooleanField(read_only=True)
+    alert_kinds = serializers.ListField(child=serializers.CharField(), read_only=True)
+    url_configured = serializers.BooleanField(read_only=True)
+    secret_configured = serializers.BooleanField(read_only=True)
+
+
 class SystemSettingsNotificationsSerializer(_StrictSettingsSerializer):
     in_app = SystemSettingsInAppNotificationSerializer(read_only=True)
     email_digest = SystemSettingsEmailDigestSerializer(read_only=True)
+    webhook = SystemSettingsWebhookSerializer(read_only=True)
 
 
 class SystemSettingsRuntimeSerializer(_StrictSettingsSerializer):
@@ -405,6 +434,15 @@ class SystemSettingsGeneralPatchSerializer(_StrictSettingsSerializer):
     default_locale = serializers.ChoiceField(choices=SYSTEM_LOCALE_CHOICES, required=False)
     date_format = serializers.ChoiceField(choices=SYSTEM_DATE_FORMAT_CHOICES, required=False)
     currency = serializers.ChoiceField(choices=SYSTEM_CURRENCY_CHOICES, required=False)
+    asset_no_auto_enabled = serializers.BooleanField(required=False)
+    asset_no_prefix = serializers.CharField(required=False, allow_blank=True, max_length=24)
+    asset_no_pattern = serializers.CharField(required=False, allow_blank=True, max_length=80)
+    asset_no_seq_digits = serializers.IntegerField(required=False, min_value=2, max_value=8)
+    asset_no_next_seq = serializers.IntegerField(required=False, min_value=1, max_value=99999999)
+    asset_no_reset_policy = serializers.ChoiceField(choices=ASSET_NO_RESET_POLICY_CHOICES, required=False)
+    default_depreciation_years = serializers.IntegerField(required=False, min_value=1, max_value=50)
+    default_residual_rate = serializers.IntegerField(required=False, min_value=0, max_value=50)
+    default_rack_total_u = serializers.IntegerField(required=False, min_value=1, max_value=60)
 
 
 class SystemSettingsSecurityPatchSerializer(_StrictSettingsSerializer):
@@ -413,6 +451,9 @@ class SystemSettingsSecurityPatchSerializer(_StrictSettingsSerializer):
     login_max_attempts = serializers.IntegerField(required=False, min_value=1, max_value=100)
     login_window_seconds = serializers.IntegerField(required=False, min_value=1, max_value=86400)
     login_lock_seconds = serializers.IntegerField(required=False, min_value=1, max_value=86400)
+    password_require_complexity = serializers.BooleanField(required=False)
+    two_factor_policy = serializers.ChoiceField(choices=TWO_FACTOR_POLICY_CHOICES, required=False)
+    session_idle_timeout_minutes = serializers.IntegerField(required=False, min_value=0, max_value=1440)
 
 
 class SystemSettingsSmtpPatchSerializer(_StrictSettingsSerializer):
@@ -425,6 +466,7 @@ class SystemSettingsSmtpPatchSerializer(_StrictSettingsSerializer):
     from_email = serializers.EmailField(required=False, allow_blank=True, max_length=254)
     from_name = serializers.CharField(required=False, allow_blank=True, max_length=150)
     timeout = serializers.IntegerField(required=False, min_value=1, max_value=120)
+    allow_insecure_tls = serializers.BooleanField(required=False)
 
     def validate(self, attrs):
         attrs = super().validate(attrs)
@@ -504,9 +546,29 @@ class SystemSettingsEmailDigestPatchSerializer(_StrictSettingsSerializer):
         return value.rstrip("/")
 
 
+class SystemSettingsWebhookPatchSerializer(_StrictSettingsSerializer):
+    enabled = serializers.BooleanField(required=False)
+    provider = serializers.ChoiceField(choices=WEBHOOK_PROVIDER_CHOICES, required=False)
+    timeout = serializers.IntegerField(required=False, min_value=3, max_value=30)
+    realtime_fault = serializers.BooleanField(required=False)
+    alert_kinds = serializers.ListField(
+        child=serializers.ChoiceField(choices=[(item, item) for item in WEBHOOK_ALERT_KIND_VALUES]),
+        required=False,
+        allow_empty=True,
+    )
+    url = serializers.CharField(required=False, allow_blank=True, max_length=1000, trim_whitespace=False, write_only=True)
+    secret = serializers.CharField(required=False, allow_blank=True, max_length=256, trim_whitespace=False, write_only=True)
+    clear_url = serializers.BooleanField(required=False, default=False, write_only=True)
+    clear_secret = serializers.BooleanField(required=False, default=False, write_only=True)
+
+    def validate_alert_kinds(self, value):
+        return list(dict.fromkeys(value))
+
+
 class SystemSettingsNotificationsPatchSerializer(_StrictSettingsSerializer):
     in_app = SystemSettingsInAppNotificationPatchSerializer(required=False)
     email_digest = SystemSettingsEmailDigestPatchSerializer(required=False)
+    webhook = SystemSettingsWebhookPatchSerializer(required=False)
 
 
 class SystemSettingsPatchSerializer(_StrictSettingsSerializer):
@@ -1983,6 +2045,7 @@ class ServerRoomOptionSerializer(serializers.ModelSerializer):
 
 class RackUnitAllocationSerializer(serializers.ModelSerializer):
     units = serializers.IntegerField(read_only=True)
+    asset_revision = serializers.IntegerField(source="asset.revision", read_only=True)
     asset_no = serializers.CharField(source="asset.asset_no", read_only=True)
     asset_name = serializers.CharField(source="asset.name", read_only=True)
     manufacturer_name = serializers.CharField(source="asset.manufacturer.name", read_only=True, allow_null=True)
@@ -1998,7 +2061,7 @@ class RackUnitAllocationSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = RackUnitAllocation
-        fields = ["id", "asset", "rack", "rack_code", "data_center", "data_center_id", "server_room", "start_u", "end_u", "units", "asset_no", "asset_name", "device_type_name", "device_type_color", "manufacturer_name", "model_name", "serial_number", "status"]
+        fields = ["id", "asset", "asset_revision", "rack", "rack_code", "data_center", "data_center_id", "server_room", "start_u", "end_u", "units", "asset_no", "asset_name", "device_type_name", "device_type_color", "manufacturer_name", "model_name", "serial_number", "status"]
 
 
 class RackUnitAllocationDetailSerializer(serializers.ModelSerializer):
@@ -2561,24 +2624,23 @@ class AssetListSerializer(ResolvedAssetMetadataMixin, serializers.ModelSerialize
         return [item.tag.name for item in _asset_tags_for_serialization(obj)]
 
     def get_custom_values(self, obj) -> dict[str, object]:
-        global_field_ids = self.context.get("_global_custom_field_ids")
-        if global_field_ids is None:
-            global_field_ids = set(CustomField.objects.filter(is_global=True).values_list("id", flat=True))
-            self.context["_global_custom_field_ids"] = global_field_ids
+        custom_values = getattr(obj, "list_custom_values", ())
+        if not custom_values:
+            return {}
         fieldset = obj.resolved_fieldset
         if fieldset is None:
-            allowed_field_ids = set(global_field_ids)
+            allowed_field_ids = set()
         else:
             prefetched_items = getattr(fieldset, "_prefetched_objects_cache", {}).get("items")
             allowed_field_ids = (
                 {item.field_id for item in prefetched_items}
                 if prefetched_items is not None
                 else set(fieldset.items.values_list("field_id", flat=True))
-            ) | global_field_ids
+            )
         values = {}
-        for item in getattr(obj, "list_custom_values", ()):
+        for item in custom_values:
             field = item.field
-            if field.pk not in allowed_field_ids:
+            if not field.is_global and field.pk not in allowed_field_ids:
                 continue
             values[field.key] = _raw_custom_value(item)
         return values
@@ -2721,6 +2783,7 @@ class AssetWriteSerializer(serializers.ModelSerializer):
     created_at = serializers.DateTimeField(read_only=True)
     updated_at = serializers.DateTimeField(read_only=True)
     revision = serializers.IntegerField(read_only=True)
+    asset_no = serializers.CharField(required=False, allow_blank=True, max_length=80)
     configuration = serializers.JSONField(write_only=True, required=False)
     assignment = AssetAssignmentSerializer(write_only=True, required=False)
     tags = serializers.PrimaryKeyRelatedField(many=True, queryset=Tag.objects.all(), required=False, write_only=True)
@@ -2776,6 +2839,17 @@ class AssetWriteSerializer(serializers.ModelSerializer):
                 data[field] = None
         return super().to_internal_value(data)
 
+
+    def validate_asset_no(self, value):
+        cleaned = str(value or "").strip()
+        if not cleaned:
+            return ""
+        qs = Asset.all_objects.filter(asset_no=cleaned)
+        if self.instance is not None:
+            qs = qs.exclude(pk=self.instance.pk)
+        if qs.exists():
+            raise serializers.ValidationError("资产编号已存在")
+        return cleaned
 
     def validate(self, attrs):
         from .asset_write_rules import validate_asset_write
@@ -3556,3 +3630,43 @@ class RackCapacityPlanQuerySerializer(serializers.Serializer):
         if len(set(ids)) != len(ids) or any(value > 9223372036854775807 for value in ids):
             raise serializers.ValidationError("机柜编号无效或重复")
         return ids
+
+
+class AssetBatchCreateCommonSerializer(serializers.Serializer):
+    name_prefix = serializers.CharField(required=False, allow_blank=True, max_length=120)
+    asset_model = serializers.IntegerField(required=False, allow_null=True, min_value=1)
+    manufacturer = serializers.IntegerField(required=False, allow_null=True, min_value=1)
+    device_type = serializers.IntegerField(required=False, allow_null=True, min_value=1)
+    model_text = serializers.CharField(required=False, allow_blank=True, max_length=160)
+    asset_data_center = serializers.IntegerField(required=False, allow_null=True, min_value=1)
+    owning_department = serializers.IntegerField(required=False, allow_null=True, min_value=1)
+    warranty_months = serializers.IntegerField(required=False, allow_null=True, min_value=0)
+    purpose = serializers.CharField(required=False, allow_blank=True, max_length=255)
+    status = serializers.ChoiceField(choices=DEFAULT_ASSET_STATUS_CHOICES, required=False)
+    notes = serializers.CharField(required=False, allow_blank=True)
+    tags = serializers.ListField(
+        child=serializers.IntegerField(min_value=1),
+        required=False,
+        allow_empty=True,
+    )
+    custom_values = serializers.JSONField(required=False)
+    configuration = serializers.DictField(required=False)
+
+
+class AssetBatchCreateItemSerializer(serializers.Serializer):
+    asset_no = serializers.CharField(required=False, allow_blank=True, max_length=80)
+    name = serializers.CharField(required=False, allow_blank=True, max_length=160)
+    serial_number = serializers.CharField(required=False, allow_blank=True, max_length=160)
+    business_ip = serializers.CharField(required=False, allow_blank=True, max_length=64)
+    management_ip = serializers.CharField(required=False, allow_blank=True, max_length=64)
+    oob_ip = serializers.CharField(required=False, allow_blank=True, max_length=64)
+    notes = serializers.CharField(required=False, allow_blank=True, max_length=2000)
+
+
+class AssetBatchCreateSerializer(serializers.Serializer):
+    common = AssetBatchCreateCommonSerializer()
+    items = serializers.ListField(
+        child=AssetBatchCreateItemSerializer(),
+        min_length=1,
+        max_length=100,
+    )

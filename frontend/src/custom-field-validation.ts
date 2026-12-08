@@ -1,4 +1,20 @@
-import type { CustomFieldFormat } from "./types";
+import type { CustomFieldFormat, CustomFieldSchema } from "./types";
+
+export function defaultCustomFieldValue(field: CustomFieldSchema): unknown {
+  const raw = field.default_value;
+  if (!raw) return undefined;
+  if (field.field_type === "number") return raw.trim();
+  if (field.field_type === "boolean") return raw.trim() === "true";
+  if (field.field_type === "multiselect") {
+    try {
+      const value: unknown = JSON.parse(raw);
+      return Array.isArray(value) && value.every((item) => typeof item === "string") ? value : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+  return raw;
+}
 
 export const CUSTOM_FIELD_NUMBER_MAX_DIGITS = 20;
 export const CUSTOM_FIELD_NUMBER_STORAGE_DECIMAL_PLACES = 6;

@@ -1,5 +1,6 @@
 import { revisionHeaders } from "../revision";
 import { useAssetLifecycle } from "./useAssetLifecycle";
+import { defaultCustomFieldValue } from "../custom-field-validation";
 import { copyImportReviewErrors, downloadImportReviewErrors } from "../import-review";
 import { computed, getCurrentScope, onScopeDispose, reactive, ref, watch, type Ref } from "vue";
 import type { LocationQuery } from "vue-router";
@@ -407,7 +408,7 @@ function emptyAssetForm(defaultStatus = systemSettingsState.defaultAssetStatus):
     data_center: "",
     server_room_id: "",
     rack_id: "",
-    rack_total_u: "45",
+    rack_total_u: String(systemSettingsState.defaultRackTotalU || 45),
     rack_start_u: "",
     rack_end_u: "",
     business_ip: "",
@@ -1161,24 +1162,6 @@ export function useAssets(deps: AssetsDeps) {
     return Object.prototype.hasOwnProperty.call(values, key);
   }
 
-  function defaultCustomFieldValue(field: CustomFieldSchema): unknown {
-    const raw = field.default_value;
-    if (!raw) return undefined;
-    if (field.field_type === "number") {
-      return raw.trim();
-    }
-    if (field.field_type === "boolean") return raw.trim() === "true";
-    if (field.field_type === "multiselect") {
-      try {
-        const value: unknown = JSON.parse(raw);
-        return Array.isArray(value) && value.every((item) => typeof item === "string") ? value : undefined;
-      } catch {
-        return undefined;
-      }
-    }
-    return raw;
-  }
-
   function reconcileCustomValuesForSchema(schema: CustomFieldSchema[]) {
     const current = assetForm.value.custom_values || {};
     const next: Record<string, unknown> = {};
@@ -1794,7 +1777,7 @@ export function useAssets(deps: AssetsDeps) {
         data_center: rack?.data_center_id ? String(rack.data_center_id) : "",
         server_room_id: rack?.server_room_id ? String(rack.server_room_id) : "",
         rack_id: rack?.rack ? String(rack.rack) : "",
-        rack_total_u: rack ? String(rack.rack_total_u) : "45",
+        rack_total_u: rack ? String(rack.rack_total_u) : String(systemSettingsState.defaultRackTotalU || 45),
         rack_start_u: rack ? String(rack.start_u) : "",
         rack_end_u: rack ? String(rack.end_u) : "",
         business_ip: network("business"),
@@ -1903,8 +1886,12 @@ export function useAssets(deps: AssetsDeps) {
   }
 
   function enableDepreciation() {
-    if (assetForm.value.depreciation_years == null) assetForm.value.depreciation_years = 5;
-    if (!assetForm.value.residual_rate.trim()) assetForm.value.residual_rate = "5";
+    if (assetForm.value.depreciation_years == null) {
+      assetForm.value.depreciation_years = systemSettingsState.defaultDepreciationYears || 5;
+    }
+    if (!assetForm.value.residual_rate.trim()) {
+      assetForm.value.residual_rate = String(systemSettingsState.defaultResidualRate ?? 5);
+    }
     syncDepreciationStartFromPurchase();
   }
 
@@ -2240,9 +2227,9 @@ export function useAssets(deps: AssetsDeps) {
     const exportParams = assetQueryParams(false);
     exportParams.set("locale", currentLocale.value);
     const format = options?.format === "csv" ? "csv" : "xlsx";
-    if (options?.format) exportParams.set("format", format);
+    if (options?.format) exportParams.set("export_format", format);
     if (options?.columns?.length) exportParams.set("columns", options.columns.join(","));
-    if (options?.ids?.length) exportParams.set("ids", options.ids.join(","));
+    if (options?.ids !== undefined) exportParams.set("ids", options.ids.join(","));
     const customStem = options?.filename?.trim() || "";
     if (customStem) exportParams.set("filename", customStem);
     const query = buildExportQuery(exportParams);

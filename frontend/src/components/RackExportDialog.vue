@@ -41,7 +41,7 @@ const busy = ref(false);
 const errorMessage = ref("");
 const previewUrl = ref("");
 
-const canExportExcel = computed(() => props.context.can("racks.export"));
+const canExportLayout = computed(() => props.context.can("racks.export"));
 const isVisualFormat = computed(() => format.value !== "excel");
 const singleRackRestricted = computed(
   () => (format.value !== "print" || scope.value === "current") && Boolean(props.currentRack?.occupancy_restricted),
@@ -136,8 +136,8 @@ const actionLabel = computed(() => {
 });
 
 const canSubmit = computed(() => {
-  if (busy.value || props.context.exportingRackLayout.value) return false;
-  if (format.value === "excel") return canExportExcel.value;
+  if (!canExportLayout.value || busy.value || props.context.exportingRackLayout.value) return false;
+  if (format.value === "excel") return true;
   if (format.value === "png" || format.value === "svg") return Boolean(props.currentRack);
   if (format.value === "print") {
     return scope.value === "filtered" || Boolean(props.currentRack);
@@ -249,7 +249,7 @@ async function runExport() {
             <el-radio-button value="print">{{ t('rackExport.formatPrint') }}</el-radio-button>
             <el-radio-button value="png">{{ t('rackExport.formatPng') }}</el-radio-button>
             <el-radio-button value="svg">{{ t('rackExport.formatSvg') }}</el-radio-button>
-            <el-radio-button v-if="canExportExcel" value="excel">{{ t('rackExport.formatExcel') }}</el-radio-button>
+            <el-radio-button value="excel">{{ t('rackExport.formatExcel') }}</el-radio-button>
           </el-radio-group>
         </el-form-item>
 
