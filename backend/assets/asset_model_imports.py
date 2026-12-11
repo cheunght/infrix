@@ -44,7 +44,11 @@ def build_asset_model_import_template():
 
 
 def _cell_text(value):
-    return "" if value is None else str(value).strip()
+    if value is None:
+        return ""
+    if isinstance(value, float) and value.is_integer():
+        return str(int(value))
+    return str(value).strip()
 
 
 def _named(queryset, value, label):

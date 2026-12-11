@@ -716,6 +716,8 @@ def _prepare_payload(row, headers, request=None, *, preview=None):
         tag = matches[0]
         if not tag.is_active:
             raise DjangoValidationError({"tags": f"停用的标签“{tag_name}”不能用于新资产"})
+        if tag.pk in tag_values:
+            raise DjangoValidationError({"tags": "文件中同一资产不能重复指定相同标签"})
         tag_values.append(tag.pk)
 
     assignment = _resolve_assigned_person(row, request)

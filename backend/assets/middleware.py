@@ -103,6 +103,14 @@ class MaintenanceAdmissionMiddleware:
             raise
 
 
+def touch_session_activity(request) -> None:
+    """Refresh the idle-timeout watermark after a fresh login or 2FA completion."""
+    import time
+
+    if hasattr(request, "session"):
+        request.session[SessionIdleTimeoutMiddleware.SESSION_ACTIVITY_KEY] = int(time.time())
+
+
 class SessionIdleTimeoutMiddleware:
     """Enforce configurable session idle logout for authenticated browser sessions."""
 
@@ -112,6 +120,9 @@ class SessionIdleTimeoutMiddleware:
         "/api/v1/auth/logout/",
         "/api/v1/auth/csrf/",
         "/api/v1/auth/2fa/verify/",
+        "/admin/login/",
+        "/admin/login/2fa/",
+        "/admin/logout/",
     })
 
     def __init__(self, get_response):
@@ -120,9 +131,13 @@ class SessionIdleTimeoutMiddleware:
     def __call__(self, request):
         import time
         from django.contrib.auth import logout
+        from django.http import HttpResponseRedirect
+        from django.urls import reverse
 
+        is_api = request.path_info.startswith("/api/")
+        is_admin = request.path_info.startswith("/admin/")
         if (
-            request.path_info.startswith("/api/")
+            (is_api or is_admin)
             and request.path_info not in self.EXEMPT_PATHS
             and not request.META.get("HTTP_AUTHORIZATION", "").strip()
             and getattr(request, "user", None) is not None
@@ -140,6 +155,8 @@ class SessionIdleTimeoutMiddleware:
                 last_activity = request.session.get(self.SESSION_ACTIVITY_KEY)
                 if isinstance(last_activity, (int, float)) and now - int(last_activity) >= timeout_minutes * 60:
                     logout(request)
+                    if is_admin:
+                        return HttpResponseRedirect(reverse("admin:login"))
                     return JsonResponse(
                         {
                             "detail": "登录会话已因长时间无操作自动退出，请重新登录",

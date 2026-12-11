@@ -458,7 +458,12 @@ def apply_asset_tags(asset: Asset, tags, *, submitted=True):
     """Replace asset tags while allowing existing disabled tags to remain visible."""
     if tags is None:
         return
-    tag_objects = list(tags)
+    seen_ids = set()
+    tag_objects = []
+    for tag in tags:
+        if tag.pk not in seen_ids:
+            seen_ids.add(tag.pk)
+            tag_objects.append(tag)
     existing_ids = set(AssetTag.objects.filter(asset=asset).values_list("tag_id", flat=True))
     invalid = [tag.name for tag in tag_objects if not tag.is_active and tag.pk not in existing_ids]
     if invalid:

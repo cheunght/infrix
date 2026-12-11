@@ -29,6 +29,9 @@ import {
 const props = defineProps<{ context: CustomFieldContext }>();
 const { t } = useI18n();
 const c = proxyRefs(props.context);
+const canManageFields = computed(
+  () => c.can("custom_fields.manage") && (c.hasGlobalWrite ? c.hasGlobalWrite() : true),
+);
 const customFieldFormRef = ref<FormInstance>();
 const customFieldOptionFormRef = ref<FormInstance>();
 const keyManuallyEdited = ref(false);
@@ -551,8 +554,8 @@ async function submitCustomFieldOption() {
             <el-option :label="t('status.inactive')" value="false" />
           </el-select>
         </template>
-        <template v-if="c.can('custom_fields.manage')" #primary>
-          <el-button v-if="c.can('custom_fields.manage')" class="page-primary-action" type="primary" :disabled="c.customFieldSaving" @click="openCreateCustomField">{{ t('customField.add') }}</el-button>
+        <template v-if="canManageFields" #primary>
+          <el-button v-if="canManageFields" class="page-primary-action" type="primary" :disabled="c.customFieldSaving" @click="openCreateCustomField">{{ t('customField.add') }}</el-button>
         </template>
       </PageToolbar>
     </template>
@@ -601,7 +604,7 @@ async function submitCustomFieldOption() {
             <template #default="{ row }">
               <template v-if="['select','multiselect'].includes(row.field_type)">
                 <span class="custom-field-option-summary">{{ optionSummary(row) }}</span>
-                <el-button v-if="c.can('custom_fields.manage')" link type="primary" :disabled="c.customFieldOptionLoading" @click="c.openCustomFieldOptionModal(row)">{{ t('customField.manageOptions') }}</el-button>
+                <el-button v-if="canManageFields" link type="primary" :disabled="c.customFieldOptionLoading" @click="c.openCustomFieldOptionModal(row)">{{ t('customField.manageOptions') }}</el-button>
               </template>
               <span v-else>—</span>
             </template>
@@ -613,7 +616,7 @@ async function submitCustomFieldOption() {
               <StatusTag size="small" :tone="row.is_active ? 'success' : 'info'" :label="row.is_active ? t('status.active') : t('status.inactive')" />
             </template>
           </el-table-column>
-          <el-table-column v-if="c.can('custom_fields.manage')" :label="t('common.operation')" width="120" fixed="right">
+          <el-table-column v-if="canManageFields" :label="t('common.operation')" width="120" fixed="right">
             <template #default="{ row }">
               <div class="ep-table-actions">
                 <el-button-group>

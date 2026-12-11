@@ -25,7 +25,7 @@ check_machine_readiness() {
       fi
     done
   fi
-  if [[ "${TLS_MODE:-auto}" == certificate || -f "$TLS_CERT_FILE" ]]; then
+  if [[ "${TLS_MODE:-auto}" != gateway && ( "${TLS_MODE:-auto}" == certificate || -f "$TLS_CERT_FILE" ) ]]; then
     if [[ ! -r "$TLS_CERT_FILE" || ! -r "$TLS_KEY_FILE" ]]; then
       echo '检查失败：证书或私钥不可读。' >&2
       problems=$((problems + 1))

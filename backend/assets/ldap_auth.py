@@ -584,7 +584,9 @@ class LDAPDirectoryClient:
                 size_limit=2,
             )
             if not search_succeeded:
-                raise LDAPInfrastructureFailure("ldap_search_error")
+                result = getattr(service_connection, "result", None)
+                if not (isinstance(result, dict) and result.get("result") == 0):
+                    raise LDAPInfrastructureFailure("ldap_search_error")
             entries = list(getattr(service_connection, "entries", []) or [])
             if not entries:
                 raise LDAPCredentialFailure()

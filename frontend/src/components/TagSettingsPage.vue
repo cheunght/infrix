@@ -19,6 +19,9 @@ import type { Tag } from "../types";
 const props = defineProps<{ context: TagContext }>();
 const { t } = useI18n();
 const c = proxyRefs(props.context);
+const canManageTags = computed(
+  () => c.can("tags.manage") && (c.hasGlobalWrite ? c.hasGlobalWrite() : true),
+);
 const tagFormRef = ref<FormInstance>();
 const tagFormRules = computed<FormRules>(() => ({
   name: [
@@ -76,7 +79,7 @@ async function submitTag() {
             <el-option :label="t('status.inactive')" value="false" />
           </el-select>
         </template>
-        <template v-if="c.can('tags.manage')" #primary>
+        <template v-if="canManageTags" #primary>
           <el-button class="page-primary-action" type="primary" :disabled="c.tagSaving" @click="c.openTagModal()">{{ t('tag.add') }}</el-button>
         </template>
       </PageToolbar>
@@ -125,7 +128,7 @@ async function submitTag() {
           <el-table-column :label="t('common.status')" width="96">
             <template #default="{ row }"><StatusTag :tone="row.is_active ? 'success' : 'info'" :label="row.is_active ? t('status.active') : t('status.inactive')" /></template>
           </el-table-column>
-          <el-table-column v-if="c.can('tags.manage')" :label="t('common.operation')" width="116" fixed="right">
+          <el-table-column v-if="canManageTags" :label="t('common.operation')" width="116" fixed="right">
             <template #default="{ row }">
               <div class="ep-table-actions">
                 <el-button-group>

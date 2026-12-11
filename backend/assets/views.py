@@ -3193,7 +3193,8 @@ class InventoryTaskViewSet(AuditedModelViewSetMixin, ScopedModelViewSet):
         # The item search belongs to the nested item queryset, so resolving the
         # task from the base queryset prevents ``?search=SN...`` from filtering
         # the task itself to a false 404.
-        task = get_object_or_404(InventoryTask, pk=pk)
+        from rest_framework.generics import get_object_or_404 as drf_get_object_or_404
+        task = drf_get_object_or_404(InventoryTask, pk=pk)
         queryset = _inventory_items_queryset(task, request)
         page = self.paginate_queryset(queryset)
         serializer = InventoryItemSerializer(page or queryset, many=True)
@@ -3204,7 +3205,8 @@ class InventoryTaskViewSet(AuditedModelViewSetMixin, ScopedModelViewSet):
     @extend_schema(responses=OpenApiTypes.OBJECT, description="按任务创建时的位置快照汇总全部盘点项，不受明细筛选影响。")
     @action(detail=True, methods=["get"], url_path="location-summary")
     def location_summary(self, request, pk=None):
-        task = get_object_or_404(InventoryTask, pk=pk)
+        from rest_framework.generics import get_object_or_404 as drf_get_object_or_404
+        task = drf_get_object_or_404(InventoryTask, pk=pk)
         return Response(inventory_location_summary(_inventory_items_queryset(task, request, filtered=False)))
 
     @action(detail=True, methods=["post"], url_path="complete")
@@ -3232,7 +3234,8 @@ class InventoryTaskViewSet(AuditedModelViewSetMixin, ScopedModelViewSet):
     )
     @action(detail=True, methods=["get"], url_path="export")
     def export(self, request, pk=None):
-        task = get_object_or_404(
+        from rest_framework.generics import get_object_or_404 as drf_get_object_or_404
+        task = drf_get_object_or_404(
             InventoryTask.objects.select_related("data_center", "server_room", "inspector"),
             pk=pk,
         )
@@ -3826,6 +3829,8 @@ def auth_login(request):
         login(request, user, backend=LDAP_MODEL_BACKEND)
     else:
         login(request, user)
+    from .middleware import touch_session_activity
+    touch_session_activity(request)
     request.session.set_expiry(None)
     write_audit_log(
         request,
@@ -4192,6 +4197,8 @@ def auth_2fa_verify(request):
             login(request, user)
         mark_two_factor_verified(request, profile)
         _clear_pending_two_factor(request)
+        from .middleware import touch_session_activity
+        touch_session_activity(request)
         request.session.set_expiry(None)
         write_audit_log(
             request,
@@ -4573,6 +4580,7 @@ def auth_logout(request):
 @api_view(["POST"])
 @permission_classes([IsAuthenticated])
 def auth_change_password(request):
+    _security_change_requires_session(request, "请使用浏览器登录会话修改密码")
     change_own_password(request)
     return Response({"ok": True, "password_change_required": False})
 
@@ -5094,7 +5102,7 @@ def asset_export(request):
         id_tokens = [token.strip() for token in request.query_params["ids"].split(",")]
         if len(id_tokens) > 500:
             return Response({"detail": "单次按勾选 ID 导出最多支持 500 项资产"}, status=400)
-        if any(not re.fullmatch(r"[0-9]{1,19}", token) or int(token) <= 0 for token in id_tokens):
+        if any(not re.fullmatch(r"[0-9]{1,19}", token) or not (1 <= int(token) <= 2**63 - 1) for token in id_tokens):
             return Response({"detail": "资产 ID 参数格式无效"}, status=400)
         queryset = queryset.filter(pk__in=[int(token) for token in id_tokens])
 

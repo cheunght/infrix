@@ -45,6 +45,7 @@ export interface SparePartsDeps {
   actionMessage: Ref<string>;
   actionMessageType: Ref<ActionMessageType | null>;
   can: CapabilityFn;
+  hasGlobalWrite?: () => boolean;
 }
 
 export function useSpareParts(deps: SparePartsDeps) {
@@ -436,7 +437,7 @@ export function useSpareParts(deps: SparePartsDeps) {
     void loadTransactions(partId);
   }
   function openSparePartModal(part?: SparePart) {
-    if (!deps.can("spares.manage")) return;
+    if (!deps.can("spares.manage") || (deps.hasGlobalWrite && !deps.hasGlobalWrite())) return;
     sparePartFormError.value = "";
     sparePartFormErrors.value = {};
     editingSparePart.value = part ? {...part} : null;
@@ -478,7 +479,7 @@ export function useSpareParts(deps: SparePartsDeps) {
   }
 
   async function saveSparePart(): Promise<boolean> {
-    if (!deps.can("spares.manage")) return false;
+    if (!deps.can("spares.manage") || (deps.hasGlobalWrite && !deps.hasGlobalWrite())) return false;
     if (spareSaving.value) return false;
     sparePartFormError.value = "";
     sparePartFormErrors.value = {};
@@ -519,7 +520,7 @@ export function useSpareParts(deps: SparePartsDeps) {
   }
 
   async function deleteSparePart(part: SparePart) {
-    if (!deps.can("spares.manage")) return;
+    if (!deps.can("spares.manage") || (deps.hasGlobalWrite && !deps.hasGlobalWrite())) return;
     if (deletingSparePartId.value !== null) return;
     deletingSparePartId.value = part.id;
     try {

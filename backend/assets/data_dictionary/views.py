@@ -12,7 +12,7 @@ from ..data_scope import ScopedViewSetMixin
 
 from typing import Literal
 
-from django.db.models import Count
+from django.db.models import Count, Q
 from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework import viewsets
 from ..resource_revision import ResourceRevisionViewSetMixin
@@ -62,8 +62,16 @@ def _queryset(kind: DictionaryKind, *, compact: bool):
         if compact:
             return Manufacturer.objects.only("id", "name", "is_active")
         return Manufacturer.objects.annotate(
-            assets_count=Count("standalone_assets", distinct=True)
-            + Count("asset_models__assets", distinct=True),
+            assets_count=Count(
+                "standalone_assets",
+                filter=Q(standalone_assets__archived_at__isnull=True),
+                distinct=True,
+            )
+            + Count(
+                "asset_models__assets",
+                filter=Q(asset_models__assets__archived_at__isnull=True),
+                distinct=True,
+            ),
             licenses_count=Count("software_licenses", distinct=True),
             spare_parts_count=Count("spare_parts", distinct=True),
         )

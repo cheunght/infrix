@@ -51,7 +51,9 @@ const form = ref<FormState>(emptyForm());
 const formRef = ref<FormInstance>();
 const draggedIndex = ref<number | null>(null);
 const fieldSearch = ref("");
-const canManage = computed(() => c.can("custom_fields.manage"));
+const canManage = computed(
+  () => c.can("custom_fields.manage") && (c.hasGlobalWrite ? c.hasGlobalWrite() : true),
+);
 
 const availableFields = computed(() => {
   const selectedIds = new Set(form.value.items.map((item) => item.field));

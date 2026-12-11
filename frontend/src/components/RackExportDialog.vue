@@ -403,7 +403,7 @@ async function runExport() {
   padding: 20px 14px;
   border: 1px dashed var(--el-border-color);
   border-radius: var(--radius-sm);
-  background: #ffffff;
+  background: var(--el-bg-color);
 }
 
 .rack-export-preview__excel strong {

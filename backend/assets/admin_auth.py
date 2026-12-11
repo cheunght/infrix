@@ -70,11 +70,20 @@ class SecureAdminAuthenticationForm(forms.Form):
     username = forms.CharField(label=_("Username"), max_length=150)
     password = forms.CharField(label=_("Password"), strip=False, widget=forms.PasswordInput)
 
-    def __init__(self, request=None, *args, **kwargs):
+    def __init__(self, request=None, *args, locked=False, **kwargs):
         self.request = request
         self.user_cache = None
         self.auth_source = None
+        self._locked = bool(locked)
         super().__init__(*args, **kwargs)
+
+    def full_clean(self):
+        if self._locked:
+            self._errors = forms.utils.ErrorDict()
+            self.cleaned_data = {}
+            self.add_error(None, _("Too many failed attempts. Please try again later."))
+            return
+        super().full_clean()
 
     def clean(self):
         cleaned = super().clean()
@@ -168,15 +177,18 @@ class SecureAdminSite(admin.AdminSite):
             _register_login_failure,
         )
 
-        form = SecureAdminAuthenticationForm(request, data=request.POST or None)
         username = str(request.POST.get("username", request.GET.get("username", ""))).strip()
         client_ip = trusted_client_ip(request)
         retry_after = 0
         locked = False
         if request.method == "POST" and username:
             locked, retry_after = _login_lock_status(username, client_ip)
-            if locked:
-                form.add_error(None, _("Too many failed attempts. Please try again later."))
+        if locked:
+            # Short-circuit form validation so locked POSTs never touch local/LDAP auth.
+            form = SecureAdminAuthenticationForm(request, data=request.POST, locked=True)
+            form.full_clean()
+        else:
+            form = SecureAdminAuthenticationForm(request, data=request.POST or None)
         if request.method == "POST" and not locked and form.is_valid():
             user = form.get_user()
             _clear_login_throttle(username)
@@ -195,6 +207,8 @@ class SecureAdminSite(admin.AdminSite):
             else:
                 auth_login(request, user)
             request.session.pop(ADMIN_2FA_VERIFIED_USER_KEY, None)
+            from .middleware import touch_session_activity
+            touch_session_activity(request)
             request.session.set_expiry(None)
             return HttpResponseRedirect(target)
         if request.method == "POST" and not locked and form.errors:
@@ -273,6 +287,8 @@ class SecureAdminSite(admin.AdminSite):
                 if requires_password_change(user):
                     target = "/"
                 _clear_admin_pending(request)
+                from .middleware import touch_session_activity
+                touch_session_activity(request)
                 request.session.set_expiry(None)
                 return HttpResponseRedirect(target)
 

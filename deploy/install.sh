@@ -331,7 +331,7 @@ if [[ -f "$install_state_file" && -f "$ENV_FILE" ]]; then
   read -r saved_phase saved_fingerprint < "$install_state_file"
   if [[ "$saved_phase" == configured || "$saved_phase" == database-ready ]]; then
     current_fingerprint="$( { sha256sum "$ENV_FILE"; printf '%s\n' "$APP_DIR"; } | sha256sum | cut -d ' ' -f1)"
-    [[ "$current_fingerprint" == "$saved_fingerprint" ]] || fail '未完成安装的配置已变化，请恢复原配置后续装，避免使用错误数据库。'
+    [[ "$current_fingerprint" == "$saved_fingerprint" ]] || fail "未完成安装的配置已变化，请恢复原配置后续装，或确认后清理状态文件 ${install_state_file}，避免使用错误数据库。"
     resume_phase="$saved_phase"
     log "继续未完成安装：$resume_phase"
   fi
@@ -410,7 +410,16 @@ INFRIX_CONFIG_ENCRYPTION_KEY="${INFRIX_CONFIG_ENCRYPTION_KEY:-}"
 if [[ "$INSTALL_MODE" == fresh && -z "$INFRIX_CONFIG_ENCRYPTION_KEY" ]]; then
   INFRIX_CONFIG_ENCRYPTION_KEY="$(openssl rand -base64 32 | tr '+/' '-_')"
 fi
-DJANGO_DEBUG="${DJANGO_DEBUG:-0}"
+normalize_bool_01() {
+  local raw="${1//[[:space:]]/}"
+  case "$(printf '%s' "$raw" | tr '[:upper:]' '[:lower:]')" in
+    1|true|yes|on) printf '1' ;;
+    0|false|no|off) printf '0' ;;
+    *) printf '%s' "$1" ;;
+  esac
+}
+
+DJANGO_DEBUG="$(normalize_bool_01 "${DJANGO_DEBUG:-0}")"
 DJANGO_SECRET_KEY="${DJANGO_SECRET_KEY:-}"
 DJANGO_ALLOWED_HOSTS="${DJANGO_ALLOWED_HOSTS:-}"
 if [[ "$DJANGO_ENV" == "development" && -z "${DJANGO_ALLOWED_HOSTS//[[:space:]]/}" ]]; then
@@ -422,13 +431,20 @@ if [[ "$DJANGO_ENV" == "development" && -z "${DJANGO_ALLOWED_HOSTS//[[:space:]]/
 fi
 DJANGO_CSRF_TRUSTED_ORIGINS="${DJANGO_CSRF_TRUSTED_ORIGINS:-}"
 DJANGO_HTTPS_MODE="${DJANGO_HTTPS_MODE:-proxy}"
-DJANGO_SECURE_SSL_REDIRECT="${DJANGO_SECURE_SSL_REDIRECT:-1}"
-DJANGO_SESSION_COOKIE_SECURE="${DJANGO_SESSION_COOKIE_SECURE:-1}"
-DJANGO_CSRF_COOKIE_SECURE="${DJANGO_CSRF_COOKIE_SECURE:-1}"
-DJANGO_SECURE_HSTS_SECONDS="${DJANGO_SECURE_HSTS_SECONDS:-3600}"
-DJANGO_SECURE_HSTS_INCLUDE_SUBDOMAINS="${DJANGO_SECURE_HSTS_INCLUDE_SUBDOMAINS:-0}"
-DJANGO_SECURE_HSTS_PRELOAD="${DJANGO_SECURE_HSTS_PRELOAD:-0}"
-DJANGO_USE_X_FORWARDED_HOST="${DJANGO_USE_X_FORWARDED_HOST:-0}"
+if [[ "$DJANGO_ENV" == "development" ]]; then
+  DJANGO_SECURE_SSL_REDIRECT="$(normalize_bool_01 "${DJANGO_SECURE_SSL_REDIRECT:-0}")"
+  DJANGO_SESSION_COOKIE_SECURE="$(normalize_bool_01 "${DJANGO_SESSION_COOKIE_SECURE:-0}")"
+  DJANGO_CSRF_COOKIE_SECURE="$(normalize_bool_01 "${DJANGO_CSRF_COOKIE_SECURE:-0}")"
+  DJANGO_SECURE_HSTS_SECONDS="${DJANGO_SECURE_HSTS_SECONDS:-0}"
+else
+  DJANGO_SECURE_SSL_REDIRECT="$(normalize_bool_01 "${DJANGO_SECURE_SSL_REDIRECT:-1}")"
+  DJANGO_SESSION_COOKIE_SECURE="$(normalize_bool_01 "${DJANGO_SESSION_COOKIE_SECURE:-1}")"
+  DJANGO_CSRF_COOKIE_SECURE="$(normalize_bool_01 "${DJANGO_CSRF_COOKIE_SECURE:-1}")"
+  DJANGO_SECURE_HSTS_SECONDS="${DJANGO_SECURE_HSTS_SECONDS:-3600}"
+fi
+DJANGO_SECURE_HSTS_INCLUDE_SUBDOMAINS="$(normalize_bool_01 "${DJANGO_SECURE_HSTS_INCLUDE_SUBDOMAINS:-0}")"
+DJANGO_SECURE_HSTS_PRELOAD="$(normalize_bool_01 "${DJANGO_SECURE_HSTS_PRELOAD:-0}")"
+DJANGO_USE_X_FORWARDED_HOST="$(normalize_bool_01 "${DJANGO_USE_X_FORWARDED_HOST:-0}")"
 DJANGO_TRUSTED_PROXY_IPS="${DJANGO_TRUSTED_PROXY_IPS:-127.0.0.1,::1}"
 TZ="${TZ:-Asia/Shanghai}"
 MARIADB_ROOT_PASSWORD="${MARIADB_ROOT_PASSWORD:-${MYSQL_ROOT_PASSWORD:-}}"
@@ -786,6 +802,10 @@ backup_existing_database() {
   else
     sqlite_database="$sqlite_source"
     if [[ ! -f "$sqlite_database" ]]; then
+      if [[ "$INSTALL_MODE" == "fresh" && "$resume_phase" == "database-ready" ]]; then
+        log "尚未生成 SQLite 数据库文件，跳过续装前备份。"
+        return 0
+      fi
       fail "升级要求已有 SQLite 数据库：$sqlite_database"
     fi
     backup_file="$BACKUP_DIR/database-${timestamp}.sqlite3"
@@ -852,6 +872,23 @@ quote_environment_value() {
   value="${value//\"/\\\"}"
   printf '"%s"' "$value"
 }
+ensure_env_key_nonempty() {
+  local key="$1" formatted_value="$2"
+  if grep -qE "^${key}=[^[:space:]]+" "$ENV_FILE"; then
+    return 0
+  fi
+  if grep -qE "^${key}=" "$ENV_FILE"; then
+    local tmp_env
+    tmp_env="$(mktemp "${ENV_FILE}.XXXXXX")"
+    chmod 640 "$tmp_env"
+    grep -vE "^${key}=" "$ENV_FILE" > "$tmp_env" || true
+    printf '\n%s=%s\n' "$key" "$formatted_value" >> "$tmp_env"
+    mv -- "$tmp_env" "$ENV_FILE"
+  else
+    printf '\n%s=%s\n' "$key" "$formatted_value" >> "$ENV_FILE"
+  fi
+}
+
 if [[ ! -f "$ENV_FILE" ]]; then
   log "创建 $ENV_FILE"
   environment_temporary_file="$(mktemp "${ENV_FILE}.XXXXXX")"
@@ -893,20 +930,12 @@ EOF
 else
   log "使用现有环境文件 $ENV_FILE"
   if [[ "$INSTALL_MODE" == fresh ]]; then
-    if ! grep -q '^DJANGO_SECRET_KEY=' "$ENV_FILE"; then
-      printf '\nDJANGO_SECRET_KEY=%s\n' "$(quote_environment_value "$DJANGO_SECRET_KEY")" >> "$ENV_FILE"
-    fi
-    if ! grep -q '^INFRIX_CONFIG_ENCRYPTION_KEY=' "$ENV_FILE"; then
-      printf '\nINFRIX_CONFIG_ENCRYPTION_KEY=%s\n' "$INFRIX_CONFIG_ENCRYPTION_KEY" >> "$ENV_FILE"
-    fi
+    ensure_env_key_nonempty "DJANGO_SECRET_KEY" "$(quote_environment_value "$DJANGO_SECRET_KEY")"
+    ensure_env_key_nonempty "INFRIX_CONFIG_ENCRYPTION_KEY" "$INFRIX_CONFIG_ENCRYPTION_KEY"
   fi
 fi
-if ! grep -q '^INFRIX_BACKUP_DIR=' "$ENV_FILE"; then
-  printf '\nINFRIX_BACKUP_DIR=%s\n' "$INFRIX_BACKUP_DIR" >> "$ENV_FILE"
-fi
-if ! grep -q '^INFRIX_MAINTENANCE_DIR=' "$ENV_FILE"; then
-  printf '\nINFRIX_MAINTENANCE_DIR=%s\n' "$INFRIX_MAINTENANCE_DIR" >> "$ENV_FILE"
-fi
+ensure_env_key_nonempty "INFRIX_BACKUP_DIR" "$INFRIX_BACKUP_DIR"
+ensure_env_key_nonempty "INFRIX_MAINTENANCE_DIR" "$INFRIX_MAINTENANCE_DIR"
 chmod 640 "$ENV_FILE"
 chown root:"$APP_GROUP" "$ENV_FILE"
 
@@ -1040,15 +1069,27 @@ if [[ "$INSTALL_MODE" == "upgrade" || "$resume_phase" == database-ready ]]; then
 fi
 
 if [[ "$DB_ENGINE" == "mysql" && "$INSTALL_MODE" == "fresh" && "$resume_phase" != database-ready ]]; then
-  database_table_count="$(
+  if ! database_table_count="$(
     database_client "$DB_PASSWORD" mariadb \
       --protocol=tcp -h "$DB_HOST" -P "$DB_PORT" -u "$DB_USER" \
       --batch --skip-column-names information_schema \
       -e "SELECT COUNT(*) FROM TABLES WHERE TABLE_SCHEMA = $(sql_literal "$DB_NAME");"
-  )" || fail "无法连接数据库以确认全新安装状态，已停止。"
-  [[ "$database_table_count" =~ ^[0-9]+$ ]] || \
+  )"; then
+    if [[ -z "$resume_phase" && "$SKIP_MARIADB" == "1" ]]; then
+      rm -f -- "$install_state_file"
+    fi
+    fail "无法连接数据库以确认全新安装状态，已停止。"
+  fi
+  if [[ ! "$database_table_count" =~ ^[0-9]+$ ]]; then
+    if [[ -z "$resume_phase" && "$SKIP_MARIADB" == "1" ]]; then
+      rm -f -- "$install_state_file"
+    fi
     fail "无法确认数据库是否为空，已停止。"
+  fi
   if [[ "$database_table_count" -gt 0 ]]; then
+    if [[ -z "$resume_phase" && "$SKIP_MARIADB" == "1" ]]; then
+      rm -f -- "$install_state_file"
+    fi
     fail "全新安装要求目标数据库为空；检测到已有数据库表，已停止。"
   fi
   log "数据库为空，确认是全新安装。"
@@ -1386,13 +1427,12 @@ if [[ "${TLS_MODE:-auto}" == self-signed && ! -e "$TLS_CERT_FILE" && ! -e "$TLS_
     -subj "/CN=$SERVER_NAME" -addext "subjectAltName=$tls_san")
   chmod 644 "$TLS_CERT_FILE"
 fi
-if [[ -e "$TLS_CERT_FILE" || -e "$TLS_KEY_FILE" ]]; then
+if [[ "${TLS_MODE:-auto}" == gateway ]]; then
+  local_tls_enabled=0
+elif [[ -e "$TLS_CERT_FILE" || -e "$TLS_KEY_FILE" ]]; then
   [[ -f "$TLS_CERT_FILE" && -f "$TLS_KEY_FILE" ]] || \
     fail "检测到本机 TLS 配置不完整；TLS_CERT_FILE 和 TLS_KEY_FILE 必须同时存在。"
   local_tls_enabled=1
-fi
-if [[ "${TLS_MODE:-auto}" == gateway ]]; then
-  local_tls_enabled=0
 fi
 
 nginx_tls_listen_directive="listen 443 ssl default_server"
@@ -1485,6 +1525,10 @@ server {
 }
 EOF
 else
+  http_hsts_header_line=""
+  if [[ "$DJANGO_SECURE_HSTS_SECONDS" =~ ^[1-9][0-9]*$ ]]; then
+    http_hsts_header_line="        add_header Strict-Transport-Security \"$nginx_hsts_value\" always;"
+  fi
   cat > "$NGINX_CONF_FILE" <<EOF
 server {
     $nginx_listen_directive;
@@ -1514,8 +1558,8 @@ server {
 
     location /static/ {
         alias $APP_DIR/backend/staticfiles/;
-        add_header Strict-Transport-Security "$nginx_hsts_value" always;
-        add_header X-Frame-Options "DENY" always;
+${http_hsts_header_line:+$http_hsts_header_line
+}        add_header X-Frame-Options "DENY" always;
         add_header X-Content-Type-Options "nosniff" always;
     }
 
@@ -1523,8 +1567,8 @@ server {
         # SPA 路由可能与 Vite 的静态目录同名（例如 /assets），只服务
         # 真实文件，目录路径统一回退到 index.html，避免刷新时返回 403。
         try_files \$uri /index.html;
-        add_header Strict-Transport-Security "$nginx_hsts_value" always;
-        add_header X-Frame-Options "DENY" always;
+${http_hsts_header_line:+$http_hsts_header_line
+}        add_header X-Frame-Options "DENY" always;
         add_header X-Content-Type-Options "nosniff" always;
     }
 }
@@ -1605,8 +1649,18 @@ systemctl reload nginx
 systemctl enable --now "$(basename -- "$DIGEST_TIMER_UNIT_FILE")"
 
 health_host="${DJANGO_ALLOWED_HOSTS%%,*}"
-if [[ "$health_host" == "*" ]]; then
-  health_host="$SERVER_NAME"
+health_host="${health_host//[[:space:]]/}"
+if [[ -z "$health_host" || "$health_host" == "*" ]]; then
+  if [[ "$SERVER_NAME" != "_" ]]; then
+    health_host="$SERVER_NAME"
+  else
+    health_host="127.0.0.1"
+  fi
+fi
+
+health_proto="https"
+if [[ "$DJANGO_ENV" == "development" && "$DJANGO_SECURE_SSL_REDIRECT" == "0" && "$local_tls_enabled" -eq 0 ]]; then
+  health_proto="http"
 fi
 
 health_url="http://127.0.0.1:8001/api/v1/auth/csrf/"
@@ -1615,7 +1669,7 @@ for _ in $(seq 1 30); do
   if systemctl is-active --quiet infrix &&
     curl --retry 2 --retry-delay 1 -fsS --connect-timeout 2 --max-time 5 \
       -H "Host: $health_host" \
-      -H "X-Forwarded-Proto: https" "$health_url" >/dev/null 2>&1; then
+      -H "X-Forwarded-Proto: $health_proto" "$health_url" >/dev/null 2>&1; then
     api_ready=1
     break
   fi
@@ -1627,8 +1681,12 @@ if [[ "$api_ready" -ne 1 ]]; then
   fail "Infrix API 健康检查失败。"
 fi
 
+nginx_probe_host="$health_host"
+if [[ "$local_tls_enabled" -eq 0 && "$SERVER_NAME" != "_" ]]; then
+  nginx_probe_host="$SERVER_NAME"
+fi
 nginx_probe_url="http://127.0.0.1"
-nginx_probe_args=(-H "Host: $health_host" -H "X-Forwarded-Proto: https")
+nginx_probe_args=(-H "Host: $nginx_probe_host" -H "X-Forwarded-Proto: $health_proto")
 doctor_ca="${TLS_CA_FILE:-}"
 if [[ "$local_tls_enabled" -eq 1 ]]; then
   nginx_probe_url="https://$redirect_host"
@@ -1655,6 +1713,10 @@ for probe_path in /api/v1/auth/csrf/ / /assets; do
     fail "Nginx 健康检查失败：$probe_path"
   fi
 done
+
+if [[ "$INSTALL_MODE" == fresh ]]; then
+  save_install_phase complete
+fi
 
 echo
 log "验证实际 HTTPS 入口（含证书、首页和会话接口）"
@@ -1684,9 +1746,6 @@ if [[ -t 0 ]]; then
     log '创建首个管理员（密码输入不会显示）'
     runuser -u "$APP_USER" -- env INFRIX_ENV_FILE="$ENV_FILE" "$APP_DIR/backend/run.sh" createsuperuser
   fi
-fi
-if [[ "$INSTALL_MODE" == fresh ]]; then
-  save_install_phase complete
 fi
 echo "创建管理员：cd $APP_DIR/backend && sudo -u $APP_USER ./run.sh createsuperuser"
 echo "注意：本脚本不会配置防火墙；请按生产网络策略维护入口、TLS 和 Security Group。"

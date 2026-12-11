@@ -63,6 +63,12 @@ function mapCategory(item: Record<string, unknown>): SearchableSelectOption {
   return { value: String(value.id), label: value.name, secondary: value.code || "", disabled: value.is_active === false, data: value };
 }
 
+const canManageSpareCatalog = computed(
+  () => can("spares.manage") && (context.hasGlobalWrite ? context.hasGlobalWrite() : true),
+);
+const isSpareOutOfStock = (part: { total_quantity?: number | null }) =>
+  part.total_quantity != null && part.total_quantity <= 0;
+
 function mapDataCenter(item: Record<string, unknown>): SearchableSelectOption {
   const value = item as unknown as DataCenter;
   return { value: String(value.id), label: value.name, secondary: value.address || "", disabled: value.is_active === false, data: value };
@@ -445,8 +451,8 @@ watch(showSpareOperationModal, (open, wasOpen) => { if (!open && wasOpen) refres
               @click="exportSpareParts"
             >{{ t('asset.exportData') }}</el-button>
           </template>
-          <template v-if="can('spares.manage')" #primary>
-            <el-button v-if="can('spares.manage')" class="page-primary-action" type="primary" @click="openSparePartModal()">{{ t('spare.addSpare') }}</el-button>
+          <template v-if="canManageSpareCatalog" #primary>
+            <el-button v-if="canManageSpareCatalog" class="page-primary-action" type="primary" @click="openSparePartModal()">{{ t('spare.addSpare') }}</el-button>
           </template>
         </PageToolbar>
       </template>
@@ -467,7 +473,7 @@ watch(showSpareOperationModal, (open, wasOpen) => { if (!open && wasOpen) refres
               <span v-if="spareListLoading">{{ t('common.loadingData') }}</span>
               <el-empty v-else :image-size="56" :description="hasSpareFilters ? t('spare.noMatchingSpares') : t('spare.noSpares')">
                 <el-button v-if="hasSpareFilters" link type="primary" @click="handleResetSpareFilters">{{ t('common.clearFilters') }}</el-button>
-                <el-button v-else-if="can('spares.manage')" type="primary" size="small" @click="openSparePartModal()">{{ t('spare.addSpare') }}</el-button>
+                <el-button v-else-if="canManageSpareCatalog" type="primary" size="small" @click="openSparePartModal()">{{ t('spare.addSpare') }}</el-button>
               </el-empty>
             </template>
             <el-table-column type="expand" width="46">
@@ -549,8 +555,8 @@ watch(showSpareOperationModal, (open, wasOpen) => { if (!open && wasOpen) refres
                     <TableIconButton
                       v-if="can('spares.manage')"
                       :icon="TopRight"
-                      :label="(row.total_quantity ?? 0) <= 0 ? t('spare.outOfStock') : t('spare.outbound')"
-                      :disabled="deletingSparePartId === row.id || (row.total_quantity ?? 0) <= 0"
+                      :label="isSpareOutOfStock(row) ? t('spare.outOfStock') : t('spare.outbound')"
+                      :disabled="deletingSparePartId === row.id || isSpareOutOfStock(row)"
                       @click="openSpareOperation(row, 'outbound')"
                     />
                     <TableIconButton
@@ -568,11 +574,11 @@ watch(showSpareOperationModal, (open, wasOpen) => { if (!open && wasOpen) refres
                     <el-button link :icon="MoreFilled" :aria-label="t('common.more')" :title="t('common.more')" :disabled="deletingSparePartId === row.id" @click.stop />
                     <template #dropdown>
                       <el-dropdown-menu>
-                        <el-dropdown-item command="edit" :icon="Edit">{{ t('common.edit') }}</el-dropdown-item>
+                        <el-dropdown-item v-if="canManageSpareCatalog" command="edit" :icon="Edit">{{ t('common.edit') }}</el-dropdown-item>
                         <el-dropdown-item command="transfer" :icon="Switch">{{ t('spare.transfer') }}</el-dropdown-item>
                         <el-dropdown-item command="adjustment" :icon="Operation">{{ t('spare.adjustStock') }}</el-dropdown-item>
-                        <el-dropdown-item command="scrap" :disabled="(row.total_quantity ?? 0) <= 0" class="infrix-dropdown-item--danger">{{ t('spare.scrap') }}</el-dropdown-item>
-                        <el-dropdown-item command="delete" :icon="Delete" divided class="infrix-dropdown-item--danger">{{ t('common.delete') }}</el-dropdown-item>
+                        <el-dropdown-item command="scrap" :disabled="isSpareOutOfStock(row)" class="infrix-dropdown-item--danger">{{ t('spare.scrap') }}</el-dropdown-item>
+                        <el-dropdown-item v-if="canManageSpareCatalog" command="delete" :icon="Delete" divided class="infrix-dropdown-item--danger">{{ t('common.delete') }}</el-dropdown-item>
                       </el-dropdown-menu>
                     </template>
                   </el-dropdown>
@@ -768,7 +774,7 @@ watch(showSpareOperationModal, (open, wasOpen) => { if (!open && wasOpen) refres
         </div>
         <div class="spare-transaction-drawer-actions">
           <el-button v-if="can('spares.manage')" size="small" type="primary" plain :icon="Upload" @click="openSpareOperation(selectedPart, 'inbound')">{{ t('spare.inbound') }}</el-button>
-          <el-button v-if="can('spares.manage')" size="small" :icon="TopRight" :disabled="(selectedPart.total_quantity ?? 0) <= 0" @click="openSpareOperation(selectedPart, 'outbound')">{{ t('spare.outbound') }}</el-button>
+          <el-button v-if="can('spares.manage')" size="small" :icon="TopRight" :disabled="isSpareOutOfStock(selectedPart)" @click="openSpareOperation(selectedPart, 'outbound')">{{ t('spare.outbound') }}</el-button>
           <el-button v-if="can('spares.export')" size="small" :icon="Download" :loading="exportingSpares" :disabled="exportingSpares" @click="exportSpareTransactions(selectedPart.id)">{{ t('spare.exportTransactions') }}</el-button>
         </div>
       </div>

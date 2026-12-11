@@ -44,6 +44,9 @@ const {
   changeLicensePageSize,
 } = context;
 
+const canManageLicenses = computed(
+  () => can("licenses.manage") && (context.hasGlobalWrite ? context.hasGlobalWrite() : true),
+);
 const manufacturerLabel = ref("");
 const detailDrawerOpen = ref(false);
 const viewingLicense = ref<SoftwareLicense | null>(null);
@@ -201,7 +204,7 @@ function editFromDetail() {
             @click="exportLicenses"
           >{{ t('asset.exportData') }}</el-button>
         </template>
-        <template v-if="can('licenses.manage')" #primary>
+        <template v-if="canManageLicenses" #primary>
           <el-button class="page-primary-action" type="primary" @click="openLicenseModal()">
             {{ t('license.addLicense') }}
           </el-button>
@@ -297,12 +300,12 @@ function editFromDetail() {
                 />
               </template>
             </el-table-column>
-            <el-table-column :label="t('common.operation')" fixed="right" :width="can('licenses.manage') ? 120 : 68">
+            <el-table-column :label="t('common.operation')" fixed="right" :width="canManageLicenses ? 120 : 68">
               <template #default="{ row }">
                 <div class="ep-table-actions">
                   <el-button-group>
                     <TableIconButton :icon="View" :label="t('common.details')" @click="openLicenseDetail(row)" />
-                    <template v-if="can('licenses.manage')">
+                    <template v-if="canManageLicenses">
                       <TableIconButton :icon="Edit" :label="t('common.edit')" type="primary" @click="openLicenseModal(row)" />
                       <TableIconButton
                         :icon="Delete"
@@ -321,7 +324,7 @@ function editFromDetail() {
               <span v-if="licenseListLoading">{{ t('common.loadingData') }}</span>
               <el-empty v-else :image-size="56" :description="licenseHasFilters ? t('license.noMatchingLicenses') : t('license.noLicenses')">
                 <el-button v-if="licenseHasFilters" link type="primary" @click="handleResetLicenseFilters">{{ t('common.clearFilters') }}</el-button>
-                <el-button v-else-if="can('licenses.manage')" type="primary" size="small" @click="openLicenseModal()">{{ t('license.addLicense') }}</el-button>
+                <el-button v-else-if="canManageLicenses" type="primary" size="small" @click="openLicenseModal()">{{ t('license.addLicense') }}</el-button>
               </el-empty>
             </template>
           </el-table>
@@ -351,7 +354,7 @@ function editFromDetail() {
             </el-tag>
           </div>
         </div>
-        <el-button v-if="can('licenses.manage')" text type="primary" :icon="Edit" @click="editFromDetail">
+        <el-button v-if="canManageLicenses" text type="primary" :icon="Edit" @click="editFromDetail">
           {{ t('common.edit') }}
         </el-button>
       </div>

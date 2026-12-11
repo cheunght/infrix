@@ -337,6 +337,11 @@ validate_database_settings(
     is_production=IS_PRODUCTION,
 )
 
+def _env_path(name: str, default: str | Path) -> Path:
+    raw = os.getenv(name, "").strip()
+    return Path(raw or str(default)).expanduser()
+
+
 if DB_ENGINE == "mysql":
     DATABASES = {"default": {
         "ENGINE": "django.db.backends.mysql",
@@ -356,7 +361,7 @@ if DB_ENGINE == "mysql":
 elif DB_ENGINE == "sqlite":
     DATABASES = {"default": {
         "ENGINE": "django.db.backends.sqlite3",
-        "NAME": Path(os.getenv("INFRIX_SQLITE_PATH", str(BASE_DIR / "db.sqlite3"))).expanduser(),
+        "NAME": _env_path("INFRIX_SQLITE_PATH", BASE_DIR / "db.sqlite3"),
     }}
 
 AUTH_PASSWORD_VALIDATORS = [
@@ -376,26 +381,22 @@ USE_I18N = True
 USE_TZ = True
 STATIC_URL = "static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"
-MEDIA_ROOT = Path(
-    os.getenv("INFRIX_MEDIA_ROOT", str(BASE_DIR / "media"))
-).expanduser()
+MEDIA_ROOT = _env_path("INFRIX_MEDIA_ROOT", BASE_DIR / "media")
 MEDIA_URL = "/media/"
 ATTACHMENT_MAX_SIZE = _env_int(
     "INFRIX_ATTACHMENT_MAX_SIZE",
     str(20 * 1024 * 1024),
     minimum=1,
 )
-INFRIX_BACKUP_DIR = Path(
-    os.getenv(
-        "INFRIX_BACKUP_DIR",
-        "/var/lib/infrix/backups" if IS_PRODUCTION else str(BASE_DIR / "backups"),
-    )
-).expanduser()
+INFRIX_BACKUP_DIR = _env_path(
+    "INFRIX_BACKUP_DIR",
+    "/var/lib/infrix/backups" if IS_PRODUCTION else BASE_DIR / "backups",
+)
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
-INFRIX_MAINTENANCE_DIR = Path(os.getenv(
+INFRIX_MAINTENANCE_DIR = _env_path(
     "INFRIX_MAINTENANCE_DIR",
-    "/var/lib/infrix/maintenance" if IS_PRODUCTION else str(BASE_DIR / ".maintenance"),
-)).expanduser()
+    "/var/lib/infrix/maintenance" if IS_PRODUCTION else BASE_DIR / ".maintenance",
+)
 INFRIX_MAINTENANCE_DRAIN_SECONDS = _env_int("INFRIX_MAINTENANCE_DRAIN_SECONDS", "60", minimum=1)
 
 REST_FRAMEWORK = {

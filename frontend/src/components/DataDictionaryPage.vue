@@ -28,6 +28,7 @@ const dictionary = useDataDictionary({
   request: context.request,
   confirmAction: context.confirmAction,
   can: context.can,
+  canManageReferences: context.canManageReferences,
   actionMessage: context.actionMessage,
   actionMessageType: context.actionMessageType,
 });

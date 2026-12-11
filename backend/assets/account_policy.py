@@ -88,17 +88,20 @@ def enforce_api_account_policy(request, user, *, mark_expired=True, token=None):
             "detail": "首次登录或密码过期后必须修改密码",
             "code": "password_change_required",
         })
-    if request.path in REAUTHENTICATION_PATHS or not two_factor_policy_applies(user):
+    if request.path in REAUTHENTICATION_PATHS:
         return
+    policy_required = two_factor_policy_applies(user)
     profile = UserSecurityProfile.objects.filter(user_id=user.pk).first()
     if profile is None or not profile.two_factor_enabled:
+        if not policy_required:
+            return
         if request.path in TWO_FACTOR_ENROLLMENT_PATHS or (
             request.path == "/api/v1/auth/me/" and request.method in {"GET", "HEAD", "OPTIONS"}
         ):
             return
         raise PermissionDenied({"detail": "请先完成双重验证绑定", "code": "two_factor_setup_required"})
     if token is not None:
-        if token_matches_two_factor_enrollment(token, profile):
+        if not policy_required or token_matches_two_factor_enrollment(token, profile):
             return
         raise PermissionDenied({"detail": "请在验证账号后重新签发 API 令牌", "code": "two_factor_token_renewal_required"})
     if not has_verified_two_factor(request, profile):

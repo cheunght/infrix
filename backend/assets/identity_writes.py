@@ -390,12 +390,22 @@ def update_own_profile(request, validated):
 
 @transaction.atomic
 def change_own_password(request):
+    from collections.abc import Mapping
+
     request.user = get_object_or_404(User.objects.select_for_update(), pk=request.user.pk)
     if is_directory_managed(request.user):
         raise DRFValidationError({'detail': 'Directory-managed accounts must change passwords through the corporate directory.', 'code': 'directory_password_managed'})
+    if not isinstance(request.data, Mapping):
+        raise DRFValidationError({'detail': '请求体必须是 JSON 对象'})
     old_password = request.data.get('old_password', '')
     new_password = request.data.get('new_password', '')
     confirm_password = request.data.get('confirm_password')
+    if not isinstance(old_password, str):
+        raise DRFValidationError({'old_password': ['原密码必须是文本']})
+    if not isinstance(new_password, str):
+        raise DRFValidationError({'new_password': ['新密码必须是文本']})
+    if confirm_password is not None and not isinstance(confirm_password, str):
+        raise DRFValidationError({'confirm_password': ['确认密码必须是文本']})
     if not request.user.check_password(old_password):
         raise DRFValidationError({'detail': '原密码错误'})
     if not new_password:

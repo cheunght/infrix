@@ -225,13 +225,16 @@ function handleModelSelect(option: SearchableSelectOption | SearchableSelectOpti
   const picked = Array.isArray(option) ? option[0] : option;
   const model = picked?.data as AssetModel | undefined;
   selectedModelName.value = model?.name || "";
-  if (!model) return;
+  if (!model) {
+    common.warranty_months = "";
+    return;
+  }
   common.device_type = model.device_type ? String(model.device_type) : "";
   common.manufacturer = model.manufacturer ? String(model.manufacturer) : "";
   common.model_text = "";
-  if (!common.warranty_months && model.default_warranty_months != null) {
-    common.warranty_months = String(model.default_warranty_months);
-  }
+  common.warranty_months = model.default_warranty_months != null
+    ? String(model.default_warranty_months)
+    : "";
 }
 
 function addScannedSerial() {

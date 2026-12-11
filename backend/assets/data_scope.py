@@ -424,10 +424,13 @@ def scope_endpoint(function):
 def lock_creation_locations(serializer):
     """Prevent parent moves between FK validation and a child insert."""
     from .physical_location import lock_inventory_scope
-    from .models import Rack, ServerRoom
+    from .models import DataCenter, Rack, ServerRoom
     model = serializer.Meta.model
     data = serializer.validated_data
-    if model is Rack:
+    if model is DataCenter:
+        if _actor.get() is not None and not scope_for().global_write:
+            raise PermissionDenied({'code': 'data_scope_global_required', 'detail': '新增数据中心需要全局写入授权'})
+    elif model is Rack:
         room = data['room']
         lock_inventory_scope(room.data_center_id, room.pk)
         require_center(ServerRoom.objects.values_list('data_center_id', flat=True).get(pk=room.pk))
@@ -446,6 +449,8 @@ class ScopedViewSetMixin:
         model = getattr(getattr(self, 'queryset', None), 'model', None)
         if model is None:
             model = getattr(getattr(self.get_serializer_class(), 'Meta', None), 'model', None)
+        if request.method == 'POST' and model and model.__name__ == 'DataCenter' and not scope.global_write:
+            raise PermissionDenied({'code': 'data_scope_global_required', 'detail': '新增数据中心需要全局写入授权'})
         if request.method not in SAFE_METHODS and model and model.__name__ in {
             'Person', 'Department', 'Manufacturer', 'DeviceType', 'AssetModel', 'CustomField',
             'CustomFieldSet', 'CustomFieldOption', 'Tag', 'SparePartCategory', 'SparePart', 'SoftwareLicense',

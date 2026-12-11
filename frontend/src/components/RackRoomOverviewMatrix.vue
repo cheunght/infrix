@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { isAbortError } from "../api";
 import { rackStatusLabel, rackStatusTone, rackStatusValue } from "../business-enums";
@@ -31,10 +31,23 @@ const totalCount = ref(0);
 const sortBy = ref<"code" | "utilization" | "free_span">("code");
 
 let loadSequence = 0;
+let activeController: AbortController | null = null;
+let searchDebounceTimer: ReturnType<typeof setTimeout> | null = null;
+
+function clearSearchDebounce() {
+  if (searchDebounceTimer !== null) {
+    clearTimeout(searchDebounceTimer);
+    searchDebounceTimer = null;
+  }
+}
 
 async function loadOverviewRacks() {
   if (!context.can("racks.view")) return;
+  clearSearchDebounce();
   const seq = ++loadSequence;
+  activeController?.abort();
+  const controller = new AbortController();
+  activeController = controller;
   loading.value = true;
   errorMessage.value = "";
   try {
@@ -60,8 +73,9 @@ async function loadOverviewRacks() {
       }
       const payload = await context.request<{ results?: Rack[]; count?: number; next?: string | null } | Rack[]>(
         `/racks/?${params.toString()}`,
+        { signal: controller.signal },
       );
-      if (seq !== loadSequence) return;
+      if (seq !== loadSequence || controller.signal.aborted) return;
       if (Array.isArray(payload)) {
         collected.push(...payload.slice(0, MAX_OVERVIEW_RACKS - collected.length));
         total = payload.length;
@@ -73,13 +87,14 @@ async function loadOverviewRacks() {
       if (!rows.length || !payload.next || collected.length >= total) break;
       page += 1;
     }
-    if (seq !== loadSequence) return;
+    if (seq !== loadSequence || controller.signal.aborted) return;
     allRacks.value = collected;
     totalCount.value = total;
   } catch (error) {
-    if (seq !== loadSequence || isAbortError(error)) return;
+    if (seq !== loadSequence || controller.signal.aborted || isAbortError(error)) return;
     errorMessage.value = normalizeApiError(error).message || t("rackOverview.loadFailed");
   } finally {
+    if (activeController === controller) activeController = null;
     if (seq === loadSequence) loading.value = false;
   }
 }
@@ -88,7 +103,6 @@ watch(
   [
     () => context.selectedDataCenter.value,
     () => context.selectedRoom.value,
-    () => context.selectedRack.value,
     () => context.selectedRackDeviceTypeId.value,
     () => props.placementRevision,
   ],
@@ -97,6 +111,27 @@ watch(
   },
   { immediate: true },
 );
+
+watch(
+  () => context.selectedRack.value,
+  (nextValue) => {
+    clearSearchDebounce();
+    if (!nextValue.trim()) {
+      void loadOverviewRacks();
+      return;
+    }
+    searchDebounceTimer = setTimeout(() => {
+      searchDebounceTimer = null;
+      void loadOverviewRacks();
+    }, 250);
+  },
+);
+
+onBeforeUnmount(() => {
+  clearSearchDebounce();
+  activeController?.abort();
+  activeController = null;
+});
 
 const scopeHeading = computed(() => {
   const dcName = context.dataCenters.value.find((d) => d.id === context.selectedDataCenter.value)?.name;

@@ -155,8 +155,14 @@ def lock_rack_location(*, rack_id: int, target_room_id: int | None = None) -> Ra
     )
     require_object(Rack.objects.get(pk=rack_id))
     require_queryset(location_assets(Rack.objects.get(pk=rack_id)))
-    require_center(ServerRoom.objects.values_list("data_center_id", flat=True).get(pk=target_room_id))
-    require_assets_destination(location_assets(current_rack), ServerRoom.objects.values_list("data_center_id", flat=True).get(pk=target_room_id))
+    locked_target_center_id = (
+        ServerRoom.objects.filter(pk=target_room_id)
+        .values_list("data_center_id", flat=True)
+        .first()
+    )
+    if locked_target_center_id is not None:
+        require_center(locked_target_center_id)
+        require_assets_destination(location_assets(current_rack), locked_target_center_id)
     return Rack.objects.select_for_update().select_related(
         "room__data_center"
     ).get(pk=rack_id)

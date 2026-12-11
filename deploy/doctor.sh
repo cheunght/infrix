@@ -33,7 +33,7 @@ for path in / /assets /api/v1/auth/csrf/ /api/v1/branding/; do
     failed=1
   fi
 done
-if command -v systemctl >/dev/null 2>&1; then
+if command -v systemctl >/dev/null 2>&1 && [[ -f /etc/systemd/system/infrix.service ]]; then
   systemctl is-active infrix nginx || failed=1
 fi
 if [[ "$failed" == 1 ]]; then

@@ -2,6 +2,7 @@ from .reference_rules import _default_references_option, _validate_default_value
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import IntegrityError, transaction
 from collections import Counter
+from collections.abc import Mapping
 from django.db.models import Count, Q, Sum
 from django.utils import timezone as django_timezone
 from django.utils.dateparse import parse_datetime
@@ -268,9 +269,11 @@ class ApiTokenSerializer(serializers.ModelSerializer):
     status = serializers.SerializerMethodField()
 
     def get_status(self, obj) -> str:
+        from .auth_security import token_is_expired
+
         if obj.revoked_at is not None:
             return "revoked"
-        if obj.expires_at is not None and obj.expires_at < django_timezone.now().date():
+        if token_is_expired(obj):
             return "expired"
         profile = self.context.get("required_two_factor_profile")
         if profile is not None:
@@ -326,7 +329,9 @@ class _StrictSettingsSerializer(serializers.Serializer):
     """Reject fields outside the explicit settings interface."""
 
     def to_internal_value(self, data):
-        unknown = sorted(set(data or {}) - set(self.fields))
+        if not isinstance(data, Mapping):
+            return super().to_internal_value(data)
+        unknown = sorted(set(data) - set(self.fields))
         if unknown:
             raise serializers.ValidationError({key: "该系统设置字段不受支持" for key in unknown})
         return super().to_internal_value(data)
@@ -1323,14 +1328,19 @@ class CustomFieldOptionSerializer(ResourceRevisionSerializerMixin, serializers.M
         value = (value or "").strip()
         if not value:
             raise serializers.ValidationError("选项值不能为空")
-        queryset = CustomFieldOption.objects.filter(field=self.initial_data.get("field"), value=value)
-        if self.instance:
-            queryset = queryset.exclude(pk=self.instance.pk)
-        if self.instance and "field" not in self.initial_data:
-            queryset = CustomFieldOption.objects.filter(field=self.instance.field, value=value).exclude(pk=self.instance.pk)
-        if queryset.exists():
-            raise serializers.ValidationError("同一字段下选项值不能重复")
         return value
+
+    def validate(self, attrs):
+        attrs = super().validate(attrs)
+        field = attrs.get("field") or getattr(self.instance, "field", None)
+        value = attrs.get("value") if "value" in attrs else getattr(self.instance, "value", None)
+        if field is not None and value:
+            queryset = CustomFieldOption.objects.filter(field=field, value=value)
+            if self.instance:
+                queryset = queryset.exclude(pk=self.instance.pk)
+            if queryset.exists():
+                raise serializers.ValidationError({"value": "同一字段下选项值不能重复"})
+        return attrs
 
     def validate_label(self, value):
         value = (value or "").strip()
@@ -2264,7 +2274,9 @@ class AssetDisposalRequestSerializer(serializers.Serializer):
     notes = serializers.CharField(required=False, allow_blank=True, max_length=2000)
 
     def to_internal_value(self, data):
-        unknown = sorted(set(data or {}) - set(self.fields))
+        if not isinstance(data, Mapping):
+            return super().to_internal_value(data)
+        unknown = sorted(set(data) - set(self.fields))
         if unknown:
             raise serializers.ValidationError({key: "该报废操作字段不受支持" for key in unknown})
         return super().to_internal_value(data)
@@ -2299,6 +2311,8 @@ class AssetAssignmentTargetSerializer(PersonTargetScopeMixin, serializers.Serial
     reason = serializers.CharField(required=False, allow_blank=True, max_length=2000)
 
     def to_internal_value(self, data):
+        if not isinstance(data, Mapping):
+            return super().to_internal_value(data)
         submitted = self.REMOVED_FIELDS.intersection(data)
         if submitted:
             field = sorted(submitted)[0]
@@ -2316,6 +2330,8 @@ class AssetAssignmentReturnSerializer(serializers.Serializer):
     reason = serializers.CharField(required=False, allow_blank=True, max_length=2000)
 
     def to_internal_value(self, data):
+        if not isinstance(data, Mapping):
+            return super().to_internal_value(data)
         submitted = self.REMOVED_FIELDS.intersection(data)
         if submitted:
             field = sorted(submitted)[0]
@@ -2828,6 +2844,8 @@ class AssetWriteSerializer(serializers.ModelSerializer):
 
 
     def to_internal_value(self, data):
+        if not isinstance(data, Mapping):
+            return super().to_internal_value(data)
         data = data.copy()
         for field in (
             "depreciation_start_date",

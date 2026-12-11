@@ -617,10 +617,12 @@ def archive_asset(*, asset_id, request, batch_operation_id=None):
 
 @transaction.atomic
 def restore_asset(*, asset_id, request):
+    from rest_framework.generics import get_object_or_404 as drf_get_object_or_404
+
     _require_manager(request.user)
-    get_object_or_404(scoped(Asset.all_objects.all(), user=request.user, write=True), pk=asset_id)
-    lock_asset_location(asset_id=asset_id)
-    asset = get_object_or_404(Asset.all_objects.select_for_update(), pk=asset_id)
+    target = drf_get_object_or_404(scoped(Asset.all_objects.all(), user=request.user, write=True), pk=asset_id)
+    lock_asset_location(asset_id=target.pk)
+    asset = drf_get_object_or_404(Asset.all_objects.select_for_update(), pk=target.pk)
     require_object(asset, user=request.user)
     if asset.archived_at is not None:
         before = asset_audit_snapshot(asset.pk)

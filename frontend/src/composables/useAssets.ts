@@ -2636,6 +2636,7 @@ export function useAssets(deps: AssetsDeps) {
     assetCustomFilterQueryKeys.clear();
     if (deps.clearRouteQuery?.([
       "search",
+      "archived",
       "status",
       "device_type",
       "manufacturer",

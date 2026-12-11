@@ -60,7 +60,7 @@ const selectedFieldsetLabel = ref("");
 const form = ref<FormState>(emptyForm());
 const formErrors = ref<Record<string, string>>({});
 const formRef = ref<FormInstance>();
-const canManage = computed(() => c.can("settings.manage"));
+const canManage = computed(() => c.canManageReferences());
 const selectedFieldsetOption = computed<SearchableSelectOption | null>(() => {
   if (!form.value.default_fieldset) return null;
   const label = selectedFieldsetLabel.value || (editing.value && String(editing.value.default_fieldset ?? "") === form.value.default_fieldset ? editing.value.default_fieldset_name : "");

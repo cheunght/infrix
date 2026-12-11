@@ -30,6 +30,7 @@ export interface SettingsDeps {
   isCurrentLoad: (version: number) => boolean;
   confirmAction: (message: string) => Promise<boolean>;
   can: CapabilityFn;
+  hasGlobalWrite?: () => boolean;
   actionMessage: Ref<string>;
   actionMessageType: Ref<ActionMessageType | null>;
   customFieldSchemaVersion: Ref<number>;
@@ -49,6 +50,8 @@ function extractFieldErrors(error: unknown, allowedFields: readonly string[]): F
 }
 
 export function useSettings(deps: SettingsDeps) {
+  const canGlobal = (capability: string) =>
+    deps.can(capability) && (deps.hasGlobalWrite ? deps.hasGlobalWrite() : true);
   // Read-only reference options used by business forms. Dictionary CRUD state
   // lives in useDataDictionary, while device-type CRUD stays in asset config.
   const manufacturers = ref<DictionaryItem[]>([]);
@@ -396,7 +399,7 @@ export function useSettings(deps: SettingsDeps) {
   }
 
   function openCustomFieldModal(field?: CustomField) {
-    if (!deps.can("custom_fields.manage")) return;
+    if (!canGlobal("custom_fields.manage")) return;
     editingCustomField.value = field || null;
     customFieldFormErrors.value = {};
     customFieldForm.value = field
@@ -464,7 +467,7 @@ export function useSettings(deps: SettingsDeps) {
   }
 
   async function saveCustomField() {
-    if (!deps.can("custom_fields.manage")) return;
+    if (!canGlobal("custom_fields.manage")) return;
     if (customFieldSaving.value) return;
     customFieldSaving.value = true;
     customFieldFormErrors.value = {};
@@ -532,7 +535,7 @@ export function useSettings(deps: SettingsDeps) {
     if (!refreshed && customFieldListError.value) setActionMessage(tr("customField.savedRefreshFailed"), "error");
   }
   async function toggleCustomField(field: CustomField) {
-    if (!deps.can("custom_fields.manage")) return;
+    if (!canGlobal("custom_fields.manage")) return;
     if (customFieldActionId.value === field.id) return;
     customFieldActionId.value = field.id;
     try {
@@ -552,7 +555,7 @@ export function useSettings(deps: SettingsDeps) {
     }
   }
   async function deleteCustomField(field: CustomField) {
-    if (!deps.can("custom_fields.manage")) return;
+    if (!canGlobal("custom_fields.manage")) return;
     if (field.is_global || (field.assets_count || 0) > 0) {
       setActionMessage(tr(field.is_global ? "customField.globalDeleteBlocked" : "customField.inUse"), "error");
       return;
@@ -573,7 +576,7 @@ export function useSettings(deps: SettingsDeps) {
     }
   }
   function openCustomFieldOptionModal(field?: CustomField | null, option?: CustomFieldOption) {
-    if (!field || !deps.can("custom_fields.manage")) return;
+    if (!field || !canGlobal("custom_fields.manage")) return;
     const sameField = editingCustomField.value?.id === field.id;
     if (!sameField) {
       customFieldOptionPage.value = 1;
@@ -592,7 +595,7 @@ export function useSettings(deps: SettingsDeps) {
     return loadCustomFieldOptions(editingCustomField.value);
   }
   async function saveCustomFieldOption() {
-    if (!deps.can("custom_fields.manage")) return;
+    if (!canGlobal("custom_fields.manage")) return;
     if (!editingCustomField.value || customFieldOptionSaving.value) return;
     customFieldOptionSaving.value = true;
     customFieldOptionFormErrors.value = {};
@@ -633,7 +636,7 @@ export function useSettings(deps: SettingsDeps) {
     if (!refreshed && customFieldListError.value) setActionMessage(tr("customField.optionSavedRefreshFailed"), "error");
   }
   async function deleteCustomFieldOption(option: CustomFieldOption) {
-    if (!deps.can("custom_fields.manage")) return;
+    if (!canGlobal("custom_fields.manage")) return;
     if (customFieldOptionActionId.value === option.id) return;
     customFieldOptionActionId.value = option.id;
     try {
@@ -651,14 +654,14 @@ export function useSettings(deps: SettingsDeps) {
   }
 
   function openTagModal(tag?: Tag) {
-    if (!deps.can("tags.manage")) return;
+    if (!canGlobal("tags.manage")) return;
     editingTag.value = tag || null;
     tagFormErrors.value = {};
     tagForm.value = tag ? { name: tag.name, is_active: tag.is_active } : { name: "", is_active: true };
     showTagModal.value = true;
   }
   async function saveTag() {
-    if (!deps.can("tags.manage")) return;
+    if (!canGlobal("tags.manage")) return;
     if (tagSaving.value) return;
     tagSaving.value = true;
     tagFormErrors.value = {};
@@ -686,7 +689,7 @@ export function useSettings(deps: SettingsDeps) {
     if (!refreshed && tagListError.value) setActionMessage(tr("tag.savedRefreshFailed"), "error");
   }
   async function toggleTag(tag: Tag) {
-    if (!deps.can("tags.manage")) return;
+    if (!canGlobal("tags.manage")) return;
     if (tagActionId.value === tag.id) return;
     tagActionId.value = tag.id;
     try {
@@ -706,7 +709,7 @@ export function useSettings(deps: SettingsDeps) {
     }
   }
   async function deleteTag(tag: Tag) {
-    if (!deps.can("tags.manage")) return;
+    if (!canGlobal("tags.manage")) return;
     if ((tag.assets_count || 0) > 0) {
       setActionMessage(tr("tag.inUse"), "error");
       return;

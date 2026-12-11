@@ -1,4 +1,6 @@
 """Conditional master-data writes under their existing business lock order."""
+from collections.abc import Mapping
+
 from django.db import transaction
 from drf_spectacular.utils import extend_schema, OpenApiParameter, OpenApiTypes
 from rest_framework.exceptions import APIException, NotFound, ValidationError
@@ -49,11 +51,12 @@ class ResourceRevisionViewSetMixin:
         partial = kwargs.pop("partial", False)
         # Facilities must retain center -> room -> rack -> asset order.
         model = type(instance)
+        payload = request.data if isinstance(request.data, Mapping) else {}
         try:
             if isinstance(instance, Rack):
-                instance = lock_rack_location(rack_id=instance.pk, target_room_id=request.data.get("room"))
+                instance = lock_rack_location(rack_id=instance.pk, target_room_id=payload.get("room"))
             elif isinstance(instance, ServerRoom):
-                instance = lock_server_room_location(room_id=instance.pk, target_data_center_id=request.data.get("data_center"))
+                instance = lock_server_room_location(room_id=instance.pk, target_data_center_id=payload.get("data_center"))
             else:
                 instance = model.objects.select_for_update().get(pk=instance.pk)
         except model.DoesNotExist as exc:

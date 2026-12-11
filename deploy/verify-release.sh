@@ -61,20 +61,29 @@ verify_nginx_https_contract() {
   fi
 }
 
+normalize_bool_01() {
+  local raw="${1//[[:space:]]/}"
+  case "$(printf '%s' "$raw" | tr '[:upper:]' '[:lower:]')" in
+    1|true|yes|on) printf '1' ;;
+    0|false|no|off) printf '0' ;;
+    *) printf '%s' "$1" ;;
+  esac
+}
+
 production_security_gate() {
   local env_value_value debug_value secret_value hosts_value csrf_origins_value
   local https_mode ssl_redirect session_secure csrf_secure hsts_seconds forwarded_host base_url_lower
   env_value_value="$(env_value DJANGO_ENV)"
-  debug_value="$(env_value DJANGO_DEBUG)"
+  debug_value="$(normalize_bool_01 "$(env_value DJANGO_DEBUG)")"
   secret_value="$(env_value DJANGO_SECRET_KEY)"
   hosts_value="$(env_value DJANGO_ALLOWED_HOSTS)"
   csrf_origins_value="$(env_value DJANGO_CSRF_TRUSTED_ORIGINS)"
   https_mode="$(env_value DJANGO_HTTPS_MODE)"
-  ssl_redirect="$(env_value DJANGO_SECURE_SSL_REDIRECT)"
-  session_secure="$(env_value DJANGO_SESSION_COOKIE_SECURE)"
-  csrf_secure="$(env_value DJANGO_CSRF_COOKIE_SECURE)"
+  ssl_redirect="$(normalize_bool_01 "$(env_value DJANGO_SECURE_SSL_REDIRECT)")"
+  session_secure="$(normalize_bool_01 "$(env_value DJANGO_SESSION_COOKIE_SECURE)")"
+  csrf_secure="$(normalize_bool_01 "$(env_value DJANGO_CSRF_COOKIE_SECURE)")"
   hsts_seconds="$(env_value DJANGO_SECURE_HSTS_SECONDS)"
-  forwarded_host="$(env_value DJANGO_USE_X_FORWARDED_HOST)"
+  forwarded_host="$(normalize_bool_01 "$(env_value DJANGO_USE_X_FORWARDED_HOST)")"
 
   log "检查生产安全配置（阻断式门禁）"
   [[ "$env_value_value" == "production" ]] || fail "DJANGO_ENV 必须为 production。"

@@ -21,6 +21,7 @@ export interface DataDictionaryDependencies {
   request: RequestFn;
   confirmAction: (message: string) => Promise<boolean>;
   can: CapabilityFn;
+  canManageReferences?: () => boolean;
   actionMessage: Ref<string>;
   actionMessageType: Ref<ActionMessageType | null>;
 }
@@ -83,7 +84,8 @@ export function useDataDictionary(deps: DataDictionaryDependencies) {
   }
 
   function canManage(section = dictionarySection.value) {
-    return section === dictionarySection.value && deps.can("settings.manage");
+    const allowed = deps.canManageReferences ? deps.canManageReferences() : deps.can("settings.manage");
+    return section === dictionarySection.value && allowed;
   }
 
   function dictionaryPath(section = dictionarySection.value) {

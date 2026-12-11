@@ -248,6 +248,7 @@ export interface AssetLedgerContext {
 
 export interface AssetFormContext {
   can: CapabilityFn;
+  hasGlobalWrite?: () => boolean;
   request: RequestFn;
   showAssetModal: Ref<boolean>;
   assetModalMode: Ref<string>;
@@ -497,6 +498,7 @@ export interface LicenseContext {
   retryLicenseList: () => void | Promise<void>;
   exportLicenses: () => void | Promise<void>;
   can: CapabilityFn;
+  hasGlobalWrite?: () => boolean;
   openLicenseModal: (license?: SoftwareLicense) => void | Promise<void>;
   licenseFormError: Ref<string>;
   licenseFormErrors: Ref<Record<string, string>>;
@@ -567,6 +569,7 @@ export interface RepairContext {
 export interface SpareContext {
   loading: Ref<boolean>;
   can: CapabilityFn;
+  hasGlobalWrite?: () => boolean;
   spareParts: Ref<SparePart[]>;
   sparePartCount: Ref<number>;
   sparePage: Ref<number>;
@@ -659,6 +662,7 @@ export interface SystemMaintenanceDependencies {
 export interface SettingsContext extends CustomFieldContext, TagContext {
   canUseSystemSettings: CapabilityFn;
   canManageReferences: () => boolean;
+  hasGlobalWrite?: () => boolean;
   request: RequestFn;
   downloadFile: (path: string, filename?: string) => Promise<void>;
   actionMessage: Ref<string>;
@@ -724,6 +728,7 @@ export interface CustomFieldContext {
   customFieldListError: Ref<string>;
   deviceTypes: Ref<DictionaryItem[]>;
   can: CapabilityFn;
+  hasGlobalWrite?: () => boolean;
   openCustomFieldModal: (field?: CustomField) => void;
   customFields: Ref<CustomField[]>;
   showCustomFieldModal: Ref<boolean>;
@@ -757,6 +762,7 @@ export interface CustomFieldContext {
 
 export interface TagContext {
   loading: Ref<boolean>;
+  hasGlobalWrite?: () => boolean;
   tagSearch: Ref<string>;
   tagActive: Ref<string>;
   tagTableItems: ComputedRef<Tag[]>;

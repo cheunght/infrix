@@ -62,12 +62,15 @@ ASSET_NUMBERING_AND_WEBHOOK_MIGRATION = "assets.0007_asset_numbering_and_webhook
 ASSET_NUMBERING_AND_WEBHOOK_PREVIOUS_MIGRATION = "assets.0006_customfield_global_scope"
 EXTENDED_SYSTEM_SETTINGS_MIGRATION = "assets.0008_extended_system_settings"
 EXTENDED_SYSTEM_SETTINGS_PREVIOUS_MIGRATION = "assets.0007_asset_numbering_and_webhook"
+PERSONAL_ACCESS_TOKEN_2FA_MIGRATION = "assets.0009_personalaccesstoken_two_factor_enrollment_at"
+PERSONAL_ACCESS_TOKEN_2FA_PREVIOUS_MIGRATION = "assets.0008_extended_system_settings"
 FORWARD_COMPATIBLE_MIGRATIONS = (
     AUDIT_TIMELINE_MIGRATIONS
     | {
         CUSTOM_FIELD_GLOBAL_SCOPE_MIGRATION,
         ASSET_NUMBERING_AND_WEBHOOK_MIGRATION,
         EXTENDED_SYSTEM_SETTINGS_MIGRATION,
+        PERSONAL_ACCESS_TOKEN_2FA_MIGRATION,
     }
 )
 
@@ -80,33 +83,41 @@ def _forward_compatible_missing_migrations(backup_state: list[str], current_stat
     missing = current_set - backup_set
     if not missing or not missing.issubset(FORWARD_COMPATIBLE_MIGRATIONS):
         return None
-    expected_from_0003 = current_set & FORWARD_COMPATIBLE_MIGRATIONS
-    if AUDIT_TIMELINE_PREVIOUS_MIGRATION in backup_set and missing == expected_from_0003:
-        return missing
-    expected_from_0005 = current_set & {
-        CUSTOM_FIELD_GLOBAL_SCOPE_MIGRATION,
-        ASSET_NUMBERING_AND_WEBHOOK_MIGRATION,
-        EXTENDED_SYSTEM_SETTINGS_MIGRATION,
-    }
-    if (
-        CUSTOM_FIELD_GLOBAL_SCOPE_PREVIOUS_MIGRATION in backup_set
-        and missing == expected_from_0005
-    ):
-        return missing
-    expected_from_0006 = current_set & {
-        ASSET_NUMBERING_AND_WEBHOOK_MIGRATION,
-        EXTENDED_SYSTEM_SETTINGS_MIGRATION,
-    }
-    if (
-        ASSET_NUMBERING_AND_WEBHOOK_PREVIOUS_MIGRATION in backup_set
-        and missing == expected_from_0006
-    ):
-        return missing
-    if (
-        EXTENDED_SYSTEM_SETTINGS_PREVIOUS_MIGRATION in backup_set
-        and missing == {EXTENDED_SYSTEM_SETTINGS_MIGRATION}
-    ):
-        return missing
+    cut_points = (
+        (AUDIT_TIMELINE_PREVIOUS_MIGRATION, FORWARD_COMPATIBLE_MIGRATIONS),
+        (
+            CUSTOM_FIELD_GLOBAL_SCOPE_PREVIOUS_MIGRATION,
+            {
+                CUSTOM_FIELD_GLOBAL_SCOPE_MIGRATION,
+                ASSET_NUMBERING_AND_WEBHOOK_MIGRATION,
+                EXTENDED_SYSTEM_SETTINGS_MIGRATION,
+                PERSONAL_ACCESS_TOKEN_2FA_MIGRATION,
+            },
+        ),
+        (
+            ASSET_NUMBERING_AND_WEBHOOK_PREVIOUS_MIGRATION,
+            {
+                ASSET_NUMBERING_AND_WEBHOOK_MIGRATION,
+                EXTENDED_SYSTEM_SETTINGS_MIGRATION,
+                PERSONAL_ACCESS_TOKEN_2FA_MIGRATION,
+            },
+        ),
+        (
+            EXTENDED_SYSTEM_SETTINGS_PREVIOUS_MIGRATION,
+            {
+                EXTENDED_SYSTEM_SETTINGS_MIGRATION,
+                PERSONAL_ACCESS_TOKEN_2FA_MIGRATION,
+            },
+        ),
+        (
+            PERSONAL_ACCESS_TOKEN_2FA_PREVIOUS_MIGRATION,
+            {PERSONAL_ACCESS_TOKEN_2FA_MIGRATION},
+        ),
+    )
+    for previous_migration, allowed_suffix in cut_points:
+        expected = current_set & allowed_suffix
+        if previous_migration in backup_set and missing == expected:
+            return missing
     return None
 _UNSAFE_DATABASE_SQL_RE = re.compile(
     rb"^\s*(?:/\*![0-9]*\s*)?(?:USE|CREATE\s+(?:DATABASE|SCHEMA)|"
@@ -1502,6 +1513,7 @@ def _restore_backup_locked(
     rollback_path: Path | None = None
     media_root = _configured_media_root()
     staged_media: Path | None = None
+    restore_succeeded = False
     try:
         with tempfile.TemporaryDirectory(prefix=".infrix-restore-", dir=str(ensure_backup_root(create=True))) as temp_directory:
             extracted_root = Path(temp_directory) / "archive"
@@ -1541,6 +1553,7 @@ def _restore_backup_locked(
             global_scope_migrated = CUSTOM_FIELD_GLOBAL_SCOPE_MIGRATION not in restored_state
             numbering_webhook_migrated = ASSET_NUMBERING_AND_WEBHOOK_MIGRATION not in restored_state
             extended_settings_migrated = EXTENDED_SYSTEM_SETTINGS_MIGRATION not in restored_state
+            token_2fa_migrated = PERSONAL_ACCESS_TOKEN_2FA_MIGRATION not in restored_state
             expected_post_migrations = set()
             if timeline_migrated:
                 expected_post_migrations |= AUDIT_TIMELINE_MIGRATIONS
@@ -1550,10 +1563,14 @@ def _restore_backup_locked(
                 expected_post_migrations.add(ASSET_NUMBERING_AND_WEBHOOK_MIGRATION)
             if extended_settings_migrated:
                 expected_post_migrations.add(EXTENDED_SYSTEM_SETTINGS_MIGRATION)
+            if token_2fa_migrated:
+                expected_post_migrations.add(PERSONAL_ACCESS_TOKEN_2FA_MIGRATION)
             if expected_post_migrations:
                 operation.stage("updating_audit_timeline_schema")
                 target_migration = (
-                    "0008_extended_system_settings"
+                    "0009_personalaccesstoken_two_factor_enrollment_at"
+                    if token_2fa_migrated
+                    else "0008_extended_system_settings"
                     if extended_settings_migrated
                     else "0007_asset_numbering_and_webhook"
                     if numbering_webhook_migrated
@@ -1580,16 +1597,21 @@ def _restore_backup_locked(
                 warnings.append("已自动应用资产自动编号与群机器人 Webhook 迁移。")
             if extended_settings_migrated:
                 warnings.append("已自动应用扩展系统参数迁移。")
+            if token_2fa_migrated:
+                warnings.append("已自动应用 API 令牌双重验证记录迁移。")
             if validated.manifest.get("backup_format_version") == 1:
                 warnings.append("旧格式备份没有媒体引用清单；已检查恢复后的引用文件存在。")
+            restore_succeeded = True
     except BackupServiceError as exc:
         if staged_media is not None:
             try:
                 _remove_tree(staged_media)
             except OSError:
                 logger.exception("Unable to remove staged media after restore failure")
+            staged_media = None
         if rollback_path is not None:
             media_status = "rollback_succeeded" if _rollback_media(media_root, rollback_path) else "rollback_failed"
+            rollback_path = None
         raise BackupServiceError(
             "恢复未能完整完成，请根据安全备份文件处理当前状态。",
             code="restore_failed",
@@ -1601,13 +1623,24 @@ def _restore_backup_locked(
                 "media_status": media_status,
             },
         ) from exc
+    except BaseException:
+        if staged_media is not None:
+            try:
+                _remove_tree(staged_media)
+            except OSError:
+                logger.exception("Unable to remove staged media after unexpected restore failure")
+            staged_media = None
+        if rollback_path is not None:
+            media_status = "rollback_succeeded" if _rollback_media(media_root, rollback_path) else "rollback_failed"
+            rollback_path = None
+        raise
     finally:
         if staged_media is not None:
             try:
                 _remove_tree(staged_media)
             except OSError:
                 logger.exception("Unable to remove staged media after restore")
-        if rollback_path is not None and media_status == "restored":
+        if rollback_path is not None and restore_succeeded and media_status == "restored":
             _finalize_media_rollback(rollback_path)
 
     audit_recorded = True

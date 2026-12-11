@@ -8,11 +8,12 @@ import hmac
 import ipaddress
 import json
 import logging
+import socket
 import threading
 import time
 from urllib.error import HTTPError, URLError
-from urllib.parse import parse_qsl, quote_plus, urlencode, urlsplit, urlunsplit
-from urllib.request import Request, urlopen
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+from urllib.request import HTTPRedirectHandler, Request, build_opener, getproxies
 
 from .configuration_secrets import ConfigurationSecretError, decrypt_secret
 from .runtime_clock import system_localtime, system_now
@@ -55,6 +56,36 @@ class WebhookConfigurationError(Exception):
         self.retry_safe = retry_safe
 
 
+def _is_blocked_ip(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+    candidates: list[ipaddress.IPv4Address | ipaddress.IPv6Address] = [ip]
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+        candidates.append(ip.ipv4_mapped)
+    return any(
+        addr.is_loopback or addr.is_link_local or addr.is_unspecified or addr.is_multicast
+        for addr in candidates
+    )
+
+
+def _is_noncanonical_ipv4_host(host: str) -> bool:
+    """Reject numeric/octal/hex/shortened IPv4 notations accepted by getaddrinfo."""
+    parts = host.rstrip(".").split(".")
+    if not parts or len(parts) > 4:
+        return False
+    for part in parts:
+        if not part:
+            return False
+        if part.startswith(("0x", "0X")):
+            try:
+                int(part, 16)
+            except ValueError:
+                return False
+        elif part.isascii() and part.isdigit():
+            continue
+        else:
+            return False
+    return True
+
+
 def validate_webhook_url(value: str) -> str | None:
     """Validate a webhook URL and return a safe error message if invalid."""
     raw = str(value or "").strip()
@@ -77,12 +108,61 @@ def validate_webhook_url(value: str) -> str | None:
     if host in {"localhost", "localhost.localdomain"} or host.endswith(".localhost"):
         return "Webhook 地址不能指向本机地址"
     try:
-        ip = ipaddress.ip_address(host)
+        ip = ipaddress.ip_address(host.split("%", 1)[0])
     except ValueError:
         ip = None
-    if ip is not None and (ip.is_loopback or ip.is_link_local or ip.is_unspecified or ip.is_multicast):
-        return "Webhook 地址不能指向环回、链路本地或保留地址"
+    if ip is not None:
+        if _is_blocked_ip(ip):
+            return "Webhook 地址不能指向环回、链路本地或保留地址"
+        return None
+    if _is_noncanonical_ipv4_host(host):
+        return "Webhook 地址不能使用非标准 IP 写法"
     return None
+
+
+class _NoRedirectHandler(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise WebhookConfigurationError(
+            "webhook_redirect_blocked",
+            "Webhook 地址不允许 HTTP 重定向",
+            retry_safe=False,
+        )
+
+
+def _validate_resolved_target(url: str) -> None:
+    error = validate_webhook_url(url)
+    if error:
+        raise WebhookConfigurationError("webhook_invalid_url", error, retry_safe=False)
+    parsed = urlsplit(url)
+    host = (parsed.hostname or "").strip()
+    port = parsed.port or 443
+    try:
+        infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+    except socket.gaierror as exc:
+        if getproxies().get("https"):
+            return
+        raise WebhookConfigurationError(
+            "webhook_network_error",
+            "无法连接 Webhook 服务端，请检查网络连通性、DNS 或代理配置",
+            retry_safe=True,
+        ) from exc
+    for info in infos:
+        raw_ip = str(info[4][0]).split("%", 1)[0]
+        try:
+            resolved_ip = ipaddress.ip_address(raw_ip)
+        except ValueError:
+            continue
+        if _is_blocked_ip(resolved_ip):
+            raise WebhookConfigurationError(
+                "webhook_blocked_target",
+                "Webhook 地址解析到环回、链路本地或保留地址",
+                retry_safe=False,
+            )
+
+
+def _open_webhook_request(request: Request, *, timeout: int):
+    opener = build_opener(_NoRedirectHandler())
+    return opener.open(request, timeout=timeout)
 
 
 def _safe_title(value: str) -> str:
@@ -191,7 +271,7 @@ def _build_provider_request(
                 string_to_sign.encode("utf-8"),
                 digestmod=hashlib.sha256,
             ).digest()
-            sign = quote_plus(base64.b64encode(digest))
+            sign = base64.b64encode(digest).decode("ascii")
             parts = urlsplit(target_url)
             query_items = [(k, v) for k, v in parse_qsl(parts.query, keep_blank_values=True) if k not in {"timestamp", "sign"}]
             query_items.extend([("timestamp", timestamp), ("sign", sign)])
@@ -268,9 +348,10 @@ def _post_json(
         signature = hmac.new(secret.encode("utf-8"), raw_bytes, digestmod=hashlib.sha256).hexdigest()
         req_headers["X-Infrix-Signature-256"] = f"sha256={signature}"
 
+    _validate_resolved_target(url)
     request = Request(url, data=raw_bytes, headers=req_headers, method="POST")
     try:
-        with urlopen(request, timeout=max(3, min(30, int(timeout or 10)))) as response:
+        with _open_webhook_request(request, timeout=max(3, min(30, int(timeout or 10)))) as response:
             status = getattr(response, "status", 200)
             resp_body = response.read(8192).decode("utf-8", errors="replace")
     except HTTPError as exc:

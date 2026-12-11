@@ -25,6 +25,7 @@ backend/.env
 backups/
 backend/backups/
 backend/.maintenance/
+backend/media/
 
 # Python environments, caches and test output
 .venv/

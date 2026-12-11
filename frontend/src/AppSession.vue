@@ -170,9 +170,12 @@ function canUseSystemSettings(capability: string) {
   if (capability === "settings.view") return scope.global_read;
   return true;
 }
-function canManageReferences() {
+function hasGlobalWrite() {
   const { data_scope: scope, is_system_admin: isSystemAdmin } = authorization.value;
-  return can("settings.manage") && (!scope || isSystemAdmin || scope.global_write);
+  return !scope || isSystemAdmin || scope.global_write;
+}
+function canManageReferences() {
+  return can("settings.manage") && hasGlobalWrite();
 }
 const sidebarPreferenceKey = "infrix.sidebar.collapsed";
 function readSidebarPreference() {
@@ -309,6 +312,7 @@ const settings = useSettings({
   isCurrentLoad,
   confirmAction,
   can,
+  hasGlobalWrite,
   actionMessage,
   actionMessageType,
   customFieldSchemaVersion,
@@ -707,6 +711,7 @@ openAssetDetail = assetsApi.openAssetDetail;
 invalidateAssetDetail = assetsApi.invalidateDetail;
 const licensesApi = useLicenses({
   can,
+  hasGlobalWrite,
   request,
   download,
   beginLoad,
@@ -834,6 +839,7 @@ const spares = useSpareParts({
   actionMessage,
   actionMessageType,
   can,
+  hasGlobalWrite,
 });
 const {
   spareParts,
@@ -1228,12 +1234,16 @@ watch(
       && rackViewQueryKey({ ...route.query, rack: undefined })
         === rackViewQueryKey({ ...previousRoute.query, rack: undefined });
     const inventoryPositionOnly = route.name === "inventory" && previousRoute?.name === "inventory";
+    const warrantyFilterOnly = route.name === "repairs"
+      && previousRoute?.name === "repairs"
+      && route.query.tab === "warranty"
+      && previousRoute.query.tab === "warranty";
     if (route.name !== "racks-view") facilities.clearPendingRackLocate();
-    if (!rackSelectionOnly && !inventoryPositionOnly) closeTransientUi();
+    if (!rackSelectionOnly && !inventoryPositionOnly && !warrantyFilterOnly) closeTransientUi();
     if (!ensureRouteAccess()) return;
     const queryNormalized = syncRouteState();
     if (!sidebarCollapsed.value) openActiveSidebarSubmenu();
-    if (queryNormalized || rackSelectionOnly || inventoryPositionOnly) return;
+    if (queryNormalized || rackSelectionOnly || inventoryPositionOnly || warrantyFilterOnly) return;
     void load();
     resetMainScroll();
   },
@@ -1356,6 +1366,7 @@ const pageContext = {
   systemSettings, systemSettingsForm, systemSettingsLoading,
   canUseSystemSettings,
   canManageReferences,
+  hasGlobalWrite,
   systemSettingsSaving, systemSettingsError, systemSettingsFormErrors, systemSettingsDirty,
   systemSmtpTesting, systemSmtpTestRecipient, systemWebhookTesting,
   loadSystemSettings, retrySystemSettings, resetSystemSettingsForm, saveSystemSettings, testSystemSmtp, testSystemWebhook,

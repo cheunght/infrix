@@ -29,6 +29,7 @@ const LICENSE_FORM_FIELD_SET = new Set<string>(LICENSE_FORM_FIELDS);
 
 export interface LicensesDeps {
   can: CapabilityFn;
+  hasGlobalWrite?: () => boolean;
   request: RequestFn;
   download: (path: string, filename?: string) => Promise<void>;
   beginLoad: () => number;
@@ -229,7 +230,7 @@ export function useLicenses(deps: LicensesDeps) {
   }
 
   function openLicenseModal(license?: SoftwareLicense) {
-    if (!deps.can("licenses.manage")) return;
+    if (!deps.can("licenses.manage") || (deps.hasGlobalWrite && !deps.hasGlobalWrite())) return;
     clearLicenseFormErrors();
     editingLicense.value = license || null;
     licenseForm.value = license
@@ -254,7 +255,7 @@ export function useLicenses(deps: LicensesDeps) {
     showLicenseModal.value = true;
   }
   async function saveLicense(): Promise<boolean> {
-    if (!deps.can("licenses.manage")) return false;
+    if (!deps.can("licenses.manage") || (deps.hasGlobalWrite && !deps.hasGlobalWrite())) return false;
     if (licenseSaving.value) return false;
     clearLicenseFormErrors();
     licenseSaving.value = true;
@@ -291,7 +292,7 @@ export function useLicenses(deps: LicensesDeps) {
   }
 
   async function deleteLicense(license: SoftwareLicense): Promise<void> {
-    if (!deps.can("licenses.manage")) return;
+    if (!deps.can("licenses.manage") || (deps.hasGlobalWrite && !deps.hasGlobalWrite())) return;
     if (deletingLicenseId.value === license.id) return;
     deletingLicenseId.value = license.id;
     try {

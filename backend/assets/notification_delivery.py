@@ -100,8 +100,27 @@ def send_digest():
     webhook_ready = webhook_enabled and bool(setting.webhook_url_encrypted)
     if not email_ready and not webhook_ready:
         return {"status": "unconfigured", "sent": 0, "failed": 1}
-    payload = build_alerts_payload(setting=setting)
-    if not payload["alerts"]:
+    payload = build_alerts_payload(setting=setting) if email_ready else None
+    webhook_payload = None
+    if webhook_ready:
+        allowed_kinds = set(setting.webhook_alert_kinds)
+        if allowed_kinds:
+            webhook_payload = build_alerts_payload(
+                include_assets="maintenance" in allowed_kinds,
+                include_licenses="license" in allowed_kinds,
+                include_faults="fault" in allowed_kinds,
+                include_inventory="inventory" in allowed_kinds,
+                include_spares="spare" in allowed_kinds,
+                setting=setting,
+            )
+        else:
+            webhook_payload = {
+                "alerts": [],
+                "summary": {"total": 0, "critical": 0, "warning": 0, "notice": 0},
+            }
+    has_email_alerts = bool(payload and payload.get("alerts"))
+    has_webhook_alerts = bool(webhook_payload and webhook_payload.get("alerts"))
+    if not has_email_alerts and not has_webhook_alerts:
         return {"status": "empty", "sent": 0, "failed": 0}
     day = system_now().date()
     sent = failed = 0
@@ -110,7 +129,7 @@ def send_digest():
     if webhook_enabled and not webhook_ready:
         failed += 1
 
-    if email_ready:
+    if email_ready and has_email_alerts:
         subject, body = digest_content(setting, payload)
         recipient_count = len(recipients)
         for recipient in recipients:
@@ -146,19 +165,10 @@ def send_digest():
             row.save()
 
     if webhook_ready:
-        allowed_kinds = set(setting.webhook_alert_kinds)
-        filtered_alerts = [
-            item for item in payload.get("alerts", [])
-            if item.get("kind") in allowed_kinds
-        ]
-        if not filtered_alerts and not email_ready and not failed:
+        filtered_alerts = webhook_payload.get("alerts", []) if webhook_payload else []
+        if not filtered_alerts and not (email_ready and has_email_alerts) and not failed:
             return {"status": "empty", "sent": 0, "failed": 0}
         if filtered_alerts:
-            webhook_payload = {
-                **payload,
-                "alerts": filtered_alerts,
-                "summary": {**(payload.get("summary") or {}), "total": len(filtered_alerts)},
-            }
             webhook_key = hashlib.sha256(f"webhook:{setting.webhook_provider}".encode()).hexdigest()
             row, _ = NotificationDelivery.objects.get_or_create(window_date=day, recipient_key=webhook_key)
             should_send = False

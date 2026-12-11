@@ -803,7 +803,7 @@ def _validate_candidate_values(
         })
     if current.smtp_password_encrypted and not smtp_password and not clear_smtp_password and any(
         values[field] != getattr(current, field)
-        for field in ("smtp_host", "smtp_port", "smtp_username", "smtp_security_mode")
+        for field in ("smtp_host", "smtp_port", "smtp_username", "smtp_security_mode", "smtp_allow_insecure_tls")
     ):
         raise SystemSettingsValidationError({
             "smtp": {"password": ["修改 SMTP 服务端、用户名或传输安全设置时，请重新输入密码"]},

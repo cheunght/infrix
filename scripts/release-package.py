@@ -47,12 +47,23 @@ def main():
     untracked = subprocess.check_output(['git', 'ls-files', '--others', '--exclude-standard', '-z'], cwd=root).decode().split('\0')
     source_roots = {'backend', 'frontend', 'deploy', 'scripts', 'docs'}
     source_suffixes = {'.py', '.sh', '.vue', '.ts', '.css', '.json', '.md', '.png', '.svg', '.example'}
-    tracked += [name for name in untracked if name and Path(name).parts[0] in source_roots
-                and Path(name).suffix in source_suffixes]
+    excluded_prefixes = (
+        'backend/media/',
+        'backend/backups/',
+        'backend/.maintenance/',
+        'backend/staticfiles/',
+    )
+    tracked += [
+        name for name in untracked
+        if name
+        and Path(name).parts[0] in source_roots
+        and Path(name).suffix in source_suffixes
+        and not name.startswith(excluded_prefixes)
+    ]
     import io
     with tarfile.open(output, 'x:gz') as archive:
         for name in sorted(set(tracked)):
-            if not name or name.startswith('.git'):
+            if not name or name.startswith('.git') or name.startswith(excluded_prefixes):
                 continue
             path = root / name
             if path.is_symlink():

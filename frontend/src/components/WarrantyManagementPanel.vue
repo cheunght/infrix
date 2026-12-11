@@ -52,6 +52,8 @@ const selectedRows = ref<Asset[]>([]);
 const renewDialogOpen = ref(false);
 const renewTargets = ref<Asset[]>([]);
 
+let summaryController: AbortController | null = null;
+let summaryRequestId = 0;
 let listController: AbortController | null = null;
 let listRequestId = 0;
 
@@ -70,14 +72,26 @@ function syncRouteWarrantyQuery(nextBucket: WarrantyBucket) {
 }
 
 async function loadSummary() {
+  const reqId = ++summaryRequestId;
+  summaryController?.abort();
+  const controller = new AbortController();
+  summaryController = controller;
   summaryLoading.value = true;
   summaryError.value = "";
   try {
-    summary.value = await props.request<MaintenanceSummary>("/assets/maintenance-summary/");
+    const data = await props.request<MaintenanceSummary>("/assets/maintenance-summary/", {
+      signal: controller.signal,
+    });
+    if (reqId !== summaryRequestId || controller.signal.aborted) return;
+    summary.value = data;
   } catch (error) {
+    if (reqId !== summaryRequestId || controller.signal.aborted || isAbortError(error)) return;
     summaryError.value = normalizeApiError(error).message || t("warranty.summaryLoadFailed");
   } finally {
-    summaryLoading.value = false;
+    if (reqId === summaryRequestId) {
+      summaryLoading.value = false;
+      if (summaryController === controller) summaryController = null;
+    }
   }
 }
 
@@ -274,6 +288,7 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  summaryController?.abort();
   listController?.abort();
 });
 </script>

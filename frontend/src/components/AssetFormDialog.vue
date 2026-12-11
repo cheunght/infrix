@@ -1,6 +1,6 @@
 <!-- UX Reference: standard create/edit form. Reuse interaction patterns, not asset-specific fields. -->
 <script setup lang="ts">
-import { computed, nextTick, reactive, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { ArrowDown, ArrowUp, Plus } from "@element-plus/icons-vue";
 import { ElMessage } from "element-plus/es/components/message/index.mjs";
@@ -132,8 +132,12 @@ async function applyAssetModel(modelId: string | null) {
   await syncAssetDeviceType();
 }
 
+const canManageRefs = computed(
+  () => can("settings.manage") && (context.hasGlobalWrite ? context.hasGlobalWrite() : true),
+);
+
 async function openQuickModel() {
-  if (!can("settings.manage")) return;
+  if (!canManageRefs.value) return;
   quickModelError.value = "";
   quickModelForm.value = {
     name: "",
@@ -302,8 +306,7 @@ const quickRefTitle = computed(() => {
 });
 
 function openQuickRef(kind: QuickRefKind) {
-  if (kind === "person" && !can("settings.manage") && !can("organization.manage")) return;
-  if (kind !== "person" && !can("settings.manage")) return;
+  if (!canManageRefs.value) return;
   quickRefKind.value = kind;
   quickRefForm.name = "";
   quickRefForm.code = "";
@@ -592,9 +595,15 @@ function customFieldRule(field: CustomFieldSchema) {
 const assetNoPreview = ref("");
 const assetNoAutoEnabled = ref(systemSettingsState.assetNoAutoEnabled);
 const assetNoGenerating = ref(false);
+let assetNoRequestSeq = 0;
+let assetNoController: AbortController | null = null;
 
 async function fetchNextAssetNo(fillInput = false) {
-  if (editingAsset.value || assetNoGenerating.value) return;
+  if (editingAsset.value) return;
+  const seq = ++assetNoRequestSeq;
+  assetNoController?.abort();
+  const controller = new AbortController();
+  assetNoController = controller;
   assetNoGenerating.value = true;
   try {
     const params = new URLSearchParams({ count: "1" });
@@ -602,7 +611,10 @@ async function fetchNextAssetNo(fillInput = false) {
     else if (assetForm.value.device_type) params.set("device_type", assetForm.value.device_type);
     const dcId = assetForm.value.rack_mounted ? assetForm.value.data_center : assetForm.value.asset_data_center;
     if (dcId) params.set("data_center", dcId);
-    const data = await request<AssetNextNoResponse>(`/assets/next-asset-no/?${params.toString()}`);
+    const data = await request<AssetNextNoResponse>(`/assets/next-asset-no/?${params.toString()}`, {
+      signal: controller.signal,
+    });
+    if (seq !== assetNoRequestSeq || controller.signal.aborted) return;
     if (data) {
       assetNoAutoEnabled.value = Boolean(data.enabled);
       assetNoPreview.value = data.previews?.[0] || "";
@@ -613,9 +625,16 @@ async function fetchNextAssetNo(fillInput = false) {
   } catch {
     // Non-blocking preview helper.
   } finally {
-    assetNoGenerating.value = false;
+    if (assetNoController === controller) assetNoController = null;
+    if (seq === assetNoRequestSeq) assetNoGenerating.value = false;
   }
 }
+
+onBeforeUnmount(() => {
+  assetNoRequestSeq += 1;
+  assetNoController?.abort();
+  assetNoController = null;
+});
 
 const assetNoOptional = computed(() => !editingAsset.value && assetNoAutoEnabled.value);
 
@@ -995,7 +1014,7 @@ const assetDialogGuard = useUnsavedDialogGuard({
             :base-query="{ is_active: true }"
             @select="handleAssetModelSelect"
           />
-          <el-button v-if="can('settings.manage')" class="asset-form-quick-model" link type="primary" @click="openQuickModel">{{ t('assetForm.quickAddModel') }}</el-button>
+          <el-button v-if="canManageRefs" class="asset-form-quick-model" link type="primary" @click="openQuickModel">{{ t('assetForm.quickAddModel') }}</el-button>
           <div v-if="selectedAssetModel" class="asset-model-metadata">
             <span class="asset-model-metadata__item">
               <strong>{{ t('assetModel.manufacturer') }}</strong>
@@ -1040,7 +1059,7 @@ const assetDialogGuard = useUnsavedDialogGuard({
               :base-query="{ is_active: true }"
               @select="syncAssetDeviceType"
             />
-            <el-tooltip v-if="can('settings.manage')" :content="t('assetForm.quickAddDeviceType')" placement="top">
+            <el-tooltip v-if="canManageRefs" :content="t('assetForm.quickAddDeviceType')" placement="top">
               <el-button class="asset-form-inline-add-btn" :icon="Plus" :aria-label="t('assetForm.quickAddDeviceType')" @click="openQuickRef('device_type')" />
             </el-tooltip>
           </div>
@@ -1056,7 +1075,7 @@ const assetDialogGuard = useUnsavedDialogGuard({
               :placeholder="t('assetForm.unlinkedManufacturer')"
               :base-query="{ is_active: true }"
             />
-            <el-tooltip v-if="can('settings.manage')" :content="t('assetForm.quickAddManufacturer')" placement="top">
+            <el-tooltip v-if="canManageRefs" :content="t('assetForm.quickAddManufacturer')" placement="top">
               <el-button class="asset-form-inline-add-btn" :icon="Plus" :aria-label="t('assetForm.quickAddManufacturer')" @click="openQuickRef('manufacturer')" />
             </el-tooltip>
           </div>
@@ -1075,7 +1094,7 @@ const assetDialogGuard = useUnsavedDialogGuard({
         <el-form-item :label="t('asset.owningDepartment')" :error="fieldError('owning_department')">
           <div class="asset-form-select-with-add">
             <SearchableSelect v-model="assetForm.owning_department" :request="request" endpoint="/departments/" :map-option="mapOwningDepartment" :base-query="{ scope_access: 'write' }" :selected-option="selectedDepartmentOption" clearable />
-            <el-tooltip v-if="can('settings.manage')" :content="t('assetForm.quickAddDepartment')" placement="top">
+            <el-tooltip v-if="canManageRefs" :content="t('assetForm.quickAddDepartment')" placement="top">
               <el-button class="asset-form-inline-add-btn" :icon="Plus" :aria-label="t('assetForm.quickAddDepartment')" @click="openQuickRef('department')" />
             </el-tooltip>
           </div>
@@ -1092,7 +1111,7 @@ const assetDialogGuard = useUnsavedDialogGuard({
               :selected-option="selectedPersonOption"
               :base-query="{ is_active: true }"
             />
-            <el-tooltip v-if="can('settings.manage') || can('organization.manage')" :content="t('assetForm.quickAddPerson')" placement="top">
+            <el-tooltip v-if="canManageRefs" :content="t('assetForm.quickAddPerson')" placement="top">
               <el-button class="asset-form-inline-add-btn" :icon="Plus" :aria-label="t('assetForm.quickAddPerson')" @click="openQuickRef('person')" />
             </el-tooltip>
           </div>
