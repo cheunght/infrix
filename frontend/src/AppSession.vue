@@ -1100,7 +1100,8 @@ async function load(systemSettingsAlreadyLoaded = false) {
     page.value === "spares" ||
     page.value === "racks" ||
     page.value === "repairs" ||
-    page.value === "licenses";
+    page.value === "licenses" ||
+    page.value === "mobile-asset-scan";
   loading.value = !usesLocalPageLoading;
   pageError.value = "";
   try {
@@ -1213,9 +1214,16 @@ watch(
       !assetId
     ) return;
     const requestId = ++assetQrRouteRequest;
+    const forceDesktop = routeQueryValue("desktop") === "1";
+    const isMobileViewport = typeof window !== "undefined" && window.innerWidth <= 768;
+    if (isMobileViewport && !forceDesktop) {
+      await router.replace({ name: "mobile-asset-scan", params: { id: String(assetId) } });
+      return;
+    }
     const nextQuery = { ...route.query };
     delete nextQuery.asset_id;
     delete nextQuery.asset_no;
+    delete nextQuery.desktop;
     await router.replace({ name: "assets", query: nextQuery });
     await nextTick();
     if (requestId !== assetQrRouteRequest || route.name !== "assets") return;
@@ -1428,6 +1436,7 @@ const overlayAssetDetail = {
     changeResponsibilityHistoryPageSize,
   },
 };
+const isStandaloneMobile = computed(() => Boolean(route.meta.standaloneMobile));
 const globalOverlayLoaded = ref(false);
 const hasOpenGlobalOverlay = computed(() => Boolean(
   showAssetDetail.value ||
@@ -1490,6 +1499,12 @@ watch(hasOpenGlobalOverlay, (isOpen) => {
         <el-button type="primary" @click="logout">{{ t('auth.logout') }}</el-button>
       </template>
     </el-result>
+  </div>
+  <div v-else-if="isStandaloneMobile" class="mobile-scan-shell">
+    <el-result v-if="accessDenied" icon="403" :title="t('api.forbidden')" />
+    <router-view v-else v-slot="{ Component }">
+      <component :is="Component" :context="pageContext" />
+    </router-view>
   </div>
   <el-container
     v-else

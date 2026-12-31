@@ -385,7 +385,7 @@ export function useAppRouting(options: UseAppRoutingOptions) {
   function routeIsAllowed() {
     const routePage = route.meta.page || "dashboard";
     if (routePage === "dashboard") return can("dashboard.view");
-    if (routePage === "ledger") return can("assets.view");
+    if (routePage === "ledger" || routePage === "mobile-asset-scan") return can("assets.view");
     if (routePage === "licenses") return can("licenses.view");
     if (routePage === "inventory") return can("inventory.view");
     if (routePage === "repairs") return can("faults.view") || can("assets.view");
@@ -486,8 +486,12 @@ export function useAppRouting(options: UseAppRoutingOptions) {
   }
 
   function handleNotificationSelect(alert: OperationalAlert) {
-    if (alert.kind === "maintenance" && alert.asset_id) {
-      if (can("assets.view")) void openAssetDetail(alert.asset_id);
+    if (alert.kind === "maintenance") {
+      if (alert.asset_id) {
+        if (can("assets.view")) void openAssetDetail(alert.asset_id);
+      } else if (can("assets.view")) {
+        navigateToRoute({ name: "repairs", query: { tab: "contracts" } }, true);
+      }
       return;
     }
     if (alert.kind === "license") {

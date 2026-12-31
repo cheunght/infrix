@@ -14,7 +14,7 @@ from .fieldsets import replace_fieldset_items
 from .models import (
     AssetCustomValue, AssetModel, CustomField, CustomFieldOption, CustomFieldSet,
     CustomFieldSetItem, Department, DeviceType, Manufacturer, Person,
-    SoftwareLicense, SparePart, SparePartCategory, SystemSetting, Tag,
+    ServiceContract, SoftwareLicense, SparePart, SparePartCategory, Supplier, SystemSetting, Tag,
 )
 from .organization_access import require_capability
 from .reference_rules import _default_references_option
@@ -25,7 +25,8 @@ from .system_settings import ensure_system_settings
 def _admit_write(request, resource):
     capability = {"custom_field": "custom_fields.manage", "custom_fieldset": "custom_fields.manage",
         "custom_field_option": "custom_fields.manage", "tag": "tags.manage",
-        "spare_part": "spares.manage", "software_license": "licenses.manage"}.get(resource, "settings.manage")
+        "spare_part": "spares.manage", "software_license": "licenses.manage",
+        "supplier": "assets.manage", "service_contract": "assets.manage"}.get(resource, "settings.manage")
     require_capability(request.user, capability)
     if not scope_for(request.user).global_write:
         raise PermissionDenied({"code": "data_scope_global_required", "detail": "共有主数据修改需要全局写入授权"})
@@ -161,7 +162,8 @@ def delete_reference(request, instance, resource):
         instance.delete()
     except ProtectedError as exc:
         messages = {Department: "部门仍有子部门使用，不能删除，请先调整部门层级",
-            DeviceType: "设备类型仍被业务数据使用，不能删除，请先停用"}
+            DeviceType: "设备类型仍被业务数据使用，不能删除，请先停用",
+            Supplier: "该供应商仍关联维保合同，不能删除，请先解除合同关联或将其停用"}
         raise ValidationError(messages.get(model, "字典项仍被当前或归档业务记录引用，不能删除，请先停用")) from exc
     write_audit_log(request, action="delete", resource_type=resource, resource_id=pk, before=before)
 

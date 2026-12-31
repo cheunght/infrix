@@ -2,7 +2,8 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
-import { ArrowDown, ArrowUp, CopyDocument, Delete, Edit, Grid, MoreFilled, Warning } from "@element-plus/icons-vue";
+import { ArrowDown, ArrowUp, Cellphone, CopyDocument, Delete, Edit, Grid, MoreFilled, Warning } from "@element-plus/icons-vue";
+import { useRouter } from "vue-router";
 import { ElMessage } from "element-plus/es/components/message/index.mjs";
 import AssetDetailContent from "./AssetDetailContent.vue";
 import AssetQrDialog from "./AssetQrDialog.vue";
@@ -35,6 +36,7 @@ const props = defineProps<{
   siblingIds?: number[];
 }>();
 const { t } = useI18n();
+const router = useRouter();
 const showQrDialog = ref(false);
 watch(
   () => props.asset?.id,
@@ -101,11 +103,7 @@ const assetSummarySubline = computed(() => {
   return [asset.device_type_name, asset.manufacturer_name, model].filter(Boolean).join(" · ");
 });
 
-const hasSecondaryActions = computed(() => {
-  const asset = props.asset;
-  if (!asset || asset.archived_at || asset.status === "retired") return false;
-  return Boolean(props.canDispose);
-});
+const hasSecondaryActions = computed(() => Boolean(props.asset));
 
 async function copyAssetNo() {
   const value = props.asset?.asset_no?.trim();
@@ -121,6 +119,10 @@ async function copyAssetNo() {
 function handleMoreCommand(command: string) {
   if (command === "report-fault") emit("report-fault");
   else if (command === "dispose") emit("dispose");
+  else if (command === "mobile-scan" && props.asset) {
+    emit("update:modelValue", false);
+    void router.push({ name: "mobile-asset-scan", params: { id: String(props.asset.id) } });
+  }
 }
 </script>
 
@@ -226,6 +228,12 @@ function handleMoreCommand(command: string) {
             <el-button text :icon="MoreFilled" :aria-label="t('common.more')" :disabled="loading" />
             <template #dropdown>
               <el-dropdown-menu>
+                <el-dropdown-item
+                  command="mobile-scan"
+                  :icon="Cellphone"
+                >
+                  {{ t("mobileScan.openMobileView") }}
+                </el-dropdown-item>
                 <el-dropdown-item
                   v-if="canDispose && !asset.archived_at && asset.status !== 'retired'"
                   command="dispose"

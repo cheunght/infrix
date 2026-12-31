@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, toRefs, useId, watch } from "vue";
-import { CopyDocument, Position } from "@element-plus/icons-vue";
+import { CopyDocument, Download, Link, Paperclip, Position } from "@element-plus/icons-vue";
 import { ElMessage } from "element-plus/es/components/message/index.mjs";
 import { useI18n } from "vue-i18n";
+import { useRouter } from "vue-router";
 import {
   formatSystemDate,
   formatSystemDateTime,
@@ -15,7 +16,7 @@ import type {
   AssetResponsibilityContext,
   AssetResponsibilityHistoryContext,
 } from "../page-context";
-import type { AssetDetail, AssetNetwork, InventoryItem } from "../types";
+import type { AssetDetail, AssetNetwork, AssetServiceContractSummary, InventoryItem, ServiceContractAttachment } from "../types";
 import { statusLabel, statusTone } from "../status";
 import {
   businessOptionLabel,
@@ -66,6 +67,7 @@ const props = withDefaults(
 const { asset, loading, error, showSummary, descriptionColumns } =
   toRefs(props);
 const { t } = useI18n();
+const router = useRouter();
 const contentRoot = ref<HTMLElement | null>(null);
 onMounted(() => {
   if (props.variant !== "drawer") return;
@@ -142,6 +144,14 @@ async function copyText(value: unknown) {
   } catch {
     ElMessage.error(t("common.copyFailed"));
   }
+}
+
+function oobConsoleUrl(address: unknown): string {
+  const clean = String(address ?? "").trim();
+  if (!clean) return "";
+  if (/^https?:\/\//i.test(clean)) return clean;
+  const host = clean.includes(":") && !clean.startsWith("[") ? `[${clean}]` : clean;
+  return `https://${host}`;
 }
 
 type DetailField = {
@@ -437,6 +447,43 @@ const procurementRecords = computed(
 const maintenanceRecords = computed(
   () => asset.value?.maintenance_contracts || [],
 );
+const linkedServiceContracts = computed<AssetServiceContractSummary[]>(
+  () => asset.value?.service_contracts || [],
+);
+
+function serviceContractTone(sc: AssetServiceContractSummary): StatusTagType {
+  if (sc.status === "terminated") return "info";
+  if (sc.status === "expired" || (sc.days_remaining !== null && sc.days_remaining < 0)) return "danger";
+  if (sc.days_remaining !== null && sc.days_remaining <= 30) return "warning";
+  return "success";
+}
+
+function serviceContractLabel(sc: AssetServiceContractSummary): string {
+  if (sc.status === "terminated") return t("contract.statusTerminated");
+  if (sc.status === "expired" || (sc.days_remaining !== null && sc.days_remaining < 0)) return t("contract.statusExpired");
+  if (sc.days_remaining !== null && sc.days_remaining <= 30) return t("contract.expiringSoon");
+  return t("contract.statusActive");
+}
+
+function serviceContractDaysText(days: number | null): string {
+  if (days === null || days === undefined) return "";
+  if (days < 0) return t("contract.overdueDays", { count: Math.abs(days) });
+  if (days === 0) return t("contract.dueToday");
+  return t("contract.remainingDays", { count: days });
+}
+
+function openContractsPage() {
+  void router.push({ name: "repairs", query: { tab: "contracts" } });
+}
+
+async function downloadContractAttachment(file: ServiceContractAttachment) {
+  if (!props.attachmentContext?.download) return;
+  try {
+    await props.attachmentContext.download(file.download_url, file.original_filename);
+  } catch {
+    ElMessage.error(t("common.downloadFailed"));
+  }
+}
 const procurementRecordCount = computed(() => {
   if (procurementRecords.value.length) return procurementRecords.value.length;
   const current = asset.value;
@@ -1008,6 +1055,17 @@ function retryDetail() {
               >
                 <el-icon aria-hidden="true"><CopyDocument /></el-icon>
               </button>
+              <a
+                v-if="network.role === 'oob' && hasContent(network.address)"
+                :href="oobConsoleUrl(network.address)"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="asset-inline-copy"
+                :title="t('mobileScan.openBmc')"
+                :aria-label="t('mobileScan.openBmc')"
+              >
+                <el-icon aria-hidden="true"><Link /></el-icon>
+              </a>
             </span>
             <span
               v-if="network.is_primary || (network.status && network.status !== 'active')"
@@ -1407,6 +1465,57 @@ function retryDetail() {
           <p v-else class="asset-detail-footnote">
             {{ t("asset.noMaintenanceRecords") }}
           </p>
+        </DetailSection>
+
+        <DetailSection
+          v-if="linkedServiceContracts.length"
+          :title="t('contract.linkedSectionTitle')"
+          :collapsible="false"
+        >
+          <template #action>
+            <el-button link type="primary" size="small" @click="openContractsPage">
+              {{ t("contract.manageContracts") }}
+            </el-button>
+          </template>
+          <div class="asset-detail-record-list">
+            <article
+              v-for="sc in linkedServiceContracts"
+              :key="sc.id"
+              class="asset-detail-record-card asset-service-contract-card"
+            >
+              <div class="asset-service-contract-card__head">
+                <div class="asset-service-contract-card__title">
+                  <strong>{{ sc.name }}</strong>
+                  <span class="asset-service-contract-card__no">{{ sc.contract_no }}</span>
+                </div>
+                <StatusTag :tone="serviceContractTone(sc)" :label="serviceContractLabel(sc)" />
+              </div>
+              <div class="asset-service-contract-card__meta">
+                <span>{{ sc.resolved_provider_name || t("common.notAvailable") }}</span>
+                <span v-if="sc.sla_level">SLA: {{ sc.sla_level }}</span>
+                <span v-if="sc.start_date || sc.expiry_date">
+                  {{ sc.start_date ? formatDate(sc.start_date) : "—" }} ~ {{ sc.expiry_date ? formatDate(sc.expiry_date) : "—" }}
+                </span>
+                <span v-if="sc.days_remaining !== null && sc.status !== 'terminated'">
+                  {{ serviceContractDaysText(sc.days_remaining) }}
+                </span>
+              </div>
+              <div v-if="sc.attachments.length" class="asset-service-contract-card__files">
+                <button
+                  v-for="file in sc.attachments"
+                  :key="file.id"
+                  type="button"
+                  class="asset-service-contract-file"
+                  :disabled="!attachmentContext?.download"
+                  @click="downloadContractAttachment(file)"
+                >
+                  <el-icon aria-hidden="true"><Paperclip /></el-icon>
+                  <span>{{ file.original_filename }}</span>
+                  <el-icon v-if="attachmentContext?.download" aria-hidden="true"><Download /></el-icon>
+                </button>
+              </div>
+            </article>
+          </div>
         </DetailSection>
 
         <DetailSection :title="t('asset.procurementInfo')" :collapsible="false">

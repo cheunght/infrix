@@ -1144,6 +1144,137 @@ class MaintenanceContract(Timestamped):
         ]
 
 
+SUPPLIER_TYPE_CHOICES = [
+    ("vendor", "供货商"),
+    ("maintenance", "维保服务商"),
+    ("both", "供货与维保"),
+]
+
+SERVICE_CONTRACT_STATUS_CHOICES = [
+    ("active", "生效中"),
+    ("expired", "已过期"),
+    ("terminated", "已终止"),
+]
+
+
+class Supplier(RevisionedTimestamped):
+    name = models.CharField(max_length=160, unique=True)
+    code = models.CharField(max_length=40, blank=True, default="")
+    supplier_type = models.CharField(max_length=20, choices=SUPPLIER_TYPE_CHOICES, default="both")
+    contact_name = models.CharField(max_length=80, blank=True, default="")
+    contact_phone = models.CharField(max_length=60, blank=True, default="")
+    contact_email = models.EmailField(max_length=254, blank=True, default="")
+    address = models.CharField(max_length=255, blank=True, default="")
+    website = models.URLField(max_length=255, blank=True, default="")
+    is_active = models.BooleanField(default=True)
+    notes = models.TextField(blank=True, default="")
+
+    class Meta:
+        ordering = ["name", "id"]
+
+    def __str__(self):
+        return self.name
+
+
+class ServiceContract(RevisionedTimestamped):
+    contract_no = models.CharField(max_length=100, unique=True)
+    name = models.CharField(max_length=180)
+    supplier = models.ForeignKey(
+        Supplier,
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name="service_contracts",
+    )
+    provider_name = models.CharField(max_length=160, blank=True, default="")
+    start_date = models.DateField(null=True, blank=True)
+    expiry_date = models.DateField(null=True, blank=True, db_index=True)
+    amount = models.DecimalField(max_digits=14, decimal_places=2, null=True, blank=True)
+    sla_level = models.CharField(max_length=80, blank=True, default="")
+    status = models.CharField(
+        max_length=20,
+        choices=SERVICE_CONTRACT_STATUS_CHOICES,
+        default="active",
+    )
+    notes = models.TextField(blank=True, default="")
+
+    class Meta:
+        ordering = ["expiry_date", "contract_no", "id"]
+        indexes = [
+            models.Index(fields=["status", "expiry_date"], name="assets_svccontract_status_idx"),
+        ]
+
+    @property
+    def resolved_provider_name(self):
+        if self.supplier_id and self.supplier:
+            return self.supplier.name
+        return self.provider_name or ""
+
+    def __str__(self):
+        return f"{self.contract_no} {self.name}"
+
+
+class ServiceContractAsset(Timestamped):
+    contract = models.ForeignKey(
+        ServiceContract,
+        on_delete=models.CASCADE,
+        related_name="contract_assets",
+    )
+    asset = models.ForeignKey(
+        Asset,
+        on_delete=models.CASCADE,
+        related_name="service_contract_links",
+    )
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["contract", "asset"],
+                name="uniq_service_contract_asset",
+            ),
+        ]
+
+
+def contract_attachment_upload_to(instance, filename):
+    suffix = Path(str(filename or "")).suffix.lower()
+    return f"contract_attachments/{timezone.now():%Y/%m}/{uuid4().hex}{suffix}"
+
+
+class ServiceContractAttachment(models.Model):
+    contract = models.ForeignKey(
+        ServiceContract,
+        on_delete=models.CASCADE,
+        related_name="attachments",
+    )
+    file = models.FileField(upload_to=contract_attachment_upload_to, max_length=255)
+    original_filename = models.CharField(max_length=255)
+    content_type = models.CharField(max_length=120, blank=True, default="")
+    size_bytes = models.PositiveBigIntegerField(default=0)
+    sha256 = models.CharField(max_length=64, blank=True, default="")
+    note = models.CharField(max_length=255, blank=True, default="")
+    uploaded_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="uploaded_contract_attachments",
+    )
+    uploaded_by_name = models.CharField(max_length=150, blank=True, default="")
+    uploaded_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-uploaded_at", "-id"]
+
+
+@receiver(post_delete, sender=ServiceContractAttachment)
+def delete_contract_attachment_file_on_delete(sender, instance, **kwargs):
+    if instance.file and instance.file.name:
+        storage = instance.file.storage
+        name = instance.file.name
+        transaction.on_commit(lambda: storage.delete(name))
+
+
 class FaultEvent(RevisionedTimestamped):
     asset = models.ForeignKey(Asset, on_delete=models.PROTECT, related_name="fault_events")
     occurred_at = models.DateTimeField()

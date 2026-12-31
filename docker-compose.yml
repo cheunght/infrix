@@ -1,0 +1,102 @@
+# OrbStack / Docker Compose local development & testing stack for Infrix.
+# Development only — do NOT use these credentials or settings in production.
+
+services:
+  db:
+    image: ${MARIADB_IMAGE:-docker.m.daocloud.io/library/mariadb:10.11}
+    restart: unless-stopped
+    environment:
+      MARIADB_DATABASE: ${DB_NAME:-infrix}
+      MARIADB_USER: ${DB_USER:-infrix}
+      MARIADB_PASSWORD: ${DB_PASSWORD:-infrix-dev-pass}
+      MARIADB_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:-infrix-dev-root}
+      TZ: ${TZ:-Asia/Shanghai}
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+    ports:
+      - "127.0.0.1:${INFRIX_DB_PORT:-13306}:3306"
+    volumes:
+      - infrix_db_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+
+  backend:
+    build:
+      context: .
+      dockerfile: deploy/docker/backend.Dockerfile
+      args:
+        PYTHON_IMAGE: ${PYTHON_IMAGE:-docker.m.daocloud.io/library/python:3.11-slim}
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DJANGO_ENV: development
+      DJANGO_DEBUG: "1"
+      DJANGO_SECRET_KEY: infrix-dev-orbstack-secret-key-not-for-production-use
+      DJANGO_ALLOWED_HOSTS: localhost,127.0.0.1,backend,infrix.orb.local,infrix-api.orb.local,.orb.local
+      DJANGO_CSRF_TRUSTED_ORIGINS: http://localhost:5173,http://127.0.0.1:5173,http://infrix.orb.local,https://infrix.orb.local,http://infrix.orb.local:5173,https://infrix.orb.local:5173
+      DJANGO_HTTPS_MODE: direct
+      DJANGO_SECURE_SSL_REDIRECT: "0"
+      DJANGO_SESSION_COOKIE_SECURE: "0"
+      DJANGO_CSRF_COOKIE_SECURE: "0"
+      DJANGO_SECURE_HSTS_SECONDS: "0"
+      DB_ENGINE: mysql
+      DB_NAME: ${DB_NAME:-infrix}
+      DB_USER: ${DB_USER:-infrix}
+      DB_PASSWORD: ${DB_PASSWORD:-infrix-dev-pass}
+      DB_HOST: db
+      DB_PORT: "3306"
+      TZ: ${TZ:-Asia/Shanghai}
+      INFRIX_MEDIA_ROOT: /var/lib/infrix/media
+      INFRIX_BACKUP_DIR: /var/lib/infrix/backups
+      INFRIX_MAINTENANCE_DIR: /var/lib/infrix/maintenance
+      # Fixed development-only Fernet key so SMTP/LDAP secret saving works out of the box.
+      INFRIX_CONFIG_ENCRYPTION_KEY: aW5mcml4LWRldi1vcmJzdGFjay1rZXktMDEyMzQ1Njc=
+      # Auto-created only when no superuser exists yet.
+      INFRIX_DEV_ADMIN_USERNAME: ${INFRIX_DEV_ADMIN_USERNAME:-admin}
+      INFRIX_DEV_ADMIN_PASSWORD: ${INFRIX_DEV_ADMIN_PASSWORD:-Admin@123456}
+      INFRIX_DEV_ADMIN_EMAIL: ${INFRIX_DEV_ADMIN_EMAIL:-admin@infrix.local}
+    ports:
+      - "127.0.0.1:${INFRIX_API_PORT:-8000}:8000"
+    volumes:
+      - ./backend:/app
+      - infrix_media_data:/var/lib/infrix/media
+      - infrix_backup_data:/var/lib/infrix/backups
+      - infrix_maintenance_data:/var/lib/infrix/maintenance
+    labels:
+      - dev.orbstack.domains=infrix-api.orb.local
+      - dev.orbstack.http-port=8000
+
+  frontend:
+    build:
+      context: .
+      dockerfile: deploy/docker/frontend.Dockerfile
+      args:
+        NODE_IMAGE: ${NODE_IMAGE:-docker.m.daocloud.io/library/node:22-alpine}
+    restart: unless-stopped
+    depends_on:
+      - backend
+    environment:
+      VITE_API_PROXY_TARGET: http://backend:8000
+      TZ: ${TZ:-Asia/Shanghai}
+    ports:
+      - "127.0.0.1:${INFRIX_WEB_PORT:-5173}:5173"
+    volumes:
+      - ./frontend:/app
+      - infrix_frontend_node_modules:/app/node_modules
+    labels:
+      - dev.orbstack.domains=infrix.orb.local
+      - dev.orbstack.http-port=5173
+
+volumes:
+  infrix_db_data:
+  infrix_media_data:
+  infrix_backup_data:
+  infrix_maintenance_data:
+  infrix_frontend_node_modules:

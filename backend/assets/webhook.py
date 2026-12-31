@@ -38,7 +38,7 @@ WEBHOOK_LABELS = {
     },
 }
 WEBHOOK_PATHS = {
-    "maintenance": "/assets",
+    "maintenance": "/repairs?tab=warranty",
     "license": "/licenses",
     "fault": "/repairs",
     "inventory": "/inventory",
@@ -191,13 +191,19 @@ def _build_digest_sections(setting, payload: dict) -> tuple[str, list[dict]]:
         items = [item for item in payload.get("alerts", []) if item.get("kind") == kind]
         if not items:
             continue
+        target_path = WEBHOOK_PATHS[kind]
+        if kind == "maintenance" and all(
+            str(item.get("id", "")).startswith("service-contract:") and not item.get("asset_id")
+            for item in items
+        ):
+            target_path = "/repairs?tab=contracts"
         sections.append({
             "kind": kind,
             "label": label,
             "count": len(items),
             "lines": [_format_alert_item(item) for item in items[:8]],
             "more": max(0, len(items) - 8),
-            "url": f"{app_url}{WEBHOOK_PATHS[kind]}" if app_url else "",
+            "url": f"{app_url}{target_path}" if app_url else "",
         })
     return title, sections
 

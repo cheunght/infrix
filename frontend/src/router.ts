@@ -126,22 +126,33 @@ const pageComponents: Partial<Record<Page, () => Promise<Component>>> = {
     "ElTooltip",
   ]),
   repairs: lazyPage(() => import("./components/RepairPage.vue"), [
+    "ElAlert",
+    "ElButtonGroup",
     "ElCard",
     "ElCheckbox",
     "ElColorPicker",
     "ElDatePicker",
+    "ElDescriptions",
+    "ElDescriptionsItem",
     "ElDialog",
+    "ElDrawer",
     "ElEmpty",
+    "ElForm",
+    "ElFormItem",
     "ElInputNumber",
     "ElOption",
     "ElPagination",
     "ElProgress",
+    "ElRadio",
     "ElRadioButton",
     "ElRadioGroup",
     "ElSelect",
     "ElSkeleton",
+    "ElSwitch",
+    "ElTabPane",
     "ElTable",
     "ElTableColumn",
+    "ElTabs",
     "ElTag",
     "ElTooltip",
   ]),
@@ -226,6 +237,19 @@ const pageComponents: Partial<Record<Page, () => Promise<Component>>> = {
     "ElText",
     "ElTooltip",
   ]),
+  "mobile-asset-scan": lazyPage(() => import("./components/MobileAssetScanPage.vue"), [
+    "ElAlert",
+    "ElDialog",
+    "ElEmpty",
+    "ElForm",
+    "ElFormItem",
+    "ElRadio",
+    "ElRadioGroup",
+    "ElSkeleton",
+    "ElTabPane",
+    "ElTabs",
+    "ElTag",
+  ]),
 };
 
 declare module "vue-router" {
@@ -236,6 +260,7 @@ declare module "vue-router" {
     settingsSection?: SettingsSection;
     assetConfigSection?: AssetConfigSection;
     rackSection?: RackSection;
+    standaloneMobile?: boolean;
   }
 }
 
@@ -271,6 +296,13 @@ const pageRoute = (
 export const routes: RouteRecordRaw[] = [
   pageRoute("/", "dashboard", "dashboard", "nav.dashboard"),
   pageRoute("/assets", "assets", "ledger", "asset.title"),
+  pageRoute(
+    "/m/assets/:id",
+    "mobile-asset-scan",
+    "mobile-asset-scan",
+    "mobileScan.title",
+    { standaloneMobile: true },
+  ),
   {
     path: "/racks",
     name: "racks",
@@ -363,6 +395,7 @@ export function routeForPage(
     maintenanceTab?: MaintenanceTab;
     assetConfigSection?: AssetConfigSection;
     rackSection?: RackSection;
+    standaloneMobile?: boolean;
   } = {},
 ): RouteLocationRaw {
   if (page === "ledger") return { name: "assets" };

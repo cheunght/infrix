@@ -23,7 +23,8 @@ KEEP_DEPARTMENT = object()
 SHARED_REFERENCES = frozenset({
     'Person', 'Department', 'Manufacturer', 'DeviceType', 'AssetModel', 'CustomField',
     'CustomFieldSet', 'CustomFieldSetItem', 'CustomFieldOption', 'Tag', 'SparePartCategory',
-    'SparePart', 'SoftwareLicense', 'User',
+    'SparePart', 'SoftwareLicense', 'Supplier', 'ServiceContract', 'ServiceContractAsset',
+    'ServiceContractAttachment', 'User',
 })
 
 
@@ -453,7 +454,8 @@ class ScopedViewSetMixin:
             raise PermissionDenied({'code': 'data_scope_global_required', 'detail': '新增数据中心需要全局写入授权'})
         if request.method not in SAFE_METHODS and model and model.__name__ in {
             'Person', 'Department', 'Manufacturer', 'DeviceType', 'AssetModel', 'CustomField',
-            'CustomFieldSet', 'CustomFieldOption', 'Tag', 'SparePartCategory', 'SparePart', 'SoftwareLicense',
+            'CustomFieldSet', 'CustomFieldOption', 'Tag', 'SparePartCategory', 'SparePart',
+            'SoftwareLicense', 'Supplier', 'ServiceContract', 'ServiceContractAsset', 'ServiceContractAttachment',
         } and not scope.global_write:
             raise PermissionDenied({'code': 'data_scope_global_required', 'detail': '共有主数据修改需要全局写入授权'})
 

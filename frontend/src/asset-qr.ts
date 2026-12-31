@@ -62,6 +62,11 @@ export function parseAssetQrValue(rawValue: string): ParsedAssetQrValue | null {
   if (isUrl) {
     try {
       const url = new URL(raw, typeof window === "undefined" ? "http://localhost" : window.location.origin);
+      const mobileMatch = url.pathname.match(/^\/m\/assets\/(\d+)\/?$/);
+      if (mobileMatch) {
+        const mobileId = positiveId(mobileMatch[1]);
+        if (mobileId) return { assetId: mobileId, assetNo: decoded(url.searchParams.get("asset_no")) };
+      }
       const routeAssetId = positiveId(url.searchParams.get("asset_id"));
       if ((url.searchParams.has("asset_id") && !routeAssetId) ||
           url.searchParams.getAll("asset_id").length > 1 || url.searchParams.getAll("asset_no").length > 1) return null;

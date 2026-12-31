@@ -45,11 +45,15 @@ from .models import (
     RepairRecord,
     RepairPartUsage,
     ServerRoom,
+    ServiceContract,
+    ServiceContractAsset,
+    ServiceContractAttachment,
     SoftwareLicense,
     SparePart,
     SparePartCategory,
     SpareStock,
     SpareStockTransaction,
+    Supplier,
     Tag,
     AuditLog,
 )
@@ -121,6 +125,9 @@ def _clear_mutable_data(preserved_user_ids):
     _delete_queryset(counts, "asset_tags", AssetTag.objects.all())
     _delete_queryset(counts, "procurement_records", ProcurementRecord.objects.all())
     _delete_queryset(counts, "maintenance_contracts", MaintenanceContract.objects.all())
+    _delete_queryset(counts, "service_contract_attachments", ServiceContractAttachment.objects.all())
+    _delete_queryset(counts, "service_contract_assets", ServiceContractAsset.objects.all())
+    _delete_queryset(counts, "service_contracts", ServiceContract.objects.all())
     _delete_queryset(counts, "asset_disposals", AssetDisposal.objects.all())
     _delete_queryset(counts, "assets", Asset.all_objects.all())
     # AssetModel and the fieldset links are protected references.  Remove
@@ -146,6 +153,7 @@ def _clear_mutable_data(preserved_user_ids):
     _delete_queryset(counts, "data_centers", DataCenter.objects.all())
     _delete_queryset(counts, "tags", Tag.objects.all())
     _delete_queryset(counts, "manufacturers", Manufacturer.objects.all())
+    _delete_queryset(counts, "suppliers", Supplier.objects.all())
     _delete_queryset(
         counts,
         "people",

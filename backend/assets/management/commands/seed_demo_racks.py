@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 
 from django.core.management.base import BaseCommand, CommandError
@@ -17,6 +17,9 @@ from assets.models import (
     ProcurementRecord,
     Rack,
     ServerRoom,
+    ServiceContract,
+    ServiceContractAsset,
+    Supplier,
     Tag,
 )
 from assets.physical_location import place_asset
@@ -525,11 +528,68 @@ class Command(BaseCommand):
                     )
                 )
 
+        demo_assets = list(
+            Asset.objects.filter(asset_no__startswith="DEMO-").order_by("asset_no")[:10]
+        )
+        supplier_oem, _ = Supplier.objects.get_or_create(
+            name="Dell Technologies 原厂维保" if not is_english else "Dell Technologies Support",
+            defaults={
+                "code": "DEMO-SUP-DELL",
+                "supplier_type": "both",
+                "contact_name": "陈经理" if not is_english else "Alex Chen",
+                "contact_phone": "400-886-8616",
+                "contact_email": "support@dell-demo.example",
+                "is_active": True,
+            },
+        )
+        supplier_ops, _ = Supplier.objects.get_or_create(
+            name="华信数据中心运维服务" if not is_english else "Apex DC Maintenance Ltd.",
+            defaults={
+                "code": "DEMO-SUP-OPS",
+                "supplier_type": "maintainer",
+                "contact_name": "林工" if not is_english else "Taylor Lin",
+                "contact_phone": "400-800-9527",
+                "contact_email": "noc@apex-demo.example",
+                "is_active": True,
+            },
+        )
+        today = date.today()
+        contract_active, _ = ServiceContract.objects.get_or_create(
+            contract_no="DEMO-SC-2026-001",
+            defaults={
+                "name": "核心机房服务器原厂年度维保" if not is_english else "Core DC Server OEM Support",
+                "supplier": supplier_oem,
+                "start_date": today - timedelta(days=90),
+                "expiry_date": today + timedelta(days=275),
+                "amount": Decimal("186000.00"),
+                "sla_level": "7×24×4",
+                "status": "active",
+                "notes": "演示用独立维保合同（生效中）。" if not is_english else "Demo active service contract.",
+            },
+        )
+        contract_expiring, _ = ServiceContract.objects.get_or_create(
+            contract_no="DEMO-SC-2026-002",
+            defaults={
+                "name": "存储与网络设备第三方驻场维保" if not is_english else "Storage & Network Third-Party Support",
+                "supplier": supplier_ops,
+                "start_date": today - timedelta(days=345),
+                "expiry_date": today + timedelta(days=20),
+                "amount": Decimal("68000.00"),
+                "sla_level": "5×8 NBD",
+                "status": "active",
+                "notes": "演示用即将到期维保合同（20 天内到期）。" if not is_english else "Demo expiring service contract.",
+            },
+        )
+        for asset in demo_assets[:6]:
+            ServiceContractAsset.objects.get_or_create(contract=contract_active, asset=asset)
+        for asset in demo_assets[6:10]:
+            ServiceContractAsset.objects.get_or_create(contract=contract_expiring, asset=asset)
+
         self.stdout.write(
             self.style.SUCCESS(
                 f"Demo rack seed complete: {len(DEMO_CENTERS)} data centers, "
                 f"{rack_count} racks, {asset_count} assets ({english_asset_count} English), "
                 f"{assigned_asset_count} assigned, {procurement_count} procurement records, "
-                f"{maintenance_count} maintenance contracts, {allocation_count} allocations."
+                f"{maintenance_count} maintenance contracts, 2 service contracts, {allocation_count} allocations."
             )
         )

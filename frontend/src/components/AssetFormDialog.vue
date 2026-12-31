@@ -6,7 +6,7 @@ import { ArrowDown, ArrowUp, Plus } from "@element-plus/icons-vue";
 import { ElMessage } from "element-plus/es/components/message/index.mjs";
 import type { FormInstance, FormRules, InputInstance } from "element-plus";
 import type { AssetFormContext } from "../page-context";
-import type { AssetModel, AssetNextNoResponse, CustomFieldSchema, CustomFieldSet, DataCenter, DictionaryItem, PersonOption, Rack, ServerRoom, Tag } from "../types";
+import type { AssetModel, AssetNextNoResponse, CustomFieldSchema, CustomFieldSet, DataCenter, DictionaryItem, PersonOption, Rack, ServerRoom, Supplier, Tag } from "../types";
 import { normalizeApiError } from "../error-handling";
 import { isPositiveDecimalString, percentageToRate } from "../depreciation";
 import DynamicFieldRenderer from "./fields/DynamicFieldRenderer.vue";
@@ -877,9 +877,38 @@ async function submitAssetAndContinue() {
   await runValidatedSubmit(true);
 }
 
+const supplierDirectoryOptions = ref<Supplier[]>([]);
+let supplierDirectoryLoaded = false;
+
+async function loadSupplierDirectory() {
+  if (supplierDirectoryLoaded || !can("assets.view")) return;
+  try {
+    const payload = await request<{ results?: Supplier[] } | Supplier[]>("/suppliers/?is_active=true&page_size=100");
+    supplierDirectoryOptions.value = Array.isArray(payload) ? payload : payload.results || [];
+    supplierDirectoryLoaded = true;
+  } catch {
+    // Non-blocking fallback: users can still type supplier names freely.
+  }
+}
+
+const supplierModel = computed({
+  get: () => assetForm.value.supplier,
+  set: (value: string | undefined) => {
+    assetForm.value.supplier = String(value ?? "");
+  },
+});
+
+const maintenanceProviderModel = computed({
+  get: () => assetForm.value.maintenance_provider,
+  set: (value: string | undefined) => {
+    assetForm.value.maintenance_provider = String(value ?? "");
+  },
+});
+
 watch(showAssetModal, (open) => {
   if (open) {
     nextTick(() => formRef.value?.clearValidate());
+    void loadSupplierDirectory();
     if (!editingAsset.value) {
       assetNoAutoEnabled.value = systemSettingsState.assetNoAutoEnabled;
       void fetchNextAssetNo(false);
@@ -1240,10 +1269,18 @@ const assetDialogGuard = useUnsavedDialogGuard({
         <el-form-item :label="t('asset.purchaseAmount')" prop="purchase_amount" :error="fieldError('purchase_amount')">
           <MoneyInput v-model="purchaseAmountValue" :placeholder="t('assetForm.purchaseAmountPlaceholder')" />
         </el-form-item>
-        <el-form-item :label="t('asset.supplier')" :error="fieldError('supplier')"><el-input v-model="assetForm.supplier" /></el-form-item>
+        <el-form-item :label="t('asset.supplier')" :error="fieldError('supplier')">
+          <el-select v-model="supplierModel" filterable allow-create default-first-option clearable style="width: 100%" :placeholder="t('asset.supplier')">
+            <el-option v-for="item in supplierDirectoryOptions" :key="`sup-${item.id}`" :label="item.name" :value="item.name" />
+          </el-select>
+        </el-form-item>
         <el-form-item :label="t('asset.purchaseOrder')" :error="fieldError('purchase_order_no')"><el-input v-model="assetForm.purchase_order_no" /></el-form-item>
         <el-form-item class="asset-form__field--full" :label="t('asset.procurementNotes')" :error="fieldError('procurement_notes')"><el-input v-model="assetForm.procurement_notes" type="textarea" :rows="2" /></el-form-item>
-        <el-form-item :label="t('asset.maintenanceProvider')" :error="fieldError('maintenance_provider')"><el-input v-model="assetForm.maintenance_provider" /></el-form-item>
+        <el-form-item :label="t('asset.maintenanceProvider')" :error="fieldError('maintenance_provider')">
+          <el-select v-model="maintenanceProviderModel" filterable allow-create default-first-option clearable style="width: 100%" :placeholder="t('asset.maintenanceProvider')">
+            <el-option v-for="item in supplierDirectoryOptions" :key="`mp-${item.id}`" :label="item.name" :value="item.name" />
+          </el-select>
+        </el-form-item>
         <el-form-item :label="t('asset.maintenanceContract')" :error="fieldError('maintenance_contract_no')"><el-input v-model="assetForm.maintenance_contract_no" /></el-form-item>
         <el-form-item :label="t('asset.maintenanceStart')" prop="maintenance_start_date" :error="fieldError('maintenance_start_date')"><el-date-picker v-model="assetForm.maintenance_start_date" type="date" :format="systemDatePickerFormat()" value-format="YYYY-MM-DD" /></el-form-item>
         <el-form-item :label="t('asset.maintenanceExpiry')" prop="maintenance_expiry_date" :error="fieldError('maintenance_expiry_date')"><el-date-picker v-model="assetForm.maintenance_expiry_date" type="date" :format="systemDatePickerFormat()" value-format="YYYY-MM-DD" /></el-form-item>

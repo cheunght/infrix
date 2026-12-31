@@ -34,6 +34,7 @@ export type Page =
   | "spares"
   | "inventory"
   | "settings"
+  | "mobile-asset-scan"
   | "placeholder";
 
 export type SystemLocale = "zh-CN" | "en-US";
@@ -1059,6 +1060,7 @@ export type AssetDetail = Asset & {
   rack_allocation: { rack: number; rack_code: string; data_center: string; data_center_id?: number; server_room: string; server_room_id: number; rack_total_u: number; start_u: number; end_u: number; units: number } | null;
   procurement_records: Array<{ id: number; purchase_date: string; supplier: string; order_no: string; amount: string | null; notes: string }>;
   maintenance_contracts: Array<{ id: number; provider: string; contract_no: string; start_date: string | null; expiry_date: string | null; notes: string }>;
+  service_contracts?: AssetServiceContractSummary[];
   inventory_records_count: number;
   latest_inventory_record: InventoryItem | null;
   tags: Array<{ id: number; name: string; is_active: boolean }>;
@@ -1636,4 +1638,118 @@ export type SpareTransaction = {
   reference: string;
   notes: string;
   created_at: string;
+};
+
+export type SupplierType = "vendor" | "maintainer" | "both";
+export type Supplier = {
+  id: number;
+  name: string;
+  code: string;
+  supplier_type: SupplierType;
+  supplier_type_label: string;
+  contact_name: string;
+  contact_phone: string;
+  contact_email: string;
+  address: string;
+  website: string;
+  is_active: boolean;
+  notes: string;
+  contracts_count: number;
+  revision?: number;
+  created_at?: string;
+  updated_at?: string;
+};
+
+export type ServiceContractStatus = "active" | "expired" | "terminated";
+export type ServiceContract = {
+  id: number;
+  contract_no: string;
+  name: string;
+  supplier: number | null;
+  supplier_name: string;
+  provider_name: string;
+  resolved_provider_name: string;
+  start_date: string | null;
+  expiry_date: string | null;
+  amount: string | null;
+  sla_level: string;
+  status: ServiceContractStatus;
+  status_label: string;
+  notes: string;
+  assets_count: number;
+  attachments_count: number;
+  days_remaining: number | null;
+  revision?: number;
+  created_at?: string;
+  updated_at?: string;
+};
+
+export type ServiceContractAssetItem = {
+  id: number;
+  asset_id: number;
+  asset_no: string;
+  asset_name: string;
+  status: string;
+  serial_number: string;
+  model_name: string;
+  location: string;
+  warranty_expiry: string | null;
+  created_at: string;
+};
+
+export type ServiceContractAttachment = {
+  id: number;
+  contract: number;
+  original_filename: string;
+  content_type: string;
+  size_bytes: number;
+  note: string;
+  uploaded_by_name: string;
+  uploaded_at: string;
+  download_url: string;
+};
+
+export type AssetServiceContractSummary = {
+  id: number;
+  contract_no: string;
+  name: string;
+  resolved_provider_name: string;
+  sla_level: string;
+  status: ServiceContractStatus;
+  status_label: string;
+  start_date: string | null;
+  expiry_date: string | null;
+  days_remaining: number | null;
+  attachments: ServiceContractAttachment[];
+};
+
+export type ServiceContractDetail = ServiceContract & {
+  bound_assets: ServiceContractAssetItem[];
+  attachments: ServiceContractAttachment[];
+};
+
+export type ServiceContractSummary = {
+  total: number;
+  active: number;
+  expired: number;
+  within_30_days: number;
+  within_90_days: number;
+  total_amount: string;
+  covered_assets: number;
+};
+
+export type ServiceContractBindResult = {
+  requested: number;
+  bound: number;
+  already_bound: number;
+  synced: number;
+  skipped: Array<{ id: number; reason: string }>;
+};
+
+export type ServiceContractRenewResult = {
+  contract_id: number;
+  contract_no: string;
+  expiry_date: string | null;
+  status: ServiceContractStatus;
+  synced_assets: number;
 };

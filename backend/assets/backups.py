@@ -37,7 +37,7 @@ from django.db.migrations.recorder import MigrationRecorder
 from django.utils import timezone
 
 from .audit import write_audit_log
-from .models import Attachment, PersonalAccessToken
+from .models import Attachment, PersonalAccessToken, ServiceContractAttachment
 from .maintenance_gate import MaintenanceUnavailable, maintenance_window, maintenance_subprocess_options
 
 
@@ -64,6 +64,8 @@ EXTENDED_SYSTEM_SETTINGS_MIGRATION = "assets.0008_extended_system_settings"
 EXTENDED_SYSTEM_SETTINGS_PREVIOUS_MIGRATION = "assets.0007_asset_numbering_and_webhook"
 PERSONAL_ACCESS_TOKEN_2FA_MIGRATION = "assets.0009_personalaccesstoken_two_factor_enrollment_at"
 PERSONAL_ACCESS_TOKEN_2FA_PREVIOUS_MIGRATION = "assets.0008_extended_system_settings"
+SUPPLIERS_CONTRACTS_MIGRATION = "assets.0010_suppliers_and_service_contracts"
+SUPPLIERS_CONTRACTS_PREVIOUS_MIGRATION = "assets.0009_personalaccesstoken_two_factor_enrollment_at"
 FORWARD_COMPATIBLE_MIGRATIONS = (
     AUDIT_TIMELINE_MIGRATIONS
     | {
@@ -71,6 +73,7 @@ FORWARD_COMPATIBLE_MIGRATIONS = (
         ASSET_NUMBERING_AND_WEBHOOK_MIGRATION,
         EXTENDED_SYSTEM_SETTINGS_MIGRATION,
         PERSONAL_ACCESS_TOKEN_2FA_MIGRATION,
+        SUPPLIERS_CONTRACTS_MIGRATION,
     }
 )
 
@@ -92,6 +95,7 @@ def _forward_compatible_missing_migrations(backup_state: list[str], current_stat
                 ASSET_NUMBERING_AND_WEBHOOK_MIGRATION,
                 EXTENDED_SYSTEM_SETTINGS_MIGRATION,
                 PERSONAL_ACCESS_TOKEN_2FA_MIGRATION,
+                SUPPLIERS_CONTRACTS_MIGRATION,
             },
         ),
         (
@@ -100,6 +104,7 @@ def _forward_compatible_missing_migrations(backup_state: list[str], current_stat
                 ASSET_NUMBERING_AND_WEBHOOK_MIGRATION,
                 EXTENDED_SYSTEM_SETTINGS_MIGRATION,
                 PERSONAL_ACCESS_TOKEN_2FA_MIGRATION,
+                SUPPLIERS_CONTRACTS_MIGRATION,
             },
         ),
         (
@@ -107,11 +112,19 @@ def _forward_compatible_missing_migrations(backup_state: list[str], current_stat
             {
                 EXTENDED_SYSTEM_SETTINGS_MIGRATION,
                 PERSONAL_ACCESS_TOKEN_2FA_MIGRATION,
+                SUPPLIERS_CONTRACTS_MIGRATION,
             },
         ),
         (
             PERSONAL_ACCESS_TOKEN_2FA_PREVIOUS_MIGRATION,
-            {PERSONAL_ACCESS_TOKEN_2FA_MIGRATION},
+            {
+                PERSONAL_ACCESS_TOKEN_2FA_MIGRATION,
+                SUPPLIERS_CONTRACTS_MIGRATION,
+            },
+        ),
+        (
+            SUPPLIERS_CONTRACTS_PREVIOUS_MIGRATION,
+            {SUPPLIERS_CONTRACTS_MIGRATION},
         ),
     )
     for previous_migration, allowed_suffix in cut_points:
@@ -758,6 +771,7 @@ def _verify_media_tree(root, references):
 def _referenced_media(root):
     references = []
     names = set(Attachment.objects.exclude(file="").values_list("file", flat=True))
+    names |= set(ServiceContractAttachment.objects.exclude(file="").values_list("file", flat=True))
     for name in sorted(names):
         name = _media_path(name)
         path = root / name
@@ -1554,6 +1568,7 @@ def _restore_backup_locked(
             numbering_webhook_migrated = ASSET_NUMBERING_AND_WEBHOOK_MIGRATION not in restored_state
             extended_settings_migrated = EXTENDED_SYSTEM_SETTINGS_MIGRATION not in restored_state
             token_2fa_migrated = PERSONAL_ACCESS_TOKEN_2FA_MIGRATION not in restored_state
+            suppliers_contracts_migrated = SUPPLIERS_CONTRACTS_MIGRATION not in restored_state
             expected_post_migrations = set()
             if timeline_migrated:
                 expected_post_migrations |= AUDIT_TIMELINE_MIGRATIONS
@@ -1565,10 +1580,14 @@ def _restore_backup_locked(
                 expected_post_migrations.add(EXTENDED_SYSTEM_SETTINGS_MIGRATION)
             if token_2fa_migrated:
                 expected_post_migrations.add(PERSONAL_ACCESS_TOKEN_2FA_MIGRATION)
+            if suppliers_contracts_migrated:
+                expected_post_migrations.add(SUPPLIERS_CONTRACTS_MIGRATION)
             if expected_post_migrations:
                 operation.stage("updating_audit_timeline_schema")
                 target_migration = (
-                    "0009_personalaccesstoken_two_factor_enrollment_at"
+                    "0010_suppliers_and_service_contracts"
+                    if suppliers_contracts_migrated
+                    else "0009_personalaccesstoken_two_factor_enrollment_at"
                     if token_2fa_migrated
                     else "0008_extended_system_settings"
                     if extended_settings_migrated
@@ -1599,6 +1618,8 @@ def _restore_backup_locked(
                 warnings.append("已自动应用扩展系统参数迁移。")
             if token_2fa_migrated:
                 warnings.append("已自动应用 API 令牌双重验证记录迁移。")
+            if suppliers_contracts_migrated:
+                warnings.append("已自动应用供应商与维保合同台账迁移。")
             if validated.manifest.get("backup_format_version") == 1:
                 warnings.append("旧格式备份没有媒体引用清单；已检查恢复后的引用文件存在。")
             restore_succeeded = True

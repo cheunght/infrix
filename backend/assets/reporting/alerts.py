@@ -7,9 +7,11 @@ from django.db.models.functions import Coalesce
 from django.utils import timezone
 
 from ..models import (
+    Asset,
     FaultEvent,
     InventoryTask,
     MaintenanceContract,
+    ServiceContract,
     SoftwareLicense,
     SparePart,
 )
@@ -42,6 +44,14 @@ def _alert_sort_key(alert):
         alert.get("sort_key", ""),
         alert["id"],
     )
+
+
+def _authorized_service_contracts(user):
+    queryset = ServiceContract.objects.all()
+    if user is None or scope_for(user).global_read:
+        return queryset
+    visible_assets = scoped(Asset.objects.all(), user=user)
+    return queryset.filter(contract_assets__asset__in=visible_assets).distinct()
 
 
 def _due_alert_state(expiry_date, today):
@@ -78,7 +88,35 @@ def _maintenance_alerts(today, expiry_days=ALERT_EXPIRY_DAYS, limit=None, *, use
                 "sort_key": contract.expiry_date.isoformat(),
             }
         )
-    return alerts
+    service_contracts = (
+        _authorized_service_contracts(user).select_related("supplier")
+        .filter(
+            status__in=["active", "expired"],
+            expiry_date__isnull=False,
+            expiry_date__lte=expiry_limit,
+        )
+        .order_by("expiry_date", "contract_no", "id")
+    )
+    if limit is not None:
+        service_contracts = service_contracts[:limit]
+    for sc in service_contracts:
+        state, level = _due_alert_state(sc.expiry_date, today)
+        alerts.append(
+            {
+                "id": f"service-contract:{sc.id}",
+                "kind": "maintenance",
+                "state": state,
+                "level": level,
+                "entity_id": sc.id,
+                "name": sc.name,
+                "reference": sc.contract_no or sc.resolved_provider_name or "",
+                "due_date": sc.expiry_date.isoformat(),
+                "days_remaining": (sc.expiry_date - today).days,
+                "sort_key": sc.expiry_date.isoformat(),
+            }
+        )
+    alerts.sort(key=_alert_sort_key)
+    return alerts[:limit] if limit is not None else alerts
 
 
 def _license_alerts(today, expiry_days=ALERT_EXPIRY_DAYS, include_expiry=True, limit=None):
@@ -242,6 +280,16 @@ def _alert_counts(*, today, now, setting, include_assets, include_licenses, incl
         )
         counts["critical"] += maintenance_counts["critical"] or 0
         counts["warning"] += maintenance_counts["warning"] or 0
+        sc_counts = _authorized_service_contracts(user).filter(
+            status__in=["active", "expired"],
+            expiry_date__isnull=False,
+            expiry_date__lte=expiry_limit,
+        ).aggregate(
+            critical=Count("id", filter=Q(expiry_date__lt=today)),
+            warning=Count("id", filter=Q(expiry_date__gte=today)),
+        )
+        counts["critical"] += sc_counts["critical"] or 0
+        counts["warning"] += sc_counts["warning"] or 0
 
     if include_licenses:
         license_filters = {

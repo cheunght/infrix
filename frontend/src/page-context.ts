@@ -529,6 +529,7 @@ export interface RepairContext {
   exportRepairs: () => void | Promise<void>;
   can: CapabilityFn;
   request: RequestFn;
+  downloadFile: (path: string, filename?: string) => Promise<void>;
   openFaultModal: (assetId?: number | Event) => void | Promise<void>;
   openAssetDetail: (assetId: number) => void | Promise<void>;
   repairRows: Ref<FaultEvent[]>;

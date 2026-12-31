@@ -15,12 +15,14 @@ import ResourceState from "./ResourceState.vue";
 import TableIconButton from "./TableIconButton.vue";
 import RepairAnalyticsStrip from "./RepairAnalyticsStrip.vue";
 import WarrantyManagementPanel from "./WarrantyManagementPanel.vue";
+import ServiceContractPanel from "./ServiceContractPanel.vue";
+import SupplierLedgerPanel from "./SupplierLedgerPanel.vue";
 import { statusTone } from "../status";
 import type { FaultEvent } from "../types";
 import type { RepairContext } from "../page-context";
 import { currencySymbol, formatSystemDateTime, systemDatePickerFormat } from "../system-settings";
 
-type RepairTab = "faults" | "warranty";
+type RepairTab = "faults" | "warranty" | "contracts" | "suppliers";
 
 const props = defineProps<{ context: RepairContext }>();
 const { t } = useI18n();
@@ -59,6 +61,8 @@ const canViewWarranty = computed(() => can("assets.view"));
 
 const activeTab = computed<RepairTab>(() => {
   if (route.query.tab === "warranty" && canViewWarranty.value) return "warranty";
+  if (route.query.tab === "contracts" && canViewWarranty.value) return "contracts";
+  if (route.query.tab === "suppliers" && canViewWarranty.value) return "suppliers";
   if (route.query.tab === "faults" && canViewFaults.value) return "faults";
   if (canViewFaults.value) return "faults";
   return "warranty";
@@ -68,11 +72,13 @@ const repairTabs = computed<PageTabItem[]>(() => {
   const items: PageTabItem[] = [];
   if (canViewFaults.value) items.push({ value: "faults", label: t("repair.tabFaults") });
   if (canViewWarranty.value) items.push({ value: "warranty", label: t("repair.tabWarranty") });
+  if (canViewWarranty.value) items.push({ value: "contracts", label: t("repair.tabContracts") });
+  if (canViewWarranty.value) items.push({ value: "suppliers", label: t("repair.tabSuppliers") });
   return items;
 });
 
 function selectTab(value: string) {
-  if (value !== "faults" && value !== "warranty") return;
+  if (value !== "faults" && value !== "warranty" && value !== "contracts" && value !== "suppliers") return;
   if (value === activeTab.value) return;
   const nextQuery: Record<string, string> = { tab: value };
   void router.push({ name: "repairs", query: nextQuery });
@@ -358,6 +364,20 @@ function repairActionIcon(fault: FaultEvent) {
       :can="can"
       :request="context.request"
       :open-asset-detail="openAssetDetail"
+    />
+
+    <ServiceContractPanel
+      v-else-if="activeTab === 'contracts' && canViewWarranty"
+      :can="can"
+      :request="context.request"
+      :download-file="context.downloadFile"
+      :open-asset-detail="openAssetDetail"
+    />
+
+    <SupplierLedgerPanel
+      v-else-if="activeTab === 'suppliers' && canViewWarranty"
+      :can="can"
+      :request="context.request"
     />
   </PageContainer>
 </template>

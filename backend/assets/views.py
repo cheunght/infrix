@@ -7,6 +7,10 @@ from .reference_writes import SharedReferenceWriteMixin, edit_fieldset_items
 from .identity_writes import (_user_audit_snapshot, _security_profile, _locked_security_profile, edit_account, reset_account_password, delete_account, batch_account_status, account_scope_snapshot, replace_account_scope)
 from .asset_writes import archive_asset, restore_asset
 from .asset_batches import batch_archive_assets, batch_assign_assets, batch_create_assets, batch_renew_maintenance, bulk_edit_assets, handoff_person_assets
+from .contracts import bind_contract_assets, renew_service_contract, unbind_contract_asset
+from .attachment_security import validate_attachment_file
+from .runtime_clock import system_localdate
+import hashlib
 from .repair_writes import create_fault, update_fault, delete_fault, create_repair, update_repair, delete_repair, reopen_repair
 from .data_scope import require_queryset, ScopedModelViewSet, ScopedReadOnlyModelViewSet, scoped, require_object, global_endpoint, scope_endpoint, admit, scope_for, lock_creation_locations
 import csv
@@ -50,7 +54,7 @@ from openpyxl.utils import get_column_letter
 from urllib.parse import quote
 from .asset_retention import active_asset_for_update, visible_assets
 from .resource_revision import ResourceRevisionViewSetMixin, ResourceRevisionConflict, ResourceRevisionRequired, check_resource_revision
-from .models import AuthThrottleState, AuditLog, Asset, AssetAssignmentEvent, AssetCustomValue, AssetModel, AssetNetworkAddress, AssetTag, Attachment, CustomField, CustomFieldOption, CustomFieldSet, CustomFieldSetItem, DataCenter, Department, DeviceType, DirectoryIdentity, FaultEvent, InventoryItem, InventoryTask, MaintenanceContract, NotificationDelivery, Person, PersonalAccessToken, ProcurementRecord, Rack, RackUnitAllocation, RepairPartUsage, RepairRecord, ServerRoom, SoftwareLicense, SparePart, SpareStock, SpareStockTransaction, Tag, UserSecurityProfile
+from .models import AuthThrottleState, AuditLog, Asset, AssetAssignmentEvent, AssetCustomValue, AssetModel, AssetNetworkAddress, AssetTag, Attachment, CustomField, CustomFieldOption, CustomFieldSet, CustomFieldSetItem, DataCenter, Department, DeviceType, DirectoryIdentity, FaultEvent, InventoryItem, InventoryTask, MaintenanceContract, NotificationDelivery, Person, PersonalAccessToken, ProcurementRecord, Rack, RackUnitAllocation, RepairPartUsage, RepairRecord, ServerRoom, ServiceContract, ServiceContractAsset, ServiceContractAttachment, SoftwareLicense, SparePart, SpareStock, SpareStockTransaction, Supplier, Tag, UserSecurityProfile
 from .enum_contracts import (
     ASSET_STATUS_LABELS,
     ASSET_STATUS_VALUES,
@@ -64,7 +68,7 @@ from .enum_contracts import (
     STOCK_OPERATION_TYPE_LABELS,
     STOCK_OPERATION_TYPE_VALUES,
 )
-from .serializers import AdminPasswordResetSerializer, ApiTokenCreateSerializer, ApiTokenSerializer, AssetAssignmentEventSerializer, AssetAssignmentReturnSerializer, AssetAssignmentTargetSerializer, AssetBatchAssignmentResponseSerializer, AssetBatchAssignmentSerializer, AssetBatchCreateSerializer, AssetBatchDeleteResponseSerializer, AssetBatchDeleteSerializer, AssetBatchMaintenanceRenewResponseSerializer, AssetBatchMaintenanceRenewSerializer, AssetBulkEditResponseSerializer, AssetBulkEditSerializer, AssetDetailSerializer, AssetDisposalRequestSerializer, AssetListSerializer, AssetModelOptionSerializer, AssetModelSerializer, AssetSerializer, AssetTimelineSerializer, AssetWriteSerializer, AttachmentSerializer, AuditLogSerializer, BackupConfirmationSerializer, CurrentUserProfileSerializer, CustomFieldOptionSerializer, CustomFieldRuntimeSchemaSerializer, CustomFieldSerializer, CustomFieldSetItemsWriteSerializer, CustomFieldSetOptionSerializer, CustomFieldSetSerializer, DataCenterOptionSerializer, DataCenterSerializer, DepartmentOptionSerializer, DepartmentSerializer, DeviceTypeOptionSerializer, DeviceTypeSerializer, DictionaryOptionSerializer, FaultEventSerializer, InventoryBulkNormalResponseSerializer, InventoryBulkNormalSerializer, InventoryBulkResolutionResponseSerializer, InventoryBulkResolutionSerializer, InventoryInspectorSerializer, InventoryItemPageSerializer, InventoryItemSerializer, InventoryResolutionSerializer, InventoryScopePreviewQuerySerializer, InventoryScopePreviewSerializer, InventoryTaskSerializer, LdapConfigurationUpdateSerializer, NotificationDeliverySerializer, PersonOptionSerializer, PersonSerializer, RackOptionSerializer, RackSerializer, RepairPartUsageCreateSerializer, RepairPartUsageSerializer, RepairRecordSerializer, RoleListResponseSerializer, ServerRoomOptionSerializer, ServerRoomSerializer, SoftwareLicenseSerializer, SparePartDetailSerializer, SparePartOptionSerializer, SparePartSerializer, SpareStockOptionSerializer, SpareStockSerializer, SpareStockTransactionSerializer, SmtpTestEmailSerializer, SystemResetSerializer, SystemSettingsPatchSerializer, SystemSettingsSnapshotSerializer, TagOptionSerializer, TagSerializer, TwoFactorCodeSerializer, TwoFactorDisableSerializer, UserBatchStatusResponseSerializer, UserBatchStatusSerializer, UserSerializer, _default_references_option
+from .serializers import AdminPasswordResetSerializer, ApiTokenCreateSerializer, ApiTokenSerializer, AssetAssignmentEventSerializer, AssetAssignmentReturnSerializer, AssetAssignmentTargetSerializer, AssetBatchAssignmentResponseSerializer, AssetBatchAssignmentSerializer, AssetBatchCreateSerializer, AssetBatchDeleteResponseSerializer, AssetBatchDeleteSerializer, AssetBatchMaintenanceRenewResponseSerializer, AssetBatchMaintenanceRenewSerializer, AssetBulkEditResponseSerializer, AssetBulkEditSerializer, AssetDetailSerializer, AssetDisposalRequestSerializer, AssetListSerializer, AssetModelOptionSerializer, AssetModelSerializer, AssetSerializer, AssetTimelineSerializer, AssetWriteSerializer, AttachmentSerializer, AuditLogSerializer, BackupConfirmationSerializer, CurrentUserProfileSerializer, CustomFieldOptionSerializer, CustomFieldRuntimeSchemaSerializer, CustomFieldSerializer, CustomFieldSetItemsWriteSerializer, CustomFieldSetOptionSerializer, CustomFieldSetSerializer, DataCenterOptionSerializer, DataCenterSerializer, DepartmentOptionSerializer, DepartmentSerializer, DeviceTypeOptionSerializer, DeviceTypeSerializer, DictionaryOptionSerializer, FaultEventSerializer, InventoryBulkNormalResponseSerializer, InventoryBulkNormalSerializer, InventoryBulkResolutionResponseSerializer, InventoryBulkResolutionSerializer, InventoryInspectorSerializer, InventoryItemPageSerializer, InventoryItemSerializer, InventoryResolutionSerializer, InventoryScopePreviewQuerySerializer, InventoryScopePreviewSerializer, InventoryTaskSerializer, LdapConfigurationUpdateSerializer, NotificationDeliverySerializer, PersonOptionSerializer, PersonSerializer, RackOptionSerializer, RackSerializer, RepairPartUsageCreateSerializer, RepairPartUsageSerializer, RepairRecordSerializer, RoleListResponseSerializer, ServerRoomOptionSerializer, ServerRoomSerializer, ServiceContractAttachmentSerializer, ServiceContractBindAssetsSerializer, ServiceContractDetailSerializer, ServiceContractRenewSerializer, ServiceContractSerializer, SoftwareLicenseSerializer, SparePartDetailSerializer, SparePartOptionSerializer, SparePartSerializer, SpareStockOptionSerializer, SpareStockSerializer, SpareStockTransactionSerializer, SmtpTestEmailSerializer, SupplierSerializer, SystemResetSerializer, SystemSettingsPatchSerializer, SystemSettingsSnapshotSerializer, TagOptionSerializer, TagSerializer, TwoFactorCodeSerializer, TwoFactorDisableSerializer, UserBatchStatusResponseSerializer, UserBatchStatusSerializer, UserSerializer, _default_references_option
 from .stock import create_spare_part_with_stock, record_stock_transaction, record_repair_part_usage
 from .inventory_writes import resolve_inventory_item, record_inventory_observation, update_inventory_task, delete_inventory_task, change_inventory_task_status, submit_inventory_batch
 from .fieldsets import (
@@ -2685,6 +2689,244 @@ class SoftwareLicenseViewSet(SharedReferenceWriteMixin, AuditedModelViewSetMixin
         queryset = super().get_queryset()
         status = self.request.query_params.get("status", "").strip()
         return filter_licenses_by_status(queryset, status)
+
+
+class SupplierViewSet(SharedReferenceWriteMixin, AuditedModelViewSetMixin, ScopedModelViewSet):
+    queryset = Supplier.objects.annotate(
+        contracts_count=Count("service_contracts", distinct=True),
+    )
+    serializer_class = SupplierSerializer
+    filter_backends = [DjangoFilterBackend, SearchFilter, OrderingFilter]
+    filterset_fields = ["supplier_type", "is_active"]
+    search_fields = ["name", "code", "contact_name", "contact_phone", "contact_email", "notes"]
+    ordering_fields = ["name", "code", "supplier_type", "is_active", "contracts_count", "created_at", "updated_at"]
+    ordering = ["name", "id"]
+    permission_classes = [BusinessRolePermission]
+    permission_resource = "assets"
+    audit_resource = "supplier"
+
+
+class ServiceContractViewSet(SharedReferenceWriteMixin, AuditedModelViewSetMixin, ScopedModelViewSet):
+    queryset = ServiceContract.objects.select_related("supplier").annotate(
+        assets_count=Count("contract_assets", distinct=True),
+        attachments_count=Count("attachments", distinct=True),
+    )
+    serializer_class = ServiceContractSerializer
+    filter_backends = [DjangoFilterBackend, SearchFilter, OrderingFilter]
+    filterset_fields = ["status", "supplier"]
+    search_fields = ["contract_no", "name", "provider_name", "supplier__name", "sla_level", "notes"]
+    ordering_fields = [
+        "contract_no",
+        "name",
+        "start_date",
+        "expiry_date",
+        "amount",
+        "status",
+        "assets_count",
+        "created_at",
+        "updated_at",
+    ]
+    ordering = ["expiry_date", "contract_no", "id"]
+    permission_classes = [BusinessRolePermission]
+    permission_resource = "assets"
+    audit_resource = "service_contract"
+
+    def get_serializer_class(self):
+        if self.action == "retrieve":
+            return ServiceContractDetailSerializer
+        return super().get_serializer_class()
+
+    def get_queryset(self):
+        queryset = super().get_queryset()
+        if not scope_for(self.request.user).global_read:
+            visible_assets = scoped(Asset.objects.all(), user=self.request.user)
+            queryset = queryset.filter(contract_assets__asset__in=visible_assets).distinct()
+        warranty = self.request.query_params.get("warranty", "").strip().lower()
+        today = system_localdate()
+        if warranty == "expired":
+            return queryset.exclude(status="terminated").filter(expiry_date__lt=today)
+        if warranty == "within_30_days":
+            return queryset.exclude(status="terminated").filter(
+                expiry_date__gte=today,
+                expiry_date__lte=today + timedelta(days=30),
+            )
+        if warranty == "within_90_days":
+            return queryset.exclude(status="terminated").filter(
+                expiry_date__gte=today,
+                expiry_date__lte=today + timedelta(days=90),
+            )
+        if warranty == "active":
+            return queryset.filter(status="active").filter(
+                Q(expiry_date__isnull=True) | Q(expiry_date__gte=today)
+            )
+        return queryset
+
+    def _require_contract_write(self, request):
+        if not can(request.user, "assets.manage"):
+            raise PermissionDenied("管理维保合同需要 assets.manage 权限")
+        if not scope_for(request.user).global_write:
+            raise PermissionDenied({"code": "data_scope_global_required", "detail": "维保合同修改需要全局写入授权"})
+
+    @action(detail=False, methods=["get"], url_path="summary")
+    def summary(self, request):
+        today = system_localdate()
+        user_scope = scope_for(request.user)
+        qs = ServiceContract.objects.all()
+        visible_assets = None
+        if not user_scope.global_read:
+            visible_assets = scoped(Asset.objects.all(), user=request.user)
+            qs = qs.filter(contract_assets__asset__in=visible_assets).distinct()
+        non_terminated = qs.exclude(status="terminated")
+        total = qs.count()
+        active = qs.filter(status="active").filter(
+            Q(expiry_date__isnull=True) | Q(expiry_date__gte=today)
+        ).count()
+        expired = non_terminated.filter(expiry_date__lt=today).count()
+        within_30 = non_terminated.filter(
+            expiry_date__gte=today,
+            expiry_date__lte=today + timedelta(days=30),
+        ).count()
+        within_90 = non_terminated.filter(
+            expiry_date__gte=today,
+            expiry_date__lte=today + timedelta(days=90),
+        ).count()
+        total_amount = non_terminated.aggregate(total=Sum("amount"))["total"] or Decimal("0")
+        covered_qs = ServiceContractAsset.objects.filter(
+            contract__status="active",
+            asset__archived_at__isnull=True,
+        ).filter(
+            Q(contract__expiry_date__isnull=True) | Q(contract__expiry_date__gte=today)
+        )
+        if visible_assets is not None:
+            covered_qs = covered_qs.filter(asset__in=visible_assets)
+        covered_assets = covered_qs.values("asset_id").distinct().count()
+        return Response(
+            {
+                "total": total,
+                "active": active,
+                "expired": expired,
+                "within_30_days": within_30,
+                "within_90_days": within_90,
+                "total_amount": str(total_amount),
+                "covered_assets": covered_assets,
+            }
+        )
+
+    @action(detail=True, methods=["post"], url_path="bind-assets")
+    def bind_assets(self, request, pk=None):
+        self._require_contract_write(request)
+        contract = self.get_object()
+        serializer = ServiceContractBindAssetsSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        result = bind_contract_assets(
+            request,
+            contract,
+            serializer.validated_data["asset_ids"],
+            sync_maintenance=serializer.validated_data.get("sync_maintenance", True),
+        )
+        return Response(result)
+
+    @action(detail=True, methods=["delete"], url_path=r"assets/(?P<asset_id>[0-9]+)")
+    def unbind_asset(self, request, pk=None, asset_id=None):
+        self._require_contract_write(request)
+        contract = self.get_object()
+        unbind_contract_asset(request, contract, int(asset_id))
+        return Response(status=204)
+
+    @action(detail=True, methods=["post"], url_path="renew")
+    def renew(self, request, pk=None):
+        self._require_contract_write(request)
+        contract = self.get_object()
+        if request.headers.get("If-Match"):
+            check_resource_revision(contract, request)
+        serializer = ServiceContractRenewSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        result = renew_service_contract(request, contract, serializer.validated_data)
+        return Response(result)
+
+    @action(
+        detail=True,
+        methods=["get", "post"],
+        url_path="attachments",
+        parser_classes=[MultiPartParser, FormParser],
+    )
+    def attachments(self, request, pk=None):
+        contract = self.get_object()
+        if request.method == "GET":
+            return Response(ServiceContractAttachmentSerializer(contract.attachments.all(), many=True).data)
+        self._require_contract_write(request)
+        uploaded_file = request.FILES.get("file")
+        if not uploaded_file:
+            raise DRFValidationError({"file": "请选择要上传的合同文件"})
+        metadata = validate_attachment_file(uploaded_file)
+        note = str(request.data.get("note", "") or "").strip()[:255]
+        digest = hashlib.sha256()
+        for chunk in uploaded_file.chunks():
+            digest.update(chunk)
+        uploaded_file.seek(0)
+        uploader_name = request.user.get_full_name().strip() or request.user.username
+        instance = ServiceContractAttachment(
+            contract=contract,
+            original_filename=metadata["original_filename"],
+            content_type=metadata["content_type"],
+            size_bytes=metadata["size"],
+            sha256=digest.hexdigest(),
+            note=note,
+            uploaded_by=request.user,
+            uploaded_by_name=uploader_name,
+        )
+        storage = None
+        stored_name = ""
+        try:
+            with transaction.atomic():
+                instance.file.save(uploaded_file.name, uploaded_file, save=False)
+                storage = instance.file.storage
+                stored_name = instance.file.name
+                instance.save(force_insert=True)
+                write_audit_log(
+                    request,
+                    action="upload",
+                    resource_type="service_contract_attachment",
+                    resource_id=instance.pk,
+                    after=ServiceContractAttachmentSerializer(instance).data,
+                    extra={"service_contract_id": contract.pk, "contract_no": contract.contract_no},
+                )
+        except Exception:
+            cleanup_attachment_file(storage, stored_name)
+            raise
+        return Response(ServiceContractAttachmentSerializer(instance).data, status=201)
+
+    @action(detail=True, methods=["get"], url_path=r"attachments/(?P<attachment_id>[0-9]+)/download")
+    def download_attachment(self, request, pk=None, attachment_id=None):
+        contract = self.get_object()
+        attachment = get_object_or_404(ServiceContractAttachment, pk=attachment_id, contract=contract)
+        if not attachment.file or not attachment.file.storage.exists(attachment.file.name):
+            raise DRFValidationError("合同附件文件不存在")
+        attachment.file.open("rb")
+        return FileResponse(
+            attachment.file,
+            as_attachment=True,
+            filename=attachment.original_filename,
+            content_type=attachment.content_type or "application/octet-stream",
+        )
+
+    @action(detail=True, methods=["delete"], url_path=r"attachments/(?P<attachment_id>[0-9]+)")
+    def delete_attachment(self, request, pk=None, attachment_id=None):
+        self._require_contract_write(request)
+        contract = self.get_object()
+        attachment = get_object_or_404(ServiceContractAttachment, pk=attachment_id, contract=contract)
+        before = ServiceContractAttachmentSerializer(attachment).data
+        with transaction.atomic():
+            attachment.delete()
+            write_audit_log(
+                request,
+                action="delete",
+                resource_type="service_contract_attachment",
+                resource_id=attachment_id,
+                before=before,
+                extra={"service_contract_id": contract.pk, "contract_no": contract.contract_no},
+            )
+        return Response(status=204)
 
 
 class GroupViewSet(viewsets.ViewSet):

@@ -17,7 +17,7 @@ from typing import Any
 import json
 import re
 from .asset_retention import active_asset_for_update
-from .models import AssetModel, AuditLog, Asset, AssetAssignmentEvent, AssetCustomValue, AssetDisposal, AssetNetworkAddress, AssetTag, Attachment, CustomField, CustomFieldOption, CustomFieldSet, CustomFieldSetItem, DataCenter, Department, DeviceType, DirectoryIdentity, FaultEvent, InventoryItem, InventoryTask, MaintenanceContract, Manufacturer, NotificationDelivery, Person, PersonalAccessToken, ProcurementRecord, Rack, RackUnitAllocation, RepairPartUsage, RepairRecord, ServerRoom, SoftwareLicense, SparePart, SparePartCategory, SpareStock, SpareStockTransaction, SystemSetting, Tag, UserSecurityProfile, ASSET_NO_RESET_POLICY_CHOICES, DEFAULT_ASSET_STATUS_CHOICES, SYSTEM_CURRENCY_CHOICES, SYSTEM_DATE_FORMAT_CHOICES, SYSTEM_LOCALE_CHOICES, SMTP_SECURITY_MODE_CHOICES, TWO_FACTOR_POLICY_CHOICES, WEBHOOK_ALERT_KIND_VALUES, WEBHOOK_PROVIDER_CHOICES
+from .models import AssetModel, AuditLog, Asset, AssetAssignmentEvent, AssetCustomValue, AssetDisposal, AssetNetworkAddress, AssetTag, Attachment, CustomField, CustomFieldOption, CustomFieldSet, CustomFieldSetItem, DataCenter, Department, DeviceType, DirectoryIdentity, FaultEvent, InventoryItem, InventoryTask, MaintenanceContract, Manufacturer, NotificationDelivery, Person, PersonalAccessToken, ProcurementRecord, Rack, RackUnitAllocation, RepairPartUsage, RepairRecord, ServerRoom, ServiceContract, ServiceContractAsset, ServiceContractAttachment, SoftwareLicense, SparePart, SparePartCategory, SpareStock, SpareStockTransaction, Supplier, SystemSetting, Tag, UserSecurityProfile, ASSET_NO_RESET_POLICY_CHOICES, DEFAULT_ASSET_STATUS_CHOICES, SERVICE_CONTRACT_STATUS_CHOICES, SUPPLIER_TYPE_CHOICES, SYSTEM_CURRENCY_CHOICES, SYSTEM_DATE_FORMAT_CHOICES, SYSTEM_LOCALE_CHOICES, SMTP_SECURITY_MODE_CHOICES, TWO_FACTOR_POLICY_CHOICES, WEBHOOK_ALERT_KIND_VALUES, WEBHOOK_PROVIDER_CHOICES
 from .inventory_writes import inventory_task_can_delete, validate_inventory_resolution_request
 from .fieldsets import (
     fieldset_items_queryset,
@@ -2711,6 +2711,7 @@ class AssetDetailSerializer(ResolvedAssetMetadataMixin, serializers.ModelSeriali
     rack_allocation = RackUnitAllocationDetailSerializer(read_only=True)
     procurement_records = ProcurementRecordSerializer(many=True, read_only=True)
     maintenance_contracts = MaintenanceContractSerializer(many=True, read_only=True)
+    service_contracts = serializers.SerializerMethodField()
     inventory_records_count = serializers.SerializerMethodField()
     latest_inventory_record = serializers.SerializerMethodField()
     tags = serializers.SerializerMethodField()
@@ -2724,6 +2725,32 @@ class AssetDetailSerializer(ResolvedAssetMetadataMixin, serializers.ModelSeriali
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self._depreciation_as_of_date = system_localdate()
+
+    def get_service_contracts(self, obj) -> list[dict[str, Any]]:
+        today = self._depreciation_as_of_date
+        links = (
+            ServiceContractAsset.objects.filter(asset_id=obj.pk)
+            .select_related("contract", "contract__supplier")
+            .prefetch_related("contract__attachments")
+            .order_by("contract__expiry_date", "contract__contract_no", "id")
+        )
+        items = []
+        for link in links:
+            sc = link.contract
+            items.append({
+                "id": sc.id,
+                "contract_no": sc.contract_no,
+                "name": sc.name,
+                "resolved_provider_name": sc.resolved_provider_name,
+                "sla_level": sc.sla_level,
+                "status": sc.status,
+                "status_label": sc.get_status_display(),
+                "start_date": sc.start_date.isoformat() if sc.start_date else None,
+                "expiry_date": sc.expiry_date.isoformat() if sc.expiry_date else None,
+                "days_remaining": (sc.expiry_date - today).days if sc.expiry_date else None,
+                "attachments": ServiceContractAttachmentSerializer(sc.attachments.all(), many=True).data,
+            })
+        return items
 
     def get_inventory_records_count(self, obj) -> int:
         return _visible_inventory_items(obj.pk, self.context).count()
@@ -2789,7 +2816,7 @@ class AssetDetailSerializer(ResolvedAssetMetadataMixin, serializers.ModelSeriali
         fields = [
             "id", "archived_at", "archive_snapshot", "revision", "created_at", "updated_at", "asset_no", "name", "manufacturer", "manufacturer_name", "device_type", "device_type_name", "asset_data_center", "asset_data_center_name", "owning_department", "owning_department_name", "asset_model", "model_name", "model_number", "model_text",
             "serial_number", "purpose", "status", "assigned_person", "notes", "warranty_months", "depreciation_start_date", "depreciation_years", "residual_rate", "depreciation_method",
-            "network_addresses", "rack_allocation", "procurement_records", "maintenance_contracts", "inventory_records_count", "latest_inventory_record", "tags", "custom_fields", "custom_values", "allowed_statuses", "disposal", "disposal_status",
+            "network_addresses", "rack_allocation", "procurement_records", "maintenance_contracts", "service_contracts", "inventory_records_count", "latest_inventory_record", "tags", "custom_fields", "custom_values", "allowed_statuses", "disposal", "disposal_status",
             "depreciation",
         ]
 
@@ -3688,3 +3715,255 @@ class AssetBatchCreateSerializer(serializers.Serializer):
         min_length=1,
         max_length=100,
     )
+
+
+class SupplierSerializer(ResourceRevisionSerializerMixin, serializers.ModelSerializer):
+    supplier_type_label = serializers.CharField(source="get_supplier_type_display", read_only=True)
+    contracts_count = serializers.SerializerMethodField()
+
+    def get_contracts_count(self, obj) -> int:
+        annotated = getattr(obj, "contracts_count", None)
+        if annotated is not None:
+            return int(annotated)
+        return obj.service_contracts.count()
+
+    def validate_name(self, value):
+        cleaned = str(value or "").strip()
+        if not cleaned:
+            raise serializers.ValidationError("供应商名称不能为空")
+        return cleaned
+
+    def validate_code(self, value):
+        return str(value or "").strip()
+
+    class Meta:
+        model = Supplier
+        fields = [
+            "id",
+            "name",
+            "code",
+            "supplier_type",
+            "supplier_type_label",
+            "contact_name",
+            "contact_phone",
+            "contact_email",
+            "address",
+            "website",
+            "is_active",
+            "notes",
+            "contracts_count",
+            "revision",
+            "created_at",
+            "updated_at",
+        ]
+        read_only_fields = ["id", "supplier_type_label", "contracts_count", "revision", "created_at", "updated_at"]
+
+
+class ServiceContractAssetItemSerializer(serializers.ModelSerializer):
+    asset_id = serializers.IntegerField(source="asset.id", read_only=True)
+    asset_no = serializers.CharField(source="asset.asset_no", read_only=True)
+    asset_name = serializers.CharField(source="asset.name", read_only=True)
+    status = serializers.CharField(source="asset.status", read_only=True)
+    serial_number = serializers.CharField(source="asset.serial_number", read_only=True)
+    model_name = serializers.SerializerMethodField()
+    location = serializers.SerializerMethodField()
+    warranty_expiry = serializers.SerializerMethodField()
+
+    def get_model_name(self, obj) -> str:
+        asset = obj.asset
+        if asset.asset_model_id and asset.asset_model:
+            return asset.asset_model.name
+        return asset.model_text or ""
+
+    def get_location(self, obj) -> str:
+        asset = obj.asset
+        alloc = getattr(asset, "rack_allocation", None)
+        if alloc and alloc.rack_id:
+            rack = alloc.rack
+            dc = rack.room.data_center.name if rack.room_id and rack.room.data_center_id else ""
+            room = rack.room.name if rack.room_id else ""
+            u_range = f"U{alloc.start_u}" if alloc.start_u == alloc.end_u else f"U{alloc.start_u}-U{alloc.end_u}"
+            return " / ".join(part for part in (dc, room, rack.code, u_range) if part)
+        if asset.asset_data_center_id and asset.asset_data_center:
+            return asset.asset_data_center.name
+        return ""
+
+    def get_warranty_expiry(self, obj):
+        mc = getattr(obj.asset, "maintenance", None)
+        return mc.expiry_date.isoformat() if mc and mc.expiry_date else None
+
+    class Meta:
+        model = ServiceContractAsset
+        fields = [
+            "id",
+            "asset_id",
+            "asset_no",
+            "asset_name",
+            "status",
+            "serial_number",
+            "model_name",
+            "location",
+            "warranty_expiry",
+            "created_at",
+        ]
+
+
+class ServiceContractAttachmentSerializer(serializers.ModelSerializer):
+    download_url = serializers.SerializerMethodField()
+
+    def get_download_url(self, obj) -> str:
+        return f"/service-contracts/{obj.contract_id}/attachments/{obj.pk}/download/"
+
+    class Meta:
+        model = ServiceContractAttachment
+        fields = [
+            "id",
+            "contract",
+            "original_filename",
+            "content_type",
+            "size_bytes",
+            "note",
+            "uploaded_by_name",
+            "uploaded_at",
+            "download_url",
+        ]
+        read_only_fields = fields
+
+
+class ServiceContractSerializer(ResourceRevisionSerializerMixin, serializers.ModelSerializer):
+    supplier_name = serializers.SerializerMethodField()
+    resolved_provider_name = serializers.CharField(read_only=True)
+    status_label = serializers.CharField(source="get_status_display", read_only=True)
+    assets_count = serializers.SerializerMethodField()
+    attachments_count = serializers.SerializerMethodField()
+    days_remaining = serializers.SerializerMethodField()
+
+    def get_supplier_name(self, obj) -> str:
+        return obj.supplier.name if obj.supplier_id and obj.supplier else ""
+
+    def get_assets_count(self, obj) -> int:
+        annotated = getattr(obj, "assets_count", None)
+        if annotated is not None:
+            return int(annotated)
+        return obj.contract_assets.count()
+
+    def get_attachments_count(self, obj) -> int:
+        annotated = getattr(obj, "attachments_count", None)
+        if annotated is not None:
+            return int(annotated)
+        return obj.attachments.count()
+
+    def get_days_remaining(self, obj):
+        if not obj.expiry_date:
+            return None
+        return (obj.expiry_date - system_localdate()).days
+
+    def validate_contract_no(self, value):
+        cleaned = str(value or "").strip()
+        if not cleaned:
+            raise serializers.ValidationError("合同编号不能为空")
+        return cleaned
+
+    def validate_name(self, value):
+        cleaned = str(value or "").strip()
+        if not cleaned:
+            raise serializers.ValidationError("合同名称不能为空")
+        return cleaned
+
+    def validate(self, attrs):
+        start_date = attrs.get("start_date", getattr(self.instance, "start_date", None))
+        expiry_date = attrs.get("expiry_date", getattr(self.instance, "expiry_date", None))
+        if start_date and expiry_date and expiry_date < start_date:
+            raise serializers.ValidationError({"expiry_date": "合同到期日不能早于开始日"})
+        amount = attrs.get("amount", getattr(self.instance, "amount", None))
+        if amount is not None and amount < 0:
+            raise serializers.ValidationError({"amount": "合同金额不能为负数"})
+        return attrs
+
+    class Meta:
+        model = ServiceContract
+        fields = [
+            "id",
+            "contract_no",
+            "name",
+            "supplier",
+            "supplier_name",
+            "provider_name",
+            "resolved_provider_name",
+            "start_date",
+            "expiry_date",
+            "amount",
+            "sla_level",
+            "status",
+            "status_label",
+            "notes",
+            "assets_count",
+            "attachments_count",
+            "days_remaining",
+            "revision",
+            "created_at",
+            "updated_at",
+        ]
+        read_only_fields = [
+            "id",
+            "supplier_name",
+            "resolved_provider_name",
+            "status_label",
+            "assets_count",
+            "attachments_count",
+            "days_remaining",
+            "revision",
+            "created_at",
+            "updated_at",
+        ]
+
+
+class ServiceContractDetailSerializer(ServiceContractSerializer):
+    bound_assets = serializers.SerializerMethodField()
+    attachments = ServiceContractAttachmentSerializer(many=True, read_only=True)
+
+    def get_bound_assets(self, obj):
+        request = self.context.get("request")
+        qs = obj.contract_assets.select_related(
+            "asset",
+            "asset__asset_model",
+            "asset__asset_data_center",
+            "asset__maintenance",
+            "asset__rack_allocation__rack__room__data_center",
+        ).filter(asset__archived_at__isnull=True)
+        if request is not None and getattr(request, "user", None) is not None:
+            from .data_scope import scoped
+            allowed_ids = scoped(Asset.objects.all(), user=request.user).values_list("pk", flat=True)
+            qs = qs.filter(asset_id__in=allowed_ids)
+        return ServiceContractAssetItemSerializer(qs, many=True).data
+
+    class Meta(ServiceContractSerializer.Meta):
+        fields = ServiceContractSerializer.Meta.fields + ["bound_assets", "attachments"]
+
+
+class ServiceContractBindAssetsSerializer(serializers.Serializer):
+    asset_ids = serializers.ListField(
+        child=serializers.IntegerField(min_value=1),
+        min_length=1,
+        max_length=200,
+    )
+    sync_maintenance = serializers.BooleanField(required=False, default=True)
+
+
+class ServiceContractRenewSerializer(serializers.Serializer):
+    mode = serializers.ChoiceField(choices=["extend_months", "set_expiry_date"])
+    extend_months = serializers.IntegerField(min_value=1, max_value=120, required=False, allow_null=True)
+    new_expiry_date = serializers.DateField(required=False, allow_null=True)
+    contract_no = serializers.CharField(max_length=100, required=False, allow_blank=True)
+    amount = serializers.DecimalField(max_digits=14, decimal_places=2, required=False, allow_null=True, min_value=Decimal("0"))
+    notes = serializers.CharField(max_length=2000, required=False, allow_blank=True)
+    sync_assets = serializers.BooleanField(required=False, default=True)
+
+    def validate(self, attrs):
+        if attrs["mode"] == "extend_months":
+            if not attrs.get("extend_months"):
+                raise serializers.ValidationError({"extend_months": "请填写续保月数"})
+        else:
+            if not attrs.get("new_expiry_date"):
+                raise serializers.ValidationError({"new_expiry_date": "请选择新的合同到期日"})
+        return attrs
